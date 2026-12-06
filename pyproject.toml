@@ -26,7 +26,7 @@ dependencies = [
   "pyjwt>=2.15,<3",
   "argon2-cffi>=23.1,<26",
   # Cifra as senhas dos fabricantes de inversor (AES-256-GCM, ADR-091).
-  "cryptography>=50.0,<51",
+  "cryptography>=50.0,<52",
   "tzdata>=2025.2",
   "opentelemetry-api>=1.44,<2",
   "opentelemetry-sdk>=1.44,<2",
