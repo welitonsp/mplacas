@@ -185,6 +185,10 @@ jobs:
           python -m pip install --no-deps --no-build-isolation -e .
       - name: Migrate empty PostgreSQL database
         run: alembic upgrade head
+      - name: Verify reversible device-period migration on isolated database
+        run: |
+          alembic downgrade 20261111_0055
+          alembic upgrade head
       - name: Verify migration metadata is current
         run: alembic check
       - name: PostgreSQL migrations, concurrency, queues, outbox, readiness and RLS

@@ -146,8 +146,17 @@ async def test_migrated_schema_serves_real_readiness_contract(
             lambda sync_connection: set(inspect(sync_connection).get_table_names())
         )
         revision = await session.scalar(text("SELECT version_num FROM alembic_version"))
+        columns = await connection.run_sync(
+            lambda conn: {col["name"]: col for col in inspect(conn).get_columns("devices")}
+        )
+        checks = await connection.run_sync(
+            lambda conn: {item["name"] for item in inspect(conn).get_check_constraints("devices")}
+        )
 
-    assert revision == "20261111_0055"
+    assert revision == "20261210_0056"
+    assert columns["active_from"]["nullable"] is True
+    assert columns["retired_on"]["nullable"] is True
+    assert "ck_devices_operating_period" in checks
     assert {
         "auth_sessions",
         "collection_tasks",
