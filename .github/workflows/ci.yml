@@ -221,7 +221,7 @@ jobs:
       - name: Tests
         run: npm test
       - name: Test Pages production preflight (offline)
-        run: node --test scripts/check-pages-production.test.mjs
+        run: node --test scripts/check-pages-production.node-test.mjs
       - name: Build
         run: npm run build
       - name: Compile Pages Function

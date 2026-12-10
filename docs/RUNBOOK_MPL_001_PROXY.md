@@ -14,4 +14,4 @@ No run [46054180691](https://github.com/welitonsp/mplacas/actions/runs/460541806
 
 ## Testes
 
-`node --test frontend/scripts/check-pages-production.test.mjs` (fixtures, sem rede) e `npm test` dentro de frontend. O CI também executa o preflight offline. Não há deploy em branches de trabalho.
+`node --test frontend/scripts/check-pages-production.node-test.mjs` (fixtures, sem rede) e `npm test` dentro de frontend. O CI também executa o preflight offline. Não há deploy em branches de trabalho.
