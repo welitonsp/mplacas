@@ -71,13 +71,19 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   'alt-svc',
   'nel',
   'report-to',
+  // Reservado à Function; o upstream não pode forjar a origem do diagnóstico.
+  'x-mplacas-proxy-error',
 ])
 const DROPPED_RESPONSE_PREFIXES = ['x-render-', 'rndr-', 'cf-']
 
 const JSON_HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
 
 function genericError(status: number, detail: string): Response {
-  return new Response(JSON.stringify({ detail }), { status, headers: JSON_HEADERS })
+  const headers = new Headers(JSON_HEADERS)
+  // 503 local significa configuração inválida; nunca identificar qual binding
+  // falhou, nem incluir valores. O CI distingue este 503 do 503 do upstream.
+  if (status === 503) headers.set('X-Mplacas-Proxy-Error', 'configuration')
+  return new Response(JSON.stringify({ detail }), { status, headers })
 }
 
 // Origem configurada, validada: https, sem caminho/consulta/credenciais.

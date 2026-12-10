@@ -20,6 +20,8 @@ permissions:
 
 jobs:
   deploy:
+    # workflow_dispatch em branch de trabalho nunca publica em produção.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -77,6 +79,12 @@ jobs:
       # A URL própria do deploy (https://<hash>.mplacas-frontend.pages.dev) vai
       # para os smokes: assim eles testam exatamente o que acabou de subir, e não
       # o deploy anterior que ainda responde no domínio de produção.
+      - name: Preflight Pages production bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/check-pages-production.mjs
+
       - name: Deploy to Cloudflare Pages
         id: deploy
         env:
@@ -86,16 +94,19 @@ jobs:
           set -o pipefail
           npx wrangler pages deploy dist --project-name=mplacas-frontend --branch=main | tee "$RUNNER_TEMP/wrangler-deploy.log"
           url=$(grep -oE 'https://[a-z0-9]+\.mplacas-frontend\.pages\.dev' "$RUNNER_TEMP/wrangler-deploy.log" | tail -n 1 || true)
-          [ -n "$url" ] || url=https://mplacas-frontend.pages.dev
+          if [ -z "$url" ]; then
+            echo "Não foi possível identificar a URL exclusiva do deployment." >&2
+            exit 1
+          fi
           echo "URL do deploy: $url"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       # Confere o proxy publicado. A troca do domínio de produção para o deploy
       # novo leva alguns segundos: até lá o deploy antigo responde (index.html
       # com 200 em GET e 405 em POST). Por isso só vale um 200 com JSON da API.
-      # 503 = Function sem MPLACAS_API_ORIGIN ([vars] do wrangler.toml) ou sem o
-      # segredo MPLACAS_PROXY_SHARED_SECRET (painel do Pages, Production);
-      # 502/504 = Render fora ou acordando. Repete porque o plano grátis hiberna.
+      # Só o marcador emitido pela Function identifica erro de configuração.
+      # Um 503 do upstream é transitório até prova em contrário, assim como 502/504.
+      # O plano grátis hiberna; nunca substituir o smoke por keep-alive.
       - name: Smoke test do proxy /api
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
@@ -104,12 +115,14 @@ jobs:
             resposta=$(curl -s -D - -o /dev/null --max-time 90 "$DEPLOY_URL/api/health" || true)
             status=$(printf '%s' "$resposta" | awk 'NR==1{print $2}')
             tipo=$(printf '%s' "$resposta" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print tolower($2)}')
+            origem_erro=$(printf '%s' "$resposta" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-mplacas-proxy-error"{print tolower($2)}')
             echo "tentativa $tentativa: HTTP $status ($tipo)"
+            if [ "$status" = "503" ] && [ "$origem_erro" = "configuration" ]; then
+              echo "Proxy com configuração inválida: conferir origem e segredo no Pages (Production)." >&2
+              exit 1
+            fi
             case "$status:$tipo" in
               200:application/json*) exit 0 ;;
-              503:application/json*)
-                echo "Proxy sem configuração: MPLACAS_API_ORIGIN em [vars] do frontend/wrangler.toml e o segredo MPLACAS_PROXY_SHARED_SECRET (Production) no Cloudflare Pages." >&2
-                exit 1 ;;
             esac
             sleep 15
           done
@@ -141,6 +154,6 @@ jobs:
           case "$status" in
             401) exit 0 ;;
             403) echo "403: a origem https://mplacas-frontend.pages.dev não está em MPLACAS_CORS_ALLOWED_ORIGINS no Render. Login pelo navegador vai falhar." >&2; exit 1 ;;
-            503) echo "503: Pages Function sem MPLACAS_API_ORIGIN/MPLACAS_PROXY_SHARED_SECRET." >&2; exit 1 ;;
+            503) echo "503: serviço indisponível no refresh; conferir saúde do proxy e upstream." >&2; exit 1 ;;
             *) echo "Resposta inesperada do refresh pelo proxy." >&2; exit 1 ;;
           esac

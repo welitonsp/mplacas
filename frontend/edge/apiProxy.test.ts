@@ -346,3 +346,25 @@ describe('proxyApiRequest — casos de borda (revisão do 8f125df)', () => {
     expect(headers.has('x-api-key')).toBe(false)
   })
 })
+
+
+describe('MPL-001 — origem do HTTP 503', () => {
+  it('marca 503 local sem revelar qual binding falhou', async () => {
+    const fetchMock = upstreamOk()
+    const request = new Request('https://site.test/api/health')
+    for (const env of [{}, { MPLACAS_API_ORIGIN: ORIGIN }, { ...ENV, MPLACAS_API_ORIGIN: 'https://site.test' }]) {
+      const response = await proxyApiRequest(request, env, fetchMock)
+      expect(response.status).toBe(503)
+      expect(response.headers.get('x-mplacas-proxy-error')).toBe('configuration')
+      expect(await response.json()).toEqual({ detail: 'service unavailable' })
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('preserva 503 do upstream e descarta marcador reservado', async () => {
+    const fetchMock = upstreamOk('{}', { status: 503, headers: { 'Content-Type': 'application/json', 'X-Mplacas-Proxy-Error': 'configuration' } })
+    const response = await proxyApiRequest(new Request('https://site.test/api/health'), ENV, fetchMock)
+    expect(response.status).toBe(503)
+    expect(response.headers.has('x-mplacas-proxy-error')).toBe(false)
+  })
+})
