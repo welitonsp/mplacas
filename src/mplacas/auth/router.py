@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.audit.repository import AuditEventRepository
-from mplacas.auth.password import hash_password_async
+from mplacas.auth.password import PasswordWorkBusy, hash_password_async
 from mplacas.auth.service import (
     invitation_rate_key,
     load_active_user,
@@ -122,6 +122,48 @@ def _rate_limited() -> HTTPException:
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         detail="too many failed login attempts; try again later",
     )
+
+
+def _password_busy() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="authentication temporarily busy; try again later",
+        headers={"Retry-After": "1"},
+    )
+
+
+async def _hash_password_bounded(raw: str) -> str:
+    try:
+        return await hash_password_async(raw)
+    except PasswordWorkBusy as exc:
+        raise _password_busy() from exc
+
+
+async def _reserve_auth_attempt(
+    session: AsyncSession,
+    *,
+    identity: str,
+    client_host: str | None,
+    settings: Settings,
+    kind: str = "login",
+) -> None:
+    limiter = LoginRateLimitService(session)
+    identity_key, ip_key = limiter.admission_keys(
+        identity=identity, client_host=client_host, kind=kind
+    )
+    limits = {
+        identity_key: settings.auth_login_identity_max_attempts,
+        ip_key: settings.auth_login_ip_max_attempts,
+    }
+    # Stable lock order; both buckets are reserved in one transaction.
+    for key in sorted(limits):
+        if not await limiter.reserve_attempt(
+            key, max_attempts=limits[key], window_seconds=settings.auth_login_window_seconds
+        ):
+            await session.rollback()
+            raise _rate_limited()
+    # Never hold admission row locks across Argon2 or invitation processing.
+    await session.commit()
 
 
 def _invalid_invitation() -> HTTPException:
@@ -275,6 +317,9 @@ async def _consume_invitation_rate_limited(
     if await rate_limit.is_locked(rate_key):
         raise _rate_limited()
 
+    await _reserve_auth_attempt(
+        session, identity=token, client_host=client_host, settings=settings, kind="invitation"
+    )
     try:
         invitation = await InvitationService(session).consume(token=token)
     except InvitationConsumeError as exc:
@@ -313,9 +358,15 @@ async def login(
     if await rate_limit.is_locked(rate_key):
         raise _rate_limited()
 
+    await _reserve_auth_attempt(
+        session, identity=body.username, client_host=client_host, settings=settings
+    )
     user = await load_active_user(session, username=body.username)
     original_hash = user.password_hash if user is not None else None
-    verified = await verify_candidate_password(supplied_password=body.password, user=user)
+    try:
+        verified = await verify_candidate_password(supplied_password=body.password, user=user)
+    except PasswordWorkBusy as exc:
+        raise _password_busy() from exc
     if verified and user is not None:
         user = await load_active_user(
             session, user_id=user.id, organization_id=user.organization_id, lock_for_login=True
@@ -495,7 +546,7 @@ async def accept_invitation(
             name=invitation.username,
             organization_id=invitation.organization_id,
             role=OperationsRole(invitation.role),
-            password_hash=await hash_password_async(body.password),
+            password_hash=await _hash_password_bounded(body.password),
         )
     except CredentialError as exc:
         # E.g. the invited username already belongs to another operational
@@ -574,7 +625,7 @@ async def _accept_access_reset(
     if user is None:
         raise _invalid_invitation()
     # Compute before claiming the invitation to minimize lock hold time.
-    encoded_password = await hash_password_async(password)
+    encoded_password = await _hash_password_bounded(password)
     accepted = await InvitationService(session).mark_accepted(
         invitation_id=invitation.id, accepted_user_id=user.id
     )

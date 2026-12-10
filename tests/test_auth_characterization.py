@@ -109,7 +109,9 @@ def _seed_user(
 def _rate_limit_rows(factory) -> list[LoginRateLimitRecord]:
     async def _read() -> list[LoginRateLimitRecord]:
         async with factory() as session:
-            return list(await session.scalars(select(LoginRateLimitRecord)))
+            return list(await session.scalars(
+                select(LoginRateLimitRecord).where(LoginRateLimitRecord.key.like("login:%"))
+            ))
 
     return asyncio.run(_read())
 

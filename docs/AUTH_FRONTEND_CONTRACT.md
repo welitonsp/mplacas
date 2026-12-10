@@ -18,9 +18,16 @@ em executor dedicado, com uma operação simultânea por processo. O hash de
 verificação fictício continua sendo usado para usuário inexistente ou sem senha.
 Após uma verificação bem-sucedida, login relê o usuário e compara o hash original
 antes de emitir sessão, com bloqueio de linha no PostgreSQL. O executor não altera
-parâmetros criptográficos, TTL ou cookies. A fila de espera e o limite de tentativas
-por identidade/IP são problemas distintos: MPL-008 tratará a admissão. Não há
-infraestrutura adicional. A latência individual pode aumentar sob carga; a
+parâmetros criptográficos, TTL ou cookies. MPL-008 limita a fila a três
+operações em espera, além de uma em execução por processo; saturação retorna 503
+com Retry-After. A admissão usa duas reservas SQL atômicas antes da autenticação,
+por identidade (10 tentativas) e IP (50 tentativas), em janela fixa de 900 s por
+padrão, configurável. Sucessos também consomem o orçamento; o contador de falhas
+por par usuário/IP permanece e é limpo após sucesso. Convites têm identidade
+separada e compartilham o orçamento de IP. Requisição recusada por uma dimensão
+não consome o orçamento da outra. Os limites são por IP resolvido conforme ADR-102;
+NATs podem compartilhar a quota e identidades podem ser alvo de bloqueio temporário.
+Não há infraestrutura adicional. A latência individual pode aumentar sob carga; a
 prioridade é preservar o event loop e limitar memória.
 
 ## Tokens
