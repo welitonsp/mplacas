@@ -114,3 +114,38 @@ do ciclo normaliza a primeira observação ao primeiro dia com leitura na janela
 (e ignora essa inferência quando a vigência explícita já governa). O teste
 original permanece; regressão adicional cobre quando a evidência antiga de
 um inversor silencioso realmente muda a completude e exige nova análise.
+
+
+## Gate de integração e promoção (schema-first)
+
+Em 10/12/2026, o serviço Render mplacas-api estava live no commit
+`b12bcba2cc896b8d35204f7d5f86041054b1a213`, plano free, autoDeployTrigger off.
+A migration de produção é manual. Os jobs GitHub que usam o banco de
+produção, entretanto, fazem checkout da main por padrão. Mesclar código
+que exige 0057/0058 sem preparar a execução causaria incompatibilidade.
+
+Estratégia: separar integração de código de promoção operacional. Fixar
+os oito workflows que usam diretamente o banco de produção no SHA estável
+acima (incluindo o lockfile); manter o cron, os gates, os segredos e a
+concorrência originais. No importador de tarifas, PR continua testando o
+candidato sem banco. O CI, segurança e regressão visual continuam testando
+HEAD. A configuração versionada do Render passa a exigir promoção manual,
+alinhada com o estado live observado. O restore drill existente continua
+com seu destino descartável e sua política de backup; não é disparado
+por este incremento. O workflow migrate continua manual, sem execução
+nesta etapa. Não há alteração de planos ou agendas.
+
+Condição de merge: CI integralmente aprovado no HEAD que contém o gate,
+sem conflito e com o estado real de auto-deploy do Render ainda off.
+O merge não equivale a implantação, conclusão dos DQ ou autorização de DDL.
+A versão operacional fica fixada e as novas funções não chegam ao usuário
+até promoção explícita. A revisão transversal de entradas/linhagem segue
+como pendência; não a mascarar com status de CI.
+
+Promoção futura (não autorizada nesta etapa): confirmar backup/restauração,
+revisar schema/ACL/RLS em ambiente isolado, autorizar as migrations 0057/0058,
+validar a revisão e readiness, testar e publicar o SHA aprovado no Render,
+remover os oito pins de forma coordenada em PR dedicado, revisar o contrato
+correspondente e confirmar a primeira execução operacional. Até então,
+manter o runtime fixado; não reativar auto-deploy. Em caso de incidente,
+manter/repor o SHA estável, sem downgrade destrutivo automático.

@@ -26,10 +26,10 @@ def test_migration_workflow_runs_from_src_with_runtime_lock() -> None:
     assert "pip install --no-deps --no-build-isolation -e ." not in workflow
 
 
-def test_render_waits_for_ci_and_keeps_runtime_secrets_out_of_git() -> None:
+def test_render_requires_manual_promotion_and_keeps_runtime_secrets_out_of_git() -> None:
     blueprint = (ROOT / "render.yaml").read_text(encoding="utf-8")
 
-    assert "autoDeployTrigger: checksPass" in blueprint
+    assert yaml.safe_load(blueprint)["services"][0]["autoDeployTrigger"] == "off"
     for name in (
         "MPLACAS_DATABASE_URL",
         "MPLACAS_OPERATIONS_API_KEY",
@@ -215,3 +215,46 @@ def test_cloud_jobs_exposes_collect_climate_command() -> None:
     )
     assert args.start_date == "2024-08-15"
     assert args.handler.__name__ == "_handle_collect_climate"
+
+
+# Release hold: remove these pins and their contract together only after the
+# authorized schema-first promotion. CI must always test the candidate.
+_STABLE_PRODUCTION_REF = "b12bcba2cc896b8d35204f7d5f86041054b1a213"
+_PINNED_PRODUCTION_WORKFLOWS = {
+    "backfill.yml", "climate-history.yml", "import-tariffs.yml",
+    "operational-jobs.yml", "meter-readings.yml", "provider-accounts.yml",
+    "provider-claims-report.yml", "purge-discontinued-plants.yml",
+}
+
+
+def test_production_database_workflows_are_pinned_during_schema_rollout() -> None:
+    workflows = ROOT / ".github" / "workflows"
+    direct_production = {
+        path.name for path in workflows.glob("*.yml")
+        if "secrets.MPLACAS_DATABASE_URL" in path.read_text(encoding="utf-8")
+    }
+    assert direct_production == _PINNED_PRODUCTION_WORKFLOWS
+    for name in direct_production:
+        workflow = yaml.safe_load((workflows / name).read_text(encoding="utf-8"))
+        checkouts = [
+            step for job in workflow["jobs"].values() for step in job.get("steps", [])
+            if str(step.get("uses", "")).startswith("actions/checkout@")
+        ]
+        assert len(checkouts) == 1, name
+        expected = _STABLE_PRODUCTION_REF
+        if name == "import-tariffs.yml":
+            expected = (
+                "${{ github.event_name == 'pull_request' && github.sha || '"
+                + _STABLE_PRODUCTION_REF + "' }}"
+            )
+        assert checkouts[0]["with"]["ref"] == expected, name
+
+
+def test_migration_is_manual_and_candidate_ci_is_not_pinned() -> None:
+    workflows = ROOT / ".github" / "workflows"
+    migrate = yaml.safe_load((workflows / "migrate.yml").read_text(encoding="utf-8"))
+    assert set(migrate[True]) == {"workflow_dispatch"}
+    assert _STABLE_PRODUCTION_REF not in (workflows / "migrate.yml").read_text(encoding="utf-8")
+    ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+    assert _STABLE_PRODUCTION_REF not in ci
+    assert "alembic upgrade head" in ci
