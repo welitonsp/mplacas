@@ -13,7 +13,13 @@ from mplacas.billing.read_repository import ConfirmedBill, ConfirmedBillReadRepo
 from mplacas.core.authorization import PlantScope, UNRESTRICTED_PLANT_SCOPE
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.db.models import DailyEnergy, DataStatus, Device
-from mplacas.intelligence.integrity import first_observed_days, missing_observed_devices
+from mplacas.intelligence.device_estimate import estimate_partial_devices
+from mplacas.intelligence.integrity import (
+    DeviceOperatingPeriod,
+    first_observed_days,
+    load_operating_periods,
+    missing_observed_devices,
+)
 from mplacas.intelligence.production_estimate import estimate_cycle_production
 from mplacas.tariffs.service import RESIDENTIAL_B1_CONVENTIONAL, full_tariff_without_taxes
 from mplacas.billing.parser import UNIDENTIFIED_TARIFF_CLASS
@@ -54,6 +60,7 @@ class CycleInputs:
     readings: tuple[CycleEnergyReading, ...]
     irradiation: tuple[tuple[date, Decimal], ...]
     full_tariff: Decimal | None
+    operating_periods: tuple[DeviceOperatingPeriod, ...] = ()
 
 
 def _usable_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date, Decimal]:
@@ -74,7 +81,9 @@ def _usable_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date, Deci
     }
 
 
-def _consolidated_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date, Decimal]:
+def _consolidated_energy_by_day(
+    rows: Sequence[CycleEnergyReading], periods: Sequence[DeviceOperatingPeriod] = ()
+) -> dict[date, Decimal]:
     """Só dias inteiramente CONSOLIDATED: referência do rendimento (ADR-082).
 
     Dias provisórios ou incompletos (parciais) puxariam o rendimento para baixo.
@@ -87,7 +96,7 @@ def _consolidated_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date
         day: sum((r.energy_kwh for r in day_rows), Decimal("0"))
         for day, day_rows in by_day.items()
         if {r.status for r in day_rows} == {DataStatus.CONSOLIDATED}
-        and not missing_observed_devices(day_rows, first, day)
+        and not missing_observed_devices(day_rows, first, day, periods)
     }
 
 
@@ -132,6 +141,9 @@ class CycleDataQuality:
     estimated_production_kwh: Decimal = Decimal("0")
     meter_floor_kwh: Decimal = Decimal("0")
     partial_device_days: int = 0
+    estimated_device_days: int = 0
+    unresolved_device_days: int = 0
+    estimated_device_kwh: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,8 +224,10 @@ async def load_cycle_inputs(
         cycle_end=bill.cycle_end,
         tariff_class=tariff_class,
     )
+    periods = await load_operating_periods(session, confirmed_bill.plant_id)
     return CycleInputs(
         confirmed_bill=confirmed_bill,
+        operating_periods=periods,
         readings=tuple(
             CycleEnergyReading(device_id, production_date, energy, status)
             for device_id, production_date, energy, status in rows
@@ -255,7 +269,8 @@ def analyze_cycle_inputs(
         if DataStatus.PROVISIONAL in statuses:
             provisional_days += 1
         partial = bool(statuses - {DataStatus.UNAVAILABLE}) and (
-            missing_observed_devices(day_rows, first, day) or DataStatus.INCOMPLETE in statuses
+            missing_observed_devices(day_rows, first, day, inputs.operating_periods)
+            or DataStatus.INCOMPLETE in statuses
         )
         if partial:
             partial_device_days += 1
@@ -270,10 +285,15 @@ def analyze_cycle_inputs(
         cycle_days=sorted(cycle_days),
         measured=_usable_energy_by_day(rows),
         irradiation=dict(inputs.irradiation),
-        reference_measured=_consolidated_energy_by_day(window_rows),
+        reference_measured=_consolidated_energy_by_day(window_rows, inputs.operating_periods),
         meter_generation_kwh=bill.generation_cycle_kwh,
     )
-    production = estimate.total_kwh
+    device_estimate = estimate_partial_devices(
+        window_rows, sorted(cycle_days), dict(inputs.irradiation), inputs.operating_periods
+    )
+    # A meter floor already covers part of an estimated subtotal; never add twice.
+    floor = max(Decimal("0"), estimate.meter_floor_kwh - device_estimate.energy_kwh)
+    production = estimate.measured_kwh + estimate.estimated_kwh + device_estimate.energy_kwh + floor
     quality = CycleDataQuality(
         missing_days=missing_days,
         provisional_days=provisional_days,
@@ -281,8 +301,11 @@ def analyze_cycle_inputs(
         unavailable_days=unavailable_days,
         estimated_days=estimate.estimated_days,
         estimated_production_kwh=estimate.estimated_kwh,
-        meter_floor_kwh=estimate.meter_floor_kwh,
+        meter_floor_kwh=floor,
         partial_device_days=partial_device_days,
+        estimated_device_days=device_estimate.estimated_device_days,
+        unresolved_device_days=device_estimate.unresolved_device_days,
+        estimated_device_kwh=device_estimate.energy_kwh,
     )
     tariff_class, tariff_class_presumed = resolve_tariff_class(bill.tariff_class)
     intelligence = analyze_energy_cycle(

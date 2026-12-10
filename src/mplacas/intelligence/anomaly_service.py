@@ -21,7 +21,11 @@ from mplacas.devices.metrics import (
     MINIMUM_RENDIMENTO_SAMPLE_DAYS,
     RENDIMENTO_LOOKBACK_DAYS,
 )
-from mplacas.intelligence.integrity import first_observed_days, missing_observed_devices
+from mplacas.intelligence.integrity import (
+    first_observed_days,
+    load_operating_periods,
+    missing_observed_devices,
+)
 from mplacas.intelligence.anomaly_engine import (
     AnomalyLevel,
     DailyAnomalyAssessment,
@@ -149,6 +153,8 @@ def _severity(level: AnomalyLevel) -> int:
 def _compute_period_yield(
     energy_by_day: dict[date, list[DailyEnergy]],
     climate_by_day: dict[date, DailyClimateObservationRecord],
+    *,
+    check_observed_roster: bool = True,
 ) -> tuple[Decimal | None, dict[date, Decimal], int]:
     """Aggregate production/irradiation ratio for the analyzed window itself.
 
@@ -193,7 +199,7 @@ def _compute_period_yield(
     for current_day, rows in energy_by_day.items():
         if not rows or any(row.status != DataStatus.CONSOLIDATED for row in rows):
             continue
-        if missing_observed_devices(rows, first, current_day):
+        if check_observed_roster and missing_observed_devices(rows, first, current_day):
             continue
         actual = sum((row.energy_kwh for row in rows), Decimal("0"))
         climate = climate_by_day.get(current_day)
@@ -363,17 +369,20 @@ async def analyze_recent_persisted_anomalies(
     irradiation_values = [value for _, value in irradiation_by_day]
 
     first = first_observed_days(energy_rows)
+    periods = await load_operating_periods(session, plant_id)
     complete_history = {
         day: rows for day, rows in history_energy_by_day.items()
-        if not missing_observed_devices(rows, first, day)
+        if not missing_observed_devices(rows, first, day, periods)
     }
     complete_period = {day: rows for day, rows in complete_history.items() if day >= first_day}
     period_yield, day_yields, period_yield_sample_days = _compute_period_yield(
-        complete_period, climate_by_day
+        complete_period, climate_by_day, check_observed_roster=False
     )
     # Rendimento dos dias do histórico alargado, usado APENAS para semear a
     # mediana rolante — não entra em `period_yield` nem em `daily`.
-    _, history_day_yields, _ = _compute_period_yield(complete_history, climate_by_day)
+    _, history_day_yields, _ = _compute_period_yield(
+        complete_history, climate_by_day, check_observed_roster=False
+    )
     rendimento_medians = _trailing_rendimento_medians(
         history_day_yields, analyzed_days=sorted(energy_by_day)
     )
@@ -390,7 +399,7 @@ async def analyze_recent_persisted_anomalies(
             (row.energy_kwh for row in rows if row.status != DataStatus.UNAVAILABLE), Decimal("0")
         )
         complete = all(row.status is DataStatus.CONSOLIDATED for row in rows) and not (
-            missing_observed_devices(rows, first, current_day)
+            missing_observed_devices(rows, first, current_day, periods)
         )
         if not complete:
             partial_dates.append(current_day)

@@ -51,6 +51,17 @@ def project_quality(quality: _Quality) -> tuple[ReportMetric, ...]:
             getattr(quality, "partial_device_days", 0),
         ),
     ]
+    metrics += [
+        _count("estimated_device_days", "Dispositivo-dias estimados",
+               getattr(quality, "estimated_device_days", 0)),
+        _count("unresolved_device_days", "Dispositivo-dias sem estimativa",
+               getattr(quality, "unresolved_device_days", 0)),
+        ReportMetric(
+            key="estimated_device_kwh", label="Produção estimada por equipamento",
+            value=str(getattr(quality, "estimated_device_kwh", Decimal("0"))),
+            unit="kWh", nature="ESTIMATED", source=_ENGINE_SOURCE,
+        ),
+    ]
     estimated_days = getattr(quality, "estimated_days", 0)
     estimated_kwh = getattr(quality, "estimated_production_kwh", Decimal("0"))
     floor_kwh = getattr(quality, "meter_floor_kwh", Decimal("0"))

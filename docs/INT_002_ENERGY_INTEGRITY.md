@@ -20,3 +20,9 @@ Synthetic tests, existing CI (including coverage), security and visual regressio
 ## Increment 2 — consumers and provenance
 
 The UI parses the additive fields without requiring them from older backends, suppresses a definitive production diagnosis when coverage gaps are known, and exposes technical/data quality scores in the cycle details. Newly projected reports include an additive INT_002_V1 model-version metric and provenance on generation. Historical snapshot rows and checksums are untouched. The legacy overall calculation_version stays compatible with consumers comparing package versions. The model-specific version is explicit in new reports. Effective-dated roster, per-device imputation and complete propagation to all legacy consumers remain open. No migration applied.
+
+## Increment 3 — operating dates and device estimates
+
+Nullable active_from (inclusive) and retired_on (exclusive) are explicit evidence, never inferred from registration. Existing devices retain unknown dates. The loaded roster participates in the dashboard cache fingerprint. A single verified operating interval per device is supported; multiple reactivations and historical power changes remain future work. The migration must be tested on isolated PostgreSQL before merge, and is not applied to production here.
+
+For partially reported days, a missing/unavailable device estimate uses its own prior 30-day median kWh/GHI from at least five positive consolidated samples, multiplied by target-day GHI. No later observations, no overwrite of measurements, no guessing the missing fraction of INCOMPLETE records. Whole-day estimation retains the legacy policy; no double counting with the meter floor. Savings remain blocked for partial days pending calibrated uncertainty. Device-day counts and kWh are reported separately. The estimate is not evidence of actual generation.

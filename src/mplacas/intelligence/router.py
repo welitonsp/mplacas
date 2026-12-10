@@ -68,6 +68,9 @@ def _serialize(result) -> dict[str, object]:
             "incomplete_days": result.quality.incomplete_days,
             "unavailable_days": result.quality.unavailable_days,
             "partial_device_days": result.quality.partial_device_days,
+            "estimated_device_days": result.quality.estimated_device_days,
+            "unresolved_device_days": result.quality.unresolved_device_days,
+            "estimated_device_kwh": str(result.quality.estimated_device_kwh),
         },
         "indicators": {
             "cycle_production_kwh": str(reconciliation.cycle_production_kwh),
