@@ -173,3 +173,57 @@ def test_existing_quality_engine_handles_nonfinite_observations() -> None:
     )
     assert not result.accepted
     assert LegacyCode.INVALID_ENERGY in result.codes
+
+
+def test_reference_yield_rejects_nonfinite_climate_and_energy() -> None:
+    from mplacas.intelligence.production_estimate import reference_yield
+
+    day = date(2026, 1, 1)
+    measured = {day + timedelta(days=i): Decimal(10) for i in range(5)}
+    irradiation = {key: Decimal(5) for key in measured}
+    assert reference_yield(measured, irradiation) == Decimal(2)
+    irradiation[day] = Decimal("NaN")
+    assert reference_yield(measured, irradiation) is None
+    irradiation[day] = Decimal(5)
+    measured[day] = Decimal("Infinity")
+    assert reference_yield(measured, irradiation) is None
+
+
+@pytest.mark.asyncio
+async def test_sql_consumers_exclude_unavailable_negative_and_retired_energy() -> None:
+    from mplacas.alerts.production_alert import _sum_energy as alert_sum
+    from mplacas.db.models import DailyEnergy
+    from mplacas.devices.metrics import gather_device_metrics
+    from mplacas.reports.daily_digest import _sum_energy as digest_sum
+
+    day = date(2026, 1, 2)
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            plant = Plant(name="Synthetic SQL quality")
+            devices = [Device(id=uuid4(), plant=plant, serial_number=f"D{i}") for i in range(4)]
+            devices[3].active_from = day - timedelta(days=1)
+            devices[3].retired_on = day
+            session.add(plant)
+            await session.flush()
+            for device, value, status in zip(
+                devices, (Decimal(5), Decimal(99), Decimal(-3), Decimal(50)),
+                (DataStatus.CONSOLIDATED, DataStatus.UNAVAILABLE,
+                 DataStatus.CONSOLIDATED, DataStatus.CONSOLIDATED), strict=True,
+            ):
+                session.add(DailyEnergy(device_id=device.id, production_date=day,
+                                        energy_kwh=value, status=status))
+            await session.flush()
+            assert await alert_sum(session, plant_id=plant.id, start=day, end=day) == 5
+            assert await digest_sum(session, plant_id=plant.id, start=day, end=day) == 5
+            metrics = await gather_device_metrics(
+                session, plant_id=plant.id, target_date=day, irradiation=Decimal(5)
+            )
+            assert {row.device_id: row.production_kwh for row in metrics} == {
+                devices[0].id: Decimal(5), devices[1].id: None, devices[2].id: None,
+            }
+    finally:
+        await engine.dispose()

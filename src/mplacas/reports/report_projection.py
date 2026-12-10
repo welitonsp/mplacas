@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from mplacas import __version__
+from mplacas.data_quality import QUALITY_CONTRACT_VERSION
 from mplacas.intelligence.executive_service import ExecutiveEnergyDashboard
 from mplacas.intelligence.trends import MetricTrend
 from mplacas.reports.quality_metrics import project_quality
@@ -183,7 +184,7 @@ def _project_metrics(dashboard: ExecutiveEnergyDashboard) -> tuple[ReportMetric,
             source=ENGINE_SOURCE,
         ),
         _metric(
-            "energy_integrity_model_version", "Versão de integridade", "INT_002_V1",
+            "energy_integrity_model_version", "Versão de integridade", QUALITY_CONTRACT_VERSION,
             unit=None, nature="MODEL_VERSION", source=ENGINE_SOURCE,
         ),
         _metric(

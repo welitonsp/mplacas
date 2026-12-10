@@ -38,3 +38,14 @@ capacidade ainda pendente. Não houve mudança de versão do modelo de PR nem
 reprocessamento de resultados persistidos. Outras agregações, como métricas
 por dispositivo e alertas, exigem auditoria adicional antes de declarar
 cobertura universal.
+
+
+## Terceiro incremento
+
+Corrigida a colisão de tipos apontada pelo Mypy sem suprimir o gate.
+Filtros SQL canônicos alcançam métricas por dispositivo, digest e alertas,
+mantendo consultas agrupadas. Baselines desses caminhos usam leituras
+consolidadas. Novos relatórios usam INT_003_V1; snapshots anteriores
+continuam imutáveis. A classificação explícita de alertas de telemetria
+parcial e a calibração científica por potência histórica continuam
+pendentes; o filtro SQL não substitui a matriz completa para esses alertas.

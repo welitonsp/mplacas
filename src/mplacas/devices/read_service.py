@@ -37,7 +37,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.climate.db_models import DailyClimateObservationRecord
+from mplacas.data_quality import is_nonnegative_finite
 from mplacas.db.models import DailyEnergy, Device
+from mplacas.db.quality import usable_energy_predicates
 from mplacas.devices.metrics import (
     DEVICE_NORMAL_THRESHOLD,
     DeviceProductionMetrics,
@@ -122,7 +124,10 @@ async def _resolve_irradiation(
         )
         .limit(1)
     )
-    if climate is None or climate.irradiation_kwh_m2 is None or climate.irradiation_kwh_m2 <= 0:
+    if (climate is None or climate.irradiation_kwh_m2 is None
+        or not is_nonnegative_finite(climate.irradiation_kwh_m2)
+        or climate.irradiation_kwh_m2 <= 0
+    ):
         return None
     return climate.irradiation_kwh_m2
 
@@ -135,7 +140,8 @@ async def _resolve_last_reported_dates(
     rows = (
         await session.execute(
             select(DailyEnergy.device_id, func.max(DailyEnergy.production_date))
-            .where(DailyEnergy.device_id.in_(device_ids))
+            .join(Device, Device.id == DailyEnergy.device_id)
+            .where(DailyEnergy.device_id.in_(device_ids), *usable_energy_predicates())
             .group_by(DailyEnergy.device_id)
         )
     ).all()

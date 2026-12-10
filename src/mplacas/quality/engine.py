@@ -50,7 +50,7 @@ class DataQualityEngine:
             score = 0
             codes.append(
                 QualityCode.NEGATIVE_ENERGY
-                if energy_kwh.is_finite() and energy_kwh < 0
+                if isinstance(energy_kwh, Decimal) and energy_kwh.is_finite() and energy_kwh < 0
                 else QualityCode.INVALID_ENERGY
             )
 
