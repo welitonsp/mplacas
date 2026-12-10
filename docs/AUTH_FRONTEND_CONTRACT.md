@@ -11,6 +11,18 @@ contrato.
 - `GET /dashboard` no backend é somente um redirecionamento `308` temporário para
   `MPLACAS_DASHBOARD_URL`. `/dashboard-assets/*` não existe.
 
+## Processamento de senhas (MPL-007)
+
+Login, aceite de convite e redefinição executam Argon2id fora do event loop
+em executor dedicado, com uma operação simultânea por processo. O hash de
+verificação fictício continua sendo usado para usuário inexistente ou sem senha.
+Após uma verificação bem-sucedida, login relê o usuário e compara o hash original
+antes de emitir sessão, com bloqueio de linha no PostgreSQL. O executor não altera
+parâmetros criptográficos, TTL ou cookies. A fila de espera e o limite de tentativas
+por identidade/IP são problemas distintos: MPL-008 tratará a admissão. Não há
+infraestrutura adicional. A latência individual pode aumentar sob carga; a
+prioridade é preservar o event loop e limitar memória.
+
 ## Tokens
 
 Decisão vigente: ADR-102 (substitui a ADR-073). A etapa 4 encerra o transporte legado de
