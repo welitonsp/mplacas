@@ -307,6 +307,9 @@ export function parseExecutiveDashboard(payload: unknown): ExecutiveDashboardRes
         incomplete_days: numberValue(quality, 'incomplete_days'),
         unavailable_days: numberValue(quality, 'unavailable_days'),
         partial_device_days: quality.partial_device_days === undefined ? null : numberValue(quality, 'partial_device_days'),
+        estimated_device_days: quality.estimated_device_days === undefined ? null : numberValue(quality, 'estimated_device_days'),
+        unresolved_device_days: quality.unresolved_device_days === undefined ? null : numberValue(quality, 'unresolved_device_days'),
+        estimated_device_kwh: metricValueOrMissing(quality, 'estimated_device_kwh'),
       },
       indicators: {
         cycle_production_kwh: metricValue(indicators, 'cycle_production_kwh'),

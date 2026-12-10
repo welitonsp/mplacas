@@ -186,3 +186,24 @@ class PlantSetupView(BaseModel):
     # ADR-093 § 7: campo → "BRAND" (veio do app da marca) ou "ESTIMATE"
     # (estimado). A tela pede para o dono conferir; editar remove a marca.
     auto_filled: dict[str, str] = Field(default_factory=dict)
+
+
+class DeviceOperatingPeriodUpdate(BaseModel):
+    """Explicit verified dates. Both fields required, nullable for unknown."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    active_from: date | None
+    retired_on: date | None
+
+    @model_validator(mode="after")
+    def validate_period(self) -> DeviceOperatingPeriodUpdate:
+        if self.retired_on is not None and (
+            self.active_from is None or self.retired_on <= self.active_from
+        ):
+            raise ValueError("retirement must follow the known start date")
+        return self
+
+
+class DeviceOperatingPeriodView(DeviceOperatingPeriodUpdate):
+    device_id: uuid.UUID

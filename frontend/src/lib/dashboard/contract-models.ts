@@ -7,6 +7,9 @@ export interface CycleQuality {
   incomplete_days: number
   unavailable_days: number
   partial_device_days?: number | null
+  estimated_device_days?: number | null
+  unresolved_device_days?: number | null
+  estimated_device_kwh?: MetricValue
 }
 
 export interface ExecutiveIndicators {

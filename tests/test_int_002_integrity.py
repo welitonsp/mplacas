@@ -17,7 +17,15 @@ from mplacas.intelligence.cycle_service import (
     _usable_energy_by_day,
 )
 from mplacas.intelligence.energy_engine import analyze_energy_cycle
-from mplacas.intelligence.integrity import first_observed_days, missing_observed_devices
+from mplacas.intelligence.device_estimate import estimate_partial_devices
+from mplacas.intelligence.integrity import (
+    DeviceOperatingPeriod,
+    expected_devices,
+    first_observed_days,
+    missing_observed_devices,
+)
+from mplacas.plants.schemas import DeviceOperatingPeriodUpdate
+from mplacas.plants.service import DeviceNotFoundError, PlantService
 from mplacas.photovoltaic.performance import (
     DailyPerformanceInput,
     DeviceDailyPerformanceInput,
@@ -141,5 +149,98 @@ async def test_missing_day_breaks_anomaly_streak_without_inventing_energy() -> N
             assert assessment is not None
             assert assessment.level is AnomalyLevel.ATTENTION
             assert result.daily[1].yield_kwh_per_kwh_m2 is None
+    finally:
+        await engine.dispose()
+
+
+def test_explicit_period_expected_only_within_verified_dates() -> None:
+    a, b = uuid4(), uuid4()
+    day = date(2026, 1, 1)
+    periods = (DeviceOperatingPeriod(a, day, day + timedelta(days=5)),)
+    assert expected_devices({b: day + timedelta(days=2)}, day, periods) == {a}
+    assert expected_devices({}, day - timedelta(days=1), periods) == set()
+    assert expected_devices({}, day + timedelta(days=5), periods) == set()
+    assert expected_devices({}, day, (DeviceOperatingPeriod(b),)) == set()
+
+
+def test_partial_device_estimate_uses_only_own_prior_consolidated_samples() -> None:
+    a, b = uuid4(), uuid4()
+    day = date(2026, 1, 10)
+    rows = [
+        CycleEnergyReading(b, day - timedelta(days=i), Decimal("6"), DataStatus.CONSOLIDATED)
+        for i in range(1, 6)
+    ]
+    rows.extend([
+        CycleEnergyReading(a, day, Decimal("7"), DataStatus.CONSOLIDATED),
+        CycleEnergyReading(b, day, Decimal("99"), DataStatus.UNAVAILABLE),
+        CycleEnergyReading(b, day + timedelta(days=1), Decimal("999"), DataStatus.CONSOLIDATED),
+    ])
+    sun = {row.production_date: Decimal("3") for row in rows}
+    estimate = estimate_partial_devices(rows, [day], sun)
+    assert estimate.energy_kwh == Decimal("6.000")
+    assert estimate.estimated_device_days == 1
+    assert estimate.unresolved_device_days == 0
+    # A wholly absent day must not be added to the plant-level imputation twice.
+    assert estimate_partial_devices(rows, [day + timedelta(days=2)], sun).energy_kwh == 0
+
+
+def test_insufficient_prior_history_does_not_use_future_samples_or_fabricate_zero() -> None:
+    a, b = uuid4(), uuid4()
+    day = date(2026, 1, 10)
+    rows = [
+        CycleEnergyReading(b, day + timedelta(days=i), Decimal("6"), DataStatus.CONSOLIDATED)
+        for i in range(1, 6)
+    ]
+    rows.append(CycleEnergyReading(a, day, Decimal("7"), DataStatus.CONSOLIDATED))
+    periods = (DeviceOperatingPeriod(b, day),)
+    estimate = estimate_partial_devices(
+        rows, [day], {row.production_date: Decimal("3") for row in rows}, periods
+    )
+    assert estimate.estimated_device_days == 0
+    assert estimate.unresolved_device_days == 1
+
+
+@pytest.mark.asyncio
+async def test_operating_period_write_scoped_and_does_not_rewrite_readings() -> None:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            plant = Plant(name="INT002 period")
+            session.add(plant)
+            await session.flush()
+            device = Device(plant_id=plant.id, serial_number="INT002-PERIOD")
+            session.add(device)
+            await session.flush()
+            day = date(2026, 1, 10)
+            reading = DailyEnergy(
+                device_id=device.id, production_date=day,
+                energy_kwh=Decimal("8"), status=DataStatus.CONSOLIDATED,
+            )
+            session.add(reading)
+            await session.flush()
+            service = PlantService(session)
+            with pytest.raises(DeviceNotFoundError):
+                await service.update_device_operating_period(
+                    uuid4(), device.id, DeviceOperatingPeriodUpdate(
+                        active_from=day, retired_on=None
+                    )
+                )
+            with pytest.raises(ValueError, match="contradicts"):
+                await service.update_device_operating_period(
+                    plant.id, device.id, DeviceOperatingPeriodUpdate(
+                        active_from=day + timedelta(days=1), retired_on=None
+                    )
+                )
+            updated = await service.update_device_operating_period(
+                plant.id, device.id, DeviceOperatingPeriodUpdate(
+                    active_from=day, retired_on=day + timedelta(days=1)
+                )
+            )
+            assert updated.active_from == day
+            assert reading.energy_kwh == Decimal("8")
+            assert (await service.device_operating_periods(plant.id)) == [updated]
     finally:
         await engine.dispose()

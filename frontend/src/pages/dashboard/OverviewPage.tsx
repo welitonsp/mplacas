@@ -272,6 +272,8 @@ export function OverviewPage() {
                 <section aria-label="Integridade energética" className="rounded-2xl border border-[var(--color-border)] p-3 text-sm">
                   <h2 className="font-semibold">Integridade energética do ciclo</h2>
                   <p>Qualidade dos dados: {data.current_cycle.indicators.data_quality_score ?? 'Indisponível'}/100</p>
+                  {(data.current_cycle.quality.estimated_device_days ?? 0) > 0 && <p>Produção estimada por equipamento: {data.current_cycle.quality.estimated_device_kwh} kWh ({data.current_cycle.quality.estimated_device_days} dispositivo-dias).</p>}
+                  {(data.current_cycle.quality.unresolved_device_days ?? 0) > 0 && <p role="status">{data.current_cycle.quality.unresolved_device_days} dispositivo-dias sem estimativa confiável.</p>}
                   <p>Indicador técnico: {data.current_cycle.indicators.technical_health_score == null ? 'Indisponível' : `${data.current_cycle.indicators.technical_health_score}/100 (heurística)`}</p>
                   {data.current_cycle.indicators.energy_balance_consistent === false && <p role="status">Balanço inconsistente — indicadores derivados não validados.</p>}
                 </section>
