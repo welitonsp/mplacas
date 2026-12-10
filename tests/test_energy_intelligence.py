@@ -331,12 +331,17 @@ def test_cycle_without_any_production_day_leaves_savings_unavailable() -> None:
     partial = analyze_energy_cycle(
         bill=bill, cycle_production_kwh=Decimal("300"), missing_days=45, production_days=1
     )
-    # Chamadores que não informam os dias com produção mantêm o comportamento antigo.
+    # O contrato legado aceita ausência do contador, mas não monetiza um
+    # balanço fisicamente inconsistente (injeção positiva e produção zero).
     legacy = analyze_energy_cycle(bill=bill, cycle_production_kwh=Decimal("0"), missing_days=30)
+    legacy_consistent = analyze_energy_cycle(bill=bill, cycle_production_kwh=Decimal("300"))
 
     assert without.estimated_savings_brl is None
     assert without.savings_unavailable_reason == SAVINGS_UNAVAILABLE_NO_PRODUCTION_DATA
     assert without.bill_without_solar_brl is None
     assert partial.estimated_savings_brl is not None
-    assert legacy.estimated_savings_brl is not None
+    assert legacy.estimated_savings_brl is None
+    assert legacy.savings_unavailable_reason == "INCONSISTENT_ENERGY_BALANCE"
+    assert legacy.bill_without_solar_brl is None
+    assert legacy_consistent.estimated_savings_brl is not None
 

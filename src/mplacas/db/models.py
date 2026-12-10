@@ -136,6 +136,10 @@ class Device(Base):
             "ac_capacity_kw IS NULL OR ac_capacity_kw > 0",
             name="ck_devices_ac_capacity_positive",
         ),
+        CheckConstraint(
+            "retired_on IS NULL OR (active_from IS NOT NULL AND retired_on > active_from)",
+            name="ck_devices_operating_period",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -145,6 +149,9 @@ class Device(Base):
     )
     provider: Mapped[str] = mapped_column(String(40), default="NEPVIEWER")
     serial_number: Mapped[str] = mapped_column(String(120))
+    # Explicit verified operating dates, not database registration timestamps.
+    active_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    retired_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     model_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     dc_capacity_kwp: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)
     ac_capacity_kw: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)

@@ -8,6 +8,7 @@ commit. Queries and mutation rules live in ``plants.service``.
 
 from __future__ import annotations
 
+import uuid
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -18,6 +19,8 @@ from mplacas.db.models import Plant
 from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_principal_context
 from mplacas.plants.schemas import (
+    DeviceOperatingPeriodUpdate,
+    DeviceOperatingPeriodView,
     PlantExpansionProposalUpdateRequest,
     PlantExpansionProposalView,
     PlantFinancialConfigurationUpdateRequest,
@@ -303,3 +306,41 @@ async def update_plant_location(
         await session.commit()
 
         return _plant_location_view(plant)
+
+
+@router.get("/{plant_id}/device-operating-periods", response_model=list[DeviceOperatingPeriodView])
+async def get_device_operating_periods(scoped: ReadPlantPath) -> list[DeviceOperatingPeriodView]:
+    async with SessionFactory() as session:
+        await set_principal_context(session, scoped.principal)
+        return await PlantService(session).device_operating_periods(scoped.plant_id)
+
+
+@router.patch(
+    "/{plant_id}/device-operating-periods/{device_id}",
+    response_model=DeviceOperatingPeriodView,
+)
+async def update_device_operating_period(
+    request: Request,
+    scoped: AdminPlantPath,
+    device_id: uuid.UUID,
+    payload: DeviceOperatingPeriodUpdate,
+) -> DeviceOperatingPeriodView:
+    async with SessionFactory() as session:
+        await set_principal_context(session, scoped.principal)
+        service = PlantService(session)
+        try:
+            plant = await service.get(scoped.plant_id)
+            result = await service.update_device_operating_period(plant.id, device_id, payload)
+        except (PlantNotFoundError, DeviceNotFoundError):
+            raise HTTPException(status_code=404, detail="device not found") from None
+        except ValueError:
+            raise HTTPException(
+                status_code=409, detail="operating period contradicts existing readings"
+            ) from None
+        await AuditEventRepository(session).record(
+            request, action="device.operating_period_updated", resource_type="device",
+            resource_id=str(device_id), outcome="SUCCEEDED",
+            details=payload.model_dump(mode="json"), organization_id=plant.organization_id,
+        )
+        await session.commit()
+        return result

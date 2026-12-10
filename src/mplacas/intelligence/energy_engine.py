@@ -40,6 +40,8 @@ SAVINGS_UNAVAILABLE_NO_CONSUMPTION_DATA = "NO_CONSUMPTION_DATA"
 # saber quanto foi consumido direto do telhado, e a conta daria só a parte
 # compensada pela rede — um valor menor que o real, com cara de medido.
 SAVINGS_UNAVAILABLE_NO_PRODUCTION_DATA = "NO_PRODUCTION_DATA"
+SAVINGS_UNAVAILABLE_INCONSISTENT_BALANCE = "INCONSISTENT_ENERGY_BALANCE"
+SAVINGS_UNAVAILABLE_PARTIAL_DEVICES = "PARTIAL_DEVICE_DATA"
 
 # De onde veio a tarifa usada na conta "sem a usina" (ADR-080).
 # - DISTRIBUTOR_FULL_TARIFF: tarifa cheia homologada (TUSD + TE) do período,
@@ -99,6 +101,9 @@ class EnergyCycleIntelligence:
     # (fatura gravada antes da leitura da classe) ou lida da fatura.
     tariff_class: str | None = None
     tariff_class_presumed: bool = False
+    energy_balance_consistent: bool = True
+    technical_health_score: int | None = None
+    data_quality_score: int = 100
 
 
 def _savings_tariff(
@@ -140,14 +145,20 @@ def analyze_energy_cycle(
     full_tariff_without_taxes: Decimal | None = None,
     tariff_class: str | None = None,
     tariff_class_presumed: bool = False,
+    partial_device_days: int = 0,
 ) -> EnergyCycleIntelligence:
     """Calcula indicadores e diagnósticos auditáveis sem uso de IA generativa."""
     if missing_days < 0 or provisional_days < 0 or (production_days or 0) < 0:
         raise ValueError("data quality counters cannot be negative")
+    if partial_device_days < 0:
+        raise ValueError("partial device days cannot be negative")
     if expected_production_kwh is not None and expected_production_kwh < 0:
         raise ValueError("expected production cannot be negative")
 
     reconciliation = reconcile_bill(bill=bill, cycle_production_kwh=cycle_production_kwh)
+    # Retain legacy clamped indicators, but do not monetize an impossible balance.
+    # The explicit meter reading is authoritative; legacy injected_kwh is a fallback.
+    balance_consistent = reconciliation.injected_kwh <= cycle_production_kwh
     total_consumption = reconciliation.estimated_total_consumption_kwh
     grid_dependency = (
         reconciliation.imported_kwh / total_consumption * Decimal("100")
@@ -201,6 +212,12 @@ def analyze_energy_cycle(
         # painel do investidor (cobertura menor, explícita).
         estimated_savings_brl = None
         savings_unavailable_reason = SAVINGS_UNAVAILABLE_NO_PRODUCTION_DATA
+    elif partial_device_days:
+        estimated_savings_brl = None
+        savings_unavailable_reason = SAVINGS_UNAVAILABLE_PARTIAL_DEVICES
+    elif not balance_consistent:
+        estimated_savings_brl = None
+        savings_unavailable_reason = SAVINGS_UNAVAILABLE_INCONSISTENT_BALANCE
     elif reconciliation.estimated_total_consumption_kwh <= 0:
         # Consumo total zero normalmente significa "ainda sem dado do ciclo",
         # não "usina não consumiu nada". Sem isso, a fórmula abaixo devolveria
@@ -372,6 +389,25 @@ def analyze_energy_cycle(
             )
         )
 
+    if not balance_consistent:
+        diagnostics.append(
+            EnergyDiagnostic(
+                code="INCONSISTENT_ENERGY_BALANCE",
+                severity=DiagnosticSeverity.WARNING,
+                message="A injeção registrada supera a produção registrada; balanço não validado.",
+                recommended_action="Conferir leituras, limites do ciclo e fontes de energia.",
+            )
+        )
+    if partial_device_days:
+        diagnostics.append(
+            EnergyDiagnostic(
+                code="PARTIAL_DEVICE_DATA",
+                severity=DiagnosticSeverity.WARNING,
+                message="Há dias com produção parcial de dispositivos; economia indisponível.",
+                recommended_action="Recuperar leituras dos equipamentos antes da conciliação.",
+            )
+        )
+
     if not diagnostics:
         diagnostics.append(
             EnergyDiagnostic(
@@ -382,7 +418,19 @@ def analyze_energy_cycle(
             )
         )
 
+    # A distinct technical heuristic, not a calibrated probability or legacy score.
+    technical_score = None
+    if (
+        expected_production_kwh and not missing_days and not provisional_days
+        and not partial_device_days and balance_consistent and production_days != 0
+    ):
+        ratio = cycle_production_kwh / expected_production_kwh
+        technical_score = 70 if ratio < Decimal("0.70") else 85 if ratio < Decimal("0.85") else 100
+    data_quality_score = max(0, 100 - min(40, missing_days * 8) - min(15, provisional_days * 3))
     return EnergyCycleIntelligence(
+        energy_balance_consistent=balance_consistent,
+        technical_health_score=technical_score,
+        data_quality_score=data_quality_score,
         reconciliation=reconciliation,
         grid_dependency_rate_percent=_q1(_clamp_percent(grid_dependency)),
         exported_generation_rate_percent=_q1(_clamp_percent(exported_rate)),
