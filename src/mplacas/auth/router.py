@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.audit.repository import AuditEventRepository
-from mplacas.auth.password import hash_password
+from mplacas.auth.password import hash_password_async
 from mplacas.auth.service import (
     invitation_rate_key,
     load_active_user,
@@ -314,7 +314,14 @@ async def login(
         raise _rate_limited()
 
     user = await load_active_user(session, username=body.username)
-    if not verify_candidate_password(supplied_password=body.password, user=user):
+    original_hash = user.password_hash if user is not None else None
+    verified = await verify_candidate_password(supplied_password=body.password, user=user)
+    if verified and user is not None:
+        user = await load_active_user(
+            session, user_id=user.id, organization_id=user.organization_id, lock_for_login=True
+        )
+        verified = user is not None and user.password_hash == original_hash
+    if not verified:
         await rate_limit.record_failure(
             rate_key,
             max_attempts=settings.auth_login_max_attempts,
@@ -488,7 +495,7 @@ async def accept_invitation(
             name=invitation.username,
             organization_id=invitation.organization_id,
             role=OperationsRole(invitation.role),
-            password_hash=hash_password(body.password),
+            password_hash=await hash_password_async(body.password),
         )
     except CredentialError as exc:
         # E.g. the invited username already belongs to another operational
@@ -566,12 +573,14 @@ async def _accept_access_reset(
     )
     if user is None:
         raise _invalid_invitation()
+    # Compute before claiming the invitation to minimize lock hold time.
+    encoded_password = await hash_password_async(password)
     accepted = await InvitationService(session).mark_accepted(
         invitation_id=invitation.id, accepted_user_id=user.id
     )
     if not accepted:
         raise _invalid_invitation()
-    user.password_hash = hash_password(password)
+    user.password_hash = encoded_password
     await AuthSessionService(session).revoke_all_for_user(
         user_id=user.id, organization_id=user.organization_id
     )

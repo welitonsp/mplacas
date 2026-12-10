@@ -14,7 +14,7 @@ import uuid
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mplacas.auth.password import hash_password, verify_password
+from mplacas.auth.password import hash_password, run_password_work, verify_password
 from mplacas.auth.session_service import LoginRateLimitService
 from mplacas.credentials.db_models import OperationalUserRecord
 from mplacas.organizations.db_models import OrganizationRecord
@@ -31,6 +31,7 @@ async def load_active_user(
     user_id: uuid.UUID | None = None,
     username: str | None = None,
     organization_id: uuid.UUID | None = None,
+    lock_for_login: bool = False,
 ) -> OperationalUserRecord | None:
     """Return the matching user only if both it and its organization are active.
 
@@ -53,18 +54,24 @@ async def load_active_user(
         OperationalUserRecord.active.is_(True),
         or_(OrganizationRecord.id.is_(None), OrganizationRecord.active.is_(True)),
     )
+    if lock_for_login:
+        # Re-read the user after password verification, serializing against a
+        # password reset or user change on PostgreSQL. Do not trust ORM cache.
+        statement = statement.with_for_update(of=OperationalUserRecord).execution_options(
+            populate_existing=True
+        )
     return await session.scalar(statement)
 
 
-def verify_candidate_password(
+async def verify_candidate_password(
     *,
     supplied_password: str,
     user: OperationalUserRecord | None,
 ) -> bool:
     if user is None or user.password_hash is None:
-        verify_password(supplied_password, DUMMY_PASSWORD_HASH)
+        await run_password_work(verify_password, supplied_password, DUMMY_PASSWORD_HASH)
         return False
-    return verify_password(supplied_password, user.password_hash)
+    return await run_password_work(verify_password, supplied_password, user.password_hash)
 
 
 def invitation_rate_key(*, token: str, client_host: str | None) -> str:
