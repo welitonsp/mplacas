@@ -37,3 +37,12 @@ permanecem para etapas separadas de avaliação e refatoração.
 
 `production_alert.py`: 768 → 380 linhas.
 `providers/router.py`: 1262 → 1164 linhas.
+
+## Etapa 4: credenciais de fabricantes e apresentação PDF
+
+- Parser de credenciais e representação HTTP extraídos para `providers/connection_http.py`.
+- Inspeção de fabricante extraída para `providers/inspection.py`, com cliente e logger injetados.
+- PDF separado em formatação, estilos e componentes ReportLab; assembly continua em `pdf_renderer.py`.
+- Preservados contratos, gates de fabricante, mensagens de erro e algoritmos de formatação.
+- Router: 1164 → 1065 linhas; PDF: 1384 → 912 linhas.
+- Testes de identidade de imports, gate de fabricantes e formatação; suíte golden permanece obrigatória.

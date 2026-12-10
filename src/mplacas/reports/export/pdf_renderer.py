@@ -16,17 +16,13 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from html import escape
+from decimal import Decimal
 from typing import Any, Final
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import (
     Flowable,
     KeepTogether,
@@ -44,50 +40,59 @@ from mplacas.reports.contract import (
     ReportMetric,
 )
 from mplacas.reports.export import theme
+from mplacas.reports.export.pdf_style import (
+    _PAGE_WIDTH as _PAGE_WIDTH,
+    _PAGE_HEIGHT as _PAGE_HEIGHT,
+    _MARGIN_X as _MARGIN_X,
+    _FRAME_PADDING as _FRAME_PADDING,
+    _CONTENT_LEFT as _CONTENT_LEFT,
+    _CONTENT_RIGHT as _CONTENT_RIGHT,
+    _CONTENT_WIDTH as _CONTENT_WIDTH,
+    _REGULAR as _REGULAR,
+    _BOLD as _BOLD,
+    _GREEN as _GREEN,
+    _GREEN_TINT as _GREEN_TINT,
+    _NAVY as _NAVY,
+    _NAVY_SOFT as _NAVY_SOFT,
+    _INK as _INK,
+    _MUTED as _MUTED,
+    _SURFACE as _SURFACE,
+    _SURFACE_SOFT as _SURFACE_SOFT,
+    _BORDER as _BORDER,
+    _TRACK as _TRACK,
+    _ORANGE as _ORANGE,
+    _RED as _RED,
+    _WHITE as _WHITE,
+    _styles as _styles,
+)
+from mplacas.reports.export.pdf_formatting import (
+    _MONTHS_PT as _MONTHS_PT,
+    _MAX_BLOCK_CHARS as _MAX_BLOCK_CHARS,
+    _winansi as _winansi,
+    _safe_text as _safe_text,
+    _clip as _clip,
+    _decimal as _decimal,
+    _places as _places,
+    _number_br as _number_br,
+    _signed_br as _signed_br,
+    _month_label as _month_label,
+    _find as _find,
+    _format_value as _format_value,
+    _format_metric as _format_metric,
+)
+from mplacas.reports.export.pdf_components import (
+    _Kpi as _Kpi,
+    _fit_font_size as _fit_font_size,
+    _KpiRow as _KpiRow,
+    _Segment as _Segment,
+    _Split as _Split,
+    _SplitBars as _SplitBars,
+    _Pill as _Pill,
+    _QualityRow as _QualityRow,
+    _HistoryBar as _HistoryBar,
+)
 
 PDF_MEDIA_TYPE: Final = "application/pdf"
-
-_PAGE_WIDTH, _PAGE_HEIGHT = A4
-_MARGIN_X: Final = 16 * mm
-# O Frame do SimpleDocTemplate tem 6 pt de padding em cada lado: a largura útil
-# real é menor que a área entre margens. Tudo (tabelas, cartões, réguas do
-# cabeçalho/rodapé) usa estas medidas para alinhar na mesma coluna.
-_FRAME_PADDING: Final = 6
-_CONTENT_LEFT: Final = _MARGIN_X + _FRAME_PADDING
-_CONTENT_RIGHT: Final = _PAGE_WIDTH - _MARGIN_X - _FRAME_PADDING
-_CONTENT_WIDTH: Final = _CONTENT_RIGHT - _CONTENT_LEFT
-
-_REGULAR: Final = "Helvetica"
-_BOLD: Final = "Helvetica-Bold"
-
-_GREEN = colors.HexColor(theme.REPORT_GREEN_HEX)
-_GREEN_TINT = colors.HexColor(theme.REPORT_GREEN_TINT_HEX)
-_NAVY = colors.HexColor(theme.REPORT_NAVY_HEX)
-_NAVY_SOFT = colors.HexColor(theme.REPORT_NAVY_SOFT_HEX)
-_INK = colors.HexColor(theme.REPORT_INK_HEX)
-_MUTED = colors.HexColor(theme.REPORT_MUTED_HEX)
-_SURFACE = colors.HexColor(theme.REPORT_SURFACE_HEX)
-_SURFACE_SOFT = colors.HexColor(theme.REPORT_SURFACE_SOFT_HEX)
-_BORDER = colors.HexColor(theme.REPORT_BORDER_HEX)
-_TRACK = colors.HexColor(theme.REPORT_TRACK_HEX)
-_ORANGE = colors.HexColor(theme.REPORT_ORANGE_HEX)
-_RED = colors.HexColor(theme.REPORT_RED_HEX)
-_WHITE = colors.white
-
-_MONTHS_PT: Final = (
-    "Janeiro",
-    "Fevereiro",
-    "Março",
-    "Abril",
-    "Maio",
-    "Junho",
-    "Julho",
-    "Agosto",
-    "Setembro",
-    "Outubro",
-    "Novembro",
-    "Dezembro",
-)
 
 _STATUS_LABELS: Final = {
     "HEALTHY": ("Saudável", _GREEN),
@@ -147,410 +152,14 @@ _AUDIT_UNIT_LABELS: Final = {
 # ---------------------------------------------------------------------------
 
 
-# Texto vindo do snapshot (diagnóstico, ação) é cortado neste limite: um bloco
-# único maior que uma página faria o reportlab abortar a exportação inteira.
-_MAX_BLOCK_CHARS: Final = 1200
-
-
-def _winansi(text: str) -> str:
-    """A Helvetica embutida só cobre WinAnsi; o resto viraria caixa preta."""
-    return text.encode("cp1252", "replace").decode("cp1252")
-
-
-def _safe_text(value: object) -> str:
-    return escape(_winansi(str(value)), quote=False).replace("\n", "<br/>")
-
-
-def _clip(text: str, limit: int = _MAX_BLOCK_CHARS) -> str:
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
-
-
-def _decimal(value: str | None) -> Decimal | None:
-    if value is None:
-        return None
-    try:
-        parsed = Decimal(value)
-    except (InvalidOperation, ValueError):
-        return None
-    return parsed if parsed.is_finite() else None
-
-
-def _places(number: Decimal, cap: int = 2) -> int:
-    """Casas decimais do próprio valor gravado, até ``cap`` — não inventa precisão."""
-    exponent = number.as_tuple().exponent
-    if not isinstance(exponent, int):
-        return 0
-    return min(cap, max(0, -exponent))
-
-
-def _number_br(value: Decimal, places: int = 2) -> str | None:
-    """Número em formato brasileiro, ou ``None`` se não couber no contexto decimal."""
-    try:
-        rounded = value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
-    except InvalidOperation:
-        return None
-    if rounded == 0:
-        rounded = abs(rounded)  # nunca "-0,00"
-    text = f"{rounded:,.{places}f}"
-    return text.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
-
-
-def _signed_br(value: Decimal, places: int) -> str | None:
-    text = _number_br(value, places)
-    if text is None:
-        return None
-    shows_nonzero = any(char in "123456789" for char in text)
-    return f"+{text}" if value > 0 and shows_nonzero else text
-
-
-def _month_label(reference_month: str) -> str:
-    year, _, month = reference_month.partition("-")
-    if year.isdecimal() and month.isdecimal() and 1 <= int(month) <= 12:
-        return f"{_MONTHS_PT[int(month) - 1]}/{year}"
-    return reference_month
-
-
-def _find(metrics: Sequence[ReportMetric], key: str) -> ReportMetric | None:
-    for metric in metrics:
-        if metric.key == key:
-            return metric
-    return None
-
-
-def _format_value(value: str, unit: str | None) -> str | None:
-    """Valor legível com unidade, ou ``None`` quando indisponível.
-
-    Qualquer valor que não dê para formatar com segurança volta como foi
-    gravado — a exportação nunca falha por causa da apresentação.
-    """
-    if value == "":
-        return None
-    number = _decimal(value)
-    if number is None:
-        return value
-    if unit == "BRL":
-        text = _number_br(abs(number), 2)
-        if text is None:
-            return value
-        return f"-R$ {text}" if number < 0 and text.strip("0,.") else f"R$ {text}"
-    if unit == "days":
-        days = _number_br(number, 0)
-        if days is None:
-            return value
-        return f"{days} dia" if days == "1" else f"{days} dias"
-    if unit == "score_0_100":
-        score = _number_br(number, 0 if number == number.to_integral_value() else 1)
-        return f"{score}/100" if score is not None else value
-    text = _number_br(number, _places(number))
-    if text is None:
-        return value
-    if unit == "%":
-        return f"{text}%"
-    return f"{text} {unit}" if unit else text
-
-
-def _format_metric(metric: ReportMetric | None) -> str | None:
-    if metric is None:
-        return None
-    return _format_value(metric.value, metric.unit)
-
-
 # ---------------------------------------------------------------------------
 # Estilos
 # ---------------------------------------------------------------------------
 
 
-def _styles() -> dict[str, ParagraphStyle]:
-    return {
-        "brand": ParagraphStyle(
-            "MplacasBrand", fontName=_BOLD, fontSize=20, leading=22, textColor=_NAVY
-        ),
-        "doc_title": ParagraphStyle(
-            "MplacasDocTitle",
-            fontName=_BOLD,
-            fontSize=12.5,
-            leading=15,
-            textColor=_NAVY,
-            alignment=TA_RIGHT,
-        ),
-        "notice": ParagraphStyle(
-            "MplacasNotice",
-            fontName=_REGULAR,
-            fontSize=7.5,
-            leading=10,
-            textColor=_MUTED,
-        ),
-        "id_label": ParagraphStyle(
-            "MplacasIdLabel",
-            fontName=_BOLD,
-            fontSize=6.3,
-            leading=8,
-            textColor=_MUTED,
-        ),
-        "id_value": ParagraphStyle(
-            "MplacasIdValue",
-            fontName=_BOLD,
-            fontSize=9,
-            leading=11.5,
-            textColor=_INK,
-        ),
-        "id_value_small": ParagraphStyle(
-            "MplacasIdValueSmall",
-            fontName=_REGULAR,
-            fontSize=7.4,
-            leading=9.5,
-            textColor=_INK,
-        ),
-        "section": ParagraphStyle(
-            "MplacasSection",
-            fontName=_BOLD,
-            fontSize=9.3,
-            leading=11,
-            textColor=_NAVY,
-        ),
-        "section_note": ParagraphStyle(
-            "MplacasSectionNote",
-            fontName=_REGULAR,
-            fontSize=6.8,
-            leading=9,
-            textColor=_MUTED,
-            alignment=TA_RIGHT,
-        ),
-        "headline": ParagraphStyle(
-            "MplacasHeadline",
-            fontName=_REGULAR,
-            fontSize=9.6,
-            leading=13.5,
-            textColor=_INK,
-        ),
-        "body": ParagraphStyle(
-            "MplacasBody",
-            fontName=_REGULAR,
-            fontSize=8.4,
-            leading=11.5,
-            textColor=_INK,
-            alignment=TA_LEFT,
-        ),
-        "caption": ParagraphStyle(
-            "MplacasCaption",
-            fontName=_REGULAR,
-            fontSize=7.2,
-            leading=9.5,
-            textColor=_MUTED,
-        ),
-        "card_kicker": ParagraphStyle(
-            "MplacasCardKicker",
-            fontName=_BOLD,
-            fontSize=6.5,
-            leading=8.5,
-            textColor=_MUTED,
-        ),
-        "card_title": ParagraphStyle(
-            "MplacasCardTitle",
-            fontName=_BOLD,
-            fontSize=8.8,
-            leading=11.5,
-            textColor=_INK,
-        ),
-        "table_header": ParagraphStyle(
-            "MplacasTableHeader",
-            fontName=_BOLD,
-            fontSize=6.8,
-            leading=8.5,
-            textColor=_WHITE,
-        ),
-        "table_cell": ParagraphStyle(
-            "MplacasTableCell",
-            fontName=_REGULAR,
-            fontSize=7.5,
-            leading=9.5,
-            textColor=_INK,
-            wordWrap="CJK",
-        ),
-        "table_cell_strong": ParagraphStyle(
-            "MplacasTableCellStrong",
-            fontName=_BOLD,
-            fontSize=7.5,
-            leading=9.5,
-            textColor=_NAVY,
-            wordWrap="CJK",
-        ),
-    }
-
-
 # ---------------------------------------------------------------------------
 # Componentes desenhados
 # ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class _Kpi:
-    label: str
-    value: str | None
-    tone: str  # "green" | "navy"
-    unavailable_text: str = "—"
-
-
-def _fit_font_size(text: str, font: str, preferred: float, minimum: float, width: float) -> float:
-    size = preferred
-    while size > minimum and stringWidth(text, font, size) > width:
-        size -= 0.5
-    return size
-
-
-class _KpiRow(Flowable):
-    """Cartões lado a lado: rótulo pequeno em caixa alta + número grande."""
-
-    def __init__(
-        self,
-        cards: Sequence[_Kpi],
-        *,
-        height: float = 17 * mm,
-        value_size: float = 16,
-        gap: float = 4 * mm,
-    ) -> None:
-        super().__init__()
-        self._cards = tuple(cards)
-        self._height = height
-        self._value_size = value_size
-        self._gap = gap
-        self._width = _CONTENT_WIDTH
-
-    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
-        self._width = availWidth
-        return availWidth, self._height
-
-    def draw(self) -> None:
-        canvas = self.canv
-        count = len(self._cards)
-        card_width = (self._width - self._gap * (count - 1)) / count
-        for index, card in enumerate(self._cards):
-            x = index * (card_width + self._gap)
-            accent = _GREEN if card.tone == "green" else _NAVY
-            border = _GREEN if card.tone == "green" else _BORDER
-            canvas.setFillColor(_WHITE)
-            canvas.setStrokeColor(border)
-            canvas.setLineWidth(0.8)
-            canvas.roundRect(x, 0, card_width, self._height, 2.2 * mm, stroke=1, fill=1)
-
-            center = x + card_width / 2
-            label = card.label.upper()
-            label_size = _fit_font_size(
-                label, _BOLD, 6.2, 5, card_width - 4 * mm - len(label) * 0.35
-            )
-            canvas.setFillColor(accent)
-            canvas.setFont(_BOLD, label_size)
-            canvas.drawCentredString(center, self._height - 5 * mm, label, charSpace=0.35)
-
-            available = card.value is not None
-            text = card.value if card.value is not None else card.unavailable_text
-            font_size = _fit_font_size(text, _BOLD, self._value_size, 8, card_width - 6 * mm)
-            canvas.setFillColor(accent if available else _MUTED)
-            canvas.setFont(_BOLD, font_size)
-            baseline = (self._height - 5 * mm) / 2 - font_size * 0.32
-            canvas.drawCentredString(center, max(baseline, 2.2 * mm), text)
-
-
-@dataclass(frozen=True, slots=True)
-class _Segment:
-    label: str
-    value: Decimal
-    display: str
-    color: Any
-
-
-@dataclass(frozen=True, slots=True)
-class _Split:
-    title: str
-    segments: tuple[_Segment, ...]
-
-
-class _SplitBars(Flowable):
-    """Barras horizontais empilhadas, uma por coluna.
-
-    As larguras são proporcionais aos valores do snapshot; nenhuma
-    porcentagem derivada é exibida — a legenda mostra o valor registrado.
-    """
-
-    _TITLE_GAP = 4.5 * mm
-    _BAR_HEIGHT = 4 * mm
-    _LINE = 4.2 * mm
-
-    def __init__(self, splits: Sequence[_Split], *, gap: float = 9 * mm) -> None:
-        super().__init__()
-        self._splits = tuple(splits)
-        self._gap = gap
-        self._width = _CONTENT_WIDTH
-        lines = max(len(split.segments) for split in self._splits)
-        self._height = self._TITLE_GAP + self._BAR_HEIGHT + 2.2 * mm + lines * self._LINE
-
-    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
-        self._width = availWidth
-        return availWidth, self._height
-
-    def draw(self) -> None:
-        canvas = self.canv
-        count = len(self._splits)
-        column = (self._width - self._gap * (count - 1)) / count
-        for index, split in enumerate(self._splits):
-            x0 = index * (column + self._gap)
-            top = self._height
-            canvas.setFillColor(_INK)
-            canvas.setFont(_BOLD, 7.6)
-            canvas.drawString(x0, top - 3 * mm, split.title)
-
-            bar_y = top - self._TITLE_GAP - self._BAR_HEIGHT
-            radius = self._BAR_HEIGHT / 2
-            total = sum((segment.value for segment in split.segments), Decimal(0))
-            canvas.saveState()
-            path = canvas.beginPath()
-            path.roundRect(x0, bar_y, column, self._BAR_HEIGHT, radius)
-            canvas.clipPath(path, stroke=0, fill=0)
-            canvas.setFillColor(_TRACK)
-            canvas.rect(x0, bar_y, column, self._BAR_HEIGHT, stroke=0, fill=1)
-            cursor = x0
-            if total > 0:
-                for segment in split.segments:
-                    width = float(segment.value / total) * column
-                    canvas.setFillColor(segment.color)
-                    canvas.rect(cursor, bar_y, width, self._BAR_HEIGHT, stroke=0, fill=1)
-                    cursor += width
-            canvas.restoreState()
-
-            y = bar_y - 2.2 * mm - 2.6 * mm
-            for segment in split.segments:
-                canvas.setFillColor(segment.color)
-                canvas.roundRect(x0, y - 0.2 * mm, 2.4 * mm, 2.4 * mm, 0.5 * mm, stroke=0, fill=1)
-                canvas.setFillColor(_MUTED)
-                canvas.setFont(_REGULAR, 7.2)
-                canvas.drawString(x0 + 4 * mm, y, segment.label)
-                canvas.setFillColor(_INK)
-                canvas.setFont(_BOLD, 7.4)
-                canvas.drawRightString(x0 + column, y, segment.display)
-                y -= self._LINE
-
-
-class _Pill(Flowable):
-    """Selo arredondado com texto branco (ex.: direção da tendência)."""
-
-    def __init__(self, text: str, color: Any) -> None:
-        super().__init__()
-        self._text = text
-        self._color = color
-        self._height = 4.6 * mm
-        self._width = stringWidth(text, _BOLD, 6.6) + 6 * mm
-        self.hAlign = "CENTER"
-
-    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
-        return self._width, self._height
-
-    def draw(self) -> None:
-        canvas = self.canv
-        canvas.setFillColor(self._color)
-        canvas.roundRect(0, 0, self._width, self._height, self._height / 2, stroke=0, fill=1)
-        canvas.setFillColor(_WHITE)
-        canvas.setFont(_BOLD, 6.6)
-        canvas.drawCentredString(self._width / 2, self._height / 2 - 2.3, self._text)
 
 
 # ---------------------------------------------------------------------------
@@ -914,60 +523,6 @@ def _efficiency_section(report: MonthlyEnergyReport) -> list[Flowable]:
     ]
 
 
-class _QualityRow(Flowable):
-    """Quatro contadores de qualidade; zero em verde, ocorrência em laranja."""
-
-    _KEYS: Final = (
-        ("missing_days", "Dias ausentes"),
-        ("provisional_days", "Dias provisórios"),
-        ("incomplete_days", "Dias incompletos"),
-        ("unavailable_days", "Dias indisponíveis"),
-    )
-
-    def __init__(self, quality: Sequence[ReportMetric]) -> None:
-        super().__init__()
-        self._quality = tuple(quality)
-        self._height = 14 * mm
-        self._width = _CONTENT_WIDTH
-
-    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
-        self._width = availWidth
-        return availWidth, self._height
-
-    def draw(self) -> None:
-        canvas = self.canv
-        gap = 3 * mm
-        width = (self._width - gap * 3) / 4
-        for index, (key, label) in enumerate(self._KEYS):
-            x = index * (width + gap)
-            metric = _find(self._quality, key)
-            number = _decimal(metric.value) if metric is not None else None
-            if number is None:
-                accent, fill, text = _MUTED, _SURFACE_SOFT, "—"
-            elif number == 0:
-                accent, fill, text = _GREEN, _GREEN_TINT, "0"
-            else:
-                accent, fill, text = (
-                    _ORANGE,
-                    colors.HexColor(theme.WARNING_HEX),
-                    _number_br(number, 0) or (metric.value if metric else "?"),
-                )
-            canvas.setFillColor(fill)
-            canvas.setStrokeColor(_BORDER)
-            canvas.setLineWidth(0.6)
-            canvas.roundRect(x, 0, width, self._height, 2 * mm, stroke=1, fill=1)
-            canvas.setFillColor(accent)
-            canvas.setFont(_BOLD, 15)
-            canvas.drawString(x + 4 * mm, self._height / 2 - 2.2 * mm, text)
-            canvas.setFillColor(_INK)
-            canvas.setFont(_BOLD, 7)
-            label_x = x + 4 * mm + stringWidth(text, _BOLD, 15) + 3 * mm
-            canvas.drawString(label_x, self._height / 2 + 0.6 * mm, label)
-            canvas.setFillColor(_MUTED)
-            canvas.setFont(_REGULAR, 6.4)
-            canvas.drawString(label_x, self._height / 2 - 2.6 * mm, "no ciclo")
-
-
 def _actions_block(
     report: MonthlyEnergyReport, styles: dict[str, ParagraphStyle]
 ) -> list[Flowable]:
@@ -1120,33 +675,6 @@ def _quality_status(report: MonthlyEnergyReport) -> tuple[str, Any]:
     if len(known) < len(_QUALITY_KEYS):
         return "Parcial", _NAVY_SOFT
     return "Completa", _GREEN
-
-
-class _HistoryBar(Flowable):
-    """Barra horizontal proporcional à maior produção da janela exibida."""
-
-    _HEIGHT = 3.6 * mm
-
-    def __init__(self, fraction: float | None, *, highlight: bool) -> None:
-        super().__init__()
-        self._fraction = fraction
-        self._highlight = highlight
-        self._width = 60 * mm
-
-    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
-        self._width = availWidth
-        return availWidth, self._HEIGHT
-
-    def draw(self) -> None:
-        canvas = self.canv
-        radius = self._HEIGHT / 2
-        canvas.setFillColor(_TRACK)
-        canvas.roundRect(0, 0, self._width, self._HEIGHT, radius, stroke=0, fill=1)
-        if self._fraction is None or self._fraction <= 0:
-            return
-        width = max(self._HEIGHT, self._width * min(self._fraction, 1.0))
-        canvas.setFillColor(_GREEN if self._highlight else _NAVY_SOFT)
-        canvas.roundRect(0, 0, width, self._HEIGHT, radius, stroke=0, fill=1)
 
 
 _HISTORY_LIMIT: Final = 12  # mesmo valor de history_service.DEFAULT_HISTORY_CYCLES
