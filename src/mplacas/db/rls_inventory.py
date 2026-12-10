@@ -44,6 +44,7 @@ RLS_TABLES: dict[str, RlsTable] = {
     "seasonal_pv_baseline_results": RlsTable(RlsScope.PLANT, "plant_id"),
     "utility_bills": RlsTable(RlsScope.PLANT, "plant_id"),
     "daily_energy": RlsTable(RlsScope.DEVICE, "device_id"),
+    "device_capacity_evidence": RlsTable(RlsScope.DEVICE, "device_id"),
     "daily_energy_versions": RlsTable(RlsScope.DAILY_ENERGY, "daily_energy_id"),
     "alert_delivery_records": RlsTable(RlsScope.PLANT, "plant_id"),
     "audit_events": RlsTable(RlsScope.ORGANIZATION, "organization_id"),

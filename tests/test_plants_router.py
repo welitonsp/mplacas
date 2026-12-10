@@ -594,3 +594,25 @@ def test_setup_is_tenant_scoped(tenancy_setup, client: TestClient) -> None:
         headers={"Authorization": f"Bearer {token_b_admin}"},
     )
     assert response.status_code == 404
+
+
+def test_capacity_evidence_requires_admin_and_rejects_overlap(tenancy_setup, client) -> None:
+    factory, _, _, admin, read, foreign_admin = tenancy_setup
+    device = asyncio.run(_devices(factory))[0]
+    url = f"/plants/{PLANT_A}/devices/{device.id}/capacity-evidence"
+    payload = {
+        "valid_from": "2026-07-01", "valid_until": "2026-08-01",
+        "max_ac_output_kw": "2.5", "evidence_ref": "Synthetic datasheet",
+    }
+    denied = client.post(url, headers={"Authorization": f"Bearer {read}"}, json=payload)
+    assert denied.status_code == 403
+    foreign = client.post(url, headers={"Authorization": f"Bearer {foreign_admin}"}, json=payload)
+    assert foreign.status_code in (403, 404)
+    headers = {"Authorization": f"Bearer {admin}"}
+    result = client.post(url, headers=headers, json=payload)
+    assert result.status_code == 201
+    assert Decimal(result.json()["max_ac_output_kw"]) == Decimal("2.5")
+    assert client.post(url, headers=headers, json=payload).status_code == 409
+    rows = client.get(url, headers={"Authorization": f"Bearer {read}"})
+    assert rows.status_code == 200
+    assert len(rows.json()) == 1

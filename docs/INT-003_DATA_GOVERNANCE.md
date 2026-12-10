@@ -70,3 +70,22 @@ inversores previstos no dia avaliado. Dias com outro conjunto ficam fora da
 amostra comparável; histórico insuficiente não vira evidência de queda. Se a
 usina ficar abaixo da referência sem queda individual identificada, o alerta
 não atribui a diferença a um inversor.
+
+
+## Quinto incremento — evidência temporal de capacidade (DQ-003)
+
+Migration 0058 cria intervalos de evidência por inversor, com limite máximo
+AC comprovado (não potência nominal DC), fonte documental, fuso registrado e
+fim exclusivo. Sem backfill e sem atribuir a potência atual ao passado.
+O endpoint administrativo registra intervalos não sobrepostos e evento de
+auditoria; RLS usa o escopo de dispositivo. O repositório de energia verifica
+novas gravações utilizáveis contra o teto físico derivado do máximo AC e
+da duração do dia local (arredondamento conservador para 0,001 kWh).
+Sem intervalo comprovado não existe teto físico aplicável; não se inventa
+capacidade. Este é um envelope físico, não previsão de rendimento climático.
+Não recalcula snapshots nem reclassifica registros anteriores.
+
+Limites explícitos: ainda não há fluxo de retificação/revogação de evidência
+ou exposição de qualidade por API transversal. O teto heurístico do motor
+legado permanece separado. É necessária homologação completa, inclusive
+RLS e migration 0058. Não aplicar em produção nesta etapa.

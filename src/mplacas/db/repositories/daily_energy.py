@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.data_quality import require_source, validate_daily_energy
 from mplacas.db.models import DailyEnergy, DailyEnergyVersion, DataStatus
+from mplacas.db.capacity_evidence import validate_observed_capacity
 
 
 class DailyEnergyRepository:
@@ -25,6 +26,10 @@ class DailyEnergyRepository:
     ) -> tuple[DailyEnergy, bool]:
         validate_daily_energy(energy_kwh)
         source = require_source(source)
+        if status != DataStatus.UNAVAILABLE:
+            await validate_observed_capacity(
+                self._session, device_id=device_id, day=production_date, energy_kwh=energy_kwh
+            )
 
         # SELECT FOR UPDATE serialises concurrent updates to the same row.
         # SQLite silently ignores FOR UPDATE, which is acceptable for tests.

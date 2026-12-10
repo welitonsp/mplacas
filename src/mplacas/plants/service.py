@@ -18,10 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.db_models import BillStatus, UtilityBillRecord
 from mplacas.core.authorization import PlantScope
-from mplacas.db.models import DailyEnergy, DataStatus, Device, Plant
+from mplacas.db.models import DailyEnergy, DataStatus, Device, DeviceCapacityEvidence, Plant
+from mplacas.db.capacity_evidence import record_capacity_evidence
 from mplacas.organizations.db_models import OrganizationRecord
 from mplacas.plants import autofill
 from mplacas.plants.schemas import (
+    DeviceCapacityEvidenceCreate,
+    DeviceCapacityEvidenceView,
     DeviceOperatingPeriodUpdate,
     DeviceOperatingPeriodView,
     DevicePowerConfigurationView,
@@ -143,6 +146,37 @@ class PlantService:
         return DeviceOperatingPeriodView(
             device_id=device.id, active_from=device.active_from, retired_on=device.retired_on
         )
+
+    async def capacity_evidence(
+        self, plant_id: uuid.UUID, device_id: uuid.UUID
+    ) -> list[DeviceCapacityEvidenceView]:
+        device = await self._session.scalar(
+            select(Device).where(Device.id == device_id, Device.plant_id == plant_id)
+        )
+        if device is None:
+            raise DeviceNotFoundError(device_id)
+        rows = await self._session.scalars(
+            select(DeviceCapacityEvidence)
+            .where(DeviceCapacityEvidence.device_id == device_id)
+            .order_by(DeviceCapacityEvidence.valid_from)
+        )
+        return [DeviceCapacityEvidenceView.model_validate(row) for row in rows]
+
+    async def add_capacity_evidence(
+        self, plant: Plant, device_id: uuid.UUID, payload: DeviceCapacityEvidenceCreate
+    ) -> DeviceCapacityEvidenceView:
+        device = await self._session.scalar(
+            select(Device).where(Device.id == device_id, Device.plant_id == plant.id)
+            .with_for_update()
+        )
+        if device is None:
+            raise DeviceNotFoundError(device_id)
+        row = await record_capacity_evidence(
+            self._session, device_id=device.id, timezone=plant.timezone,
+            valid_from=payload.valid_from, valid_until=payload.valid_until,
+            max_ac_output_kw=payload.max_ac_output_kw, evidence_ref=payload.evidence_ref,
+        )
+        return DeviceCapacityEvidenceView.model_validate(row)
 
     async def technical_configuration(self, plant: Plant) -> PlantTechnicalConfigurationView:
         devices = (
