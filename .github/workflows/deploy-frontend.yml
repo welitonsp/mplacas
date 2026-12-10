@@ -117,6 +117,13 @@ jobs:
             tipo=$(printf '%s' "$resposta" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print tolower($2)}')
             origem_erro=$(printf '%s' "$resposta" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-mplacas-proxy-error"{print tolower($2)}')
             echo "tentativa $tentativa: HTTP $status ($tipo)"
+            if [ "$status" = "502" ]; then
+              diagnostico=$(printf '%s' "$resposta" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-mplacas-health-diagnostic"{print tolower($2)}')
+              case "$diagnostico" in
+                upstream-fetch|response-adaptation) echo "Diagnóstico gateway: $diagnostico" >&2 ;;
+                *) echo "Diagnóstico gateway: indisponível" >&2 ;;
+              esac
+            fi
             if [ "$status" = "503" ] && [ "$origem_erro" = "configuration" ]; then
               diagnostico=$(printf '%s' "$resposta" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-mplacas-health-diagnostic"{print tolower($2)}')
               case "$diagnostico" in
@@ -131,6 +138,8 @@ jobs:
             esac
             sleep 15
           done
+          backend_status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 90 'https://mplacas-api.onrender.com/health' || true)
+          echo "Sondagem direta do backend: HTTP $backend_status"
           echo "A API não respondeu pelo proxy /api." >&2
           exit 1
 

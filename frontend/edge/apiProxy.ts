@@ -91,9 +91,18 @@ function genericError(status: number, detail: string): Response {
 // Não expõe comprimento, valor, tipo JS, URL, hashes ou conteúdo de bindings.
 // Os demais endpoints preservam a resposta genérica de configuração.
 type ConfigurationIssue = 'origin-invalid' | 'credential-invalid' | 'origin-loop'
+type GatewayIssue = 'upstream-fetch' | 'response-adaptation'
 
 function configurationError(request: Request, issue: ConfigurationIssue): Response {
   const response = genericError(503, 'service unavailable')
+  if (new URL(request.url).pathname === '/api/health') {
+    response.headers.set('X-Mplacas-Health-Diagnostic', issue)
+  }
+  return response
+}
+
+function gatewayError(request: Request, issue: GatewayIssue): Response {
+  const response = genericError(502, 'upstream unavailable')
   if (new URL(request.url).pathname === '/api/health') {
     response.headers.set('X-Mplacas-Health-Diagnostic', issue)
   }
@@ -150,6 +159,16 @@ function rewriteLocation(location: string, apiOrigin: string): string {
   }
 }
 
+// Workers antigos expõem getAll('Set-Cookie'); runtimes modernos também
+// expõem getSetCookie(). Nunca dividir cookies por vírgula (Expires).
+function readSetCookies(headers: Headers): string[] {
+  if (!headers.has('set-cookie')) return []
+  if (typeof headers.getSetCookie === 'function') return headers.getSetCookie()
+  const legacy = headers as Headers & { getAll?: (name: string) => string[] }
+  if (typeof legacy.getAll === 'function') return legacy.getAll('Set-Cookie')
+  throw new TypeError('Cookie enumeration unavailable')
+}
+
 export function buildClientResponse(upstream: Response, apiOrigin: string): Response {
   const headers = new Headers()
   upstream.headers.forEach((value, name) => {
@@ -161,7 +180,7 @@ export function buildClientResponse(upstream: Response, apiOrigin: string): Resp
   })
   // Vários `Set-Cookie` não podem ser fundidos numa linha com vírgula (a data
   // do `Expires` tem vírgula); `getSetCookie()` devolve cada um separado.
-  for (const cookie of upstream.headers.getSetCookie()) headers.append('Set-Cookie', cookie)
+  for (const cookie of readSetCookies(upstream.headers)) headers.append('Set-Cookie', cookie)
 
   const nullBody = upstream.status === 204 || upstream.status === 205 || upstream.status === 304
   return new Response(nullBody ? null : upstream.body, {
@@ -249,11 +268,16 @@ export async function proxyApiRequest(
       redirect: 'manual',
       signal: controller.signal,
     })
-    return buildClientResponse(upstream, apiOrigin)
+    try {
+      return buildClientResponse(upstream, apiOrigin)
+    } catch {
+      await upstream.body?.cancel().catch(() => undefined)
+      return gatewayError(request, 'response-adaptation')
+    }
   } catch {
     // Sem detalhe do erro: pode conter host/endereço interno do backend.
     if (controller.signal.aborted) return genericError(504, 'upstream timeout')
-    return genericError(502, 'upstream unavailable')
+    return gatewayError(request, 'upstream-fetch')
   } finally {
     clearTimeout(timer)
   }
