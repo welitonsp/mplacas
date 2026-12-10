@@ -42,7 +42,7 @@ const MODULOS: ReadonlyArray<{ rotulo: string; nome: string; abrir?: RegExp }> =
 /** Responde a cada endpoint que o painel consome, sem tocar em rede real. */
 async function interceptarApi(page: import('@playwright/test').Page) {
   const rotas: Array<[string, unknown]> = [
-    ['**/auth/login', { access_token: 'captura', refresh_token: 'captura' }],
+    ['**/auth/login', { access_token: 'captura', token_type: 'bearer' }],
     // Formato de REDE, não o pós-parse. `singlePlant` das fixtures é o objeto
     // já parseado (camelCase, sem envelope), porque os testes de componente
     // mockam `fetchPlants` no nível de módulo e nunca exercitam o fio. Aqui a
@@ -286,6 +286,24 @@ async function autenticar(page: import('@playwright/test').Page) {
   await page.waitForURL('**/dashboard/**', { timeout: 15_000 })
 }
 
+// Same runner, browser, fixtures and test harness for the approved base and PR.
+async function capture(
+  page: import('@playwright/test').Page,
+  info: import('@playwright/test').TestInfo,
+  name: string,
+) {
+  const options = { fullPage: true, animations: 'disabled', caret: 'hide' } as const
+  await page.screenshot({ ...options, path: `e2e/capturas/${info.project.name}/${name}` })
+  if (process.env.MPLACAS_VISUAL_COMPARE === '1') {
+    await expect.soft(page).toHaveScreenshot(name, {
+      ...options,
+      threshold: 0.15,
+      maxDiffPixelRatio: 0.001,
+      timeout: 15_000,
+    })
+  }
+}
+
 test.describe('captura das telas', () => {
   test.beforeEach(async ({ page }) => {
     // Rolagem instantânea durante a captura. O `reducedMotion: 'reduce'` do
@@ -312,6 +330,7 @@ test.describe('captura das telas', () => {
         ' }'
       document.documentElement.appendChild(estilo)
     })
+    await page.clock.setFixedTime(new Date('2026-11-01T15:00:00Z'))
     await interceptarApi(page)
   })
 
@@ -338,10 +357,7 @@ test.describe('captura das telas', () => {
       await expect(page.locator('.site-nav__mobile-cta')).toBeHidden()
     }
 
-    await page.screenshot({
-      path: `e2e/capturas/${info.project.name}/publica.png`,
-      fullPage: true,
-    })
+    await capture(page, info, 'publica.png')
   })
 
   test('login', async ({ page }, info) => {
@@ -350,7 +366,7 @@ test.describe('captura das telas', () => {
     await expect(page.getByRole('button', { name: /entrar/i })).toBeVisible()
     expect(await textosPequenos(page)).toEqual([])
 
-    await page.screenshot({ path: `e2e/capturas/${info.project.name}/login.png`, fullPage: true })
+    await capture(page, info, 'login.png')
   })
 
   test('painel — os modulos', async ({ page }, info) => {
@@ -417,10 +433,7 @@ test.describe('captura das telas', () => {
       expect(await controlesPequenos(page), `controle abaixo de 44 px em ${modulo.nome}`).toEqual([])
       expect((await tamanhosDeLetra(page)).length, `tamanhos de letra em ${modulo.nome}`).toBeLessThanOrEqual(7)
 
-      await page.screenshot({
-        path: `e2e/capturas/${info.project.name}/painel-${modulo.nome}.png`,
-        fullPage: true,
-      })
+      await capture(page, info, `painel-${modulo.nome}.png`)
     }
   })
 })
