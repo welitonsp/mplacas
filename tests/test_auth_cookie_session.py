@@ -1030,3 +1030,59 @@ def test_saturated_password_worker_returns_retryable_503(monkeypatch, tmp_path) 
     assert response.status_code == 503
     assert response.headers["retry-after"] == "1"
     assert _sessions(factory) == []
+
+
+def test_expired_persisted_session_revokes_access_and_cookie(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+    login = _login(client)
+    token = _refresh_cookie(login)[0]
+    _execute(factory, update(AuthSessionRecord).values(
+        expires_at=datetime.now(UTC) - timedelta(seconds=1)
+    ))
+    refreshed = _cookie_refresh(client, token)
+    assert refreshed.status_code == 401
+    assert _session_for(factory, token).active is False
+    assert _session_for(factory, token).revoked_at is not None
+    assert _access_me(client, login.json()["access_token"]).status_code == 401
+
+
+def test_logout_is_idempotent_with_revoked_cookie(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+    token = _refresh_cookie(_login(client))[0]
+    for _ in range(2):
+        response = client.post(
+            "/auth/logout", headers={"Cookie": f"{_COOKIE}={token}", **_GUARD}
+        )
+        assert response.status_code == 204
+        assert _set_cookies(response)
+    assert _session_for(factory, token).active is False
+
+
+@pytest.mark.parametrize("changed", ["password", "disabled"])
+def test_login_rechecks_identity_before_issuing_session(monkeypatch, tmp_path, changed) -> None:
+    import mplacas.auth.router as auth_router
+
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+    load = auth_router.load_active_user
+
+    async def load_after_change(session, **kwargs):
+        if kwargs.get("lock_for_login"):
+            values = (
+                {"password_hash": "changed-hash"} if changed == "password" else {"active": False}
+            )
+            await session.execute(update(OperationalUserRecord).values(**values))
+        return await load(session, **kwargs)
+
+    monkeypatch.setattr(auth_router, "load_active_user", load_after_change)
+    assert _login(client).status_code == 401
+    assert _sessions(factory) == []
+
+
+def test_invitation_inspect_lockout_survives_invalid_requests(monkeypatch, tmp_path) -> None:
+    client, _factory = _make_client(monkeypatch, tmp_path, MPLACAS_AUTH_LOGIN_MAX_ATTEMPTS="1")
+    payload = {"token": "invalid-invitation-token-with-enough-characters"}
+    assert client.post("/auth/invitations/inspect", json=payload).status_code == 400
+    assert client.post("/auth/invitations/inspect", json=payload).status_code == 429

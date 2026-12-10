@@ -35,7 +35,7 @@ jobs:
       # Remove this step after the regenerated lock is committed.
       - name: Regenerate coverage lock for review
         run: |
-          pip-compile --allow-unsafe --extra=dev --generate-hashes --no-index \
+          pip-compile --allow-unsafe --extra=dev --generate-hashes --index-url https://pypi.org/simple --no-emit-index-url \
             --output-file=requirements-dev.lock --strip-extras \
             --upgrade-package 'coverage==7.18.0' --upgrade-package 'pytest-cov==7.1.0' \
             pyproject.toml
