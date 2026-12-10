@@ -59,3 +59,8 @@ A mediana da usina usa somente dias integralmente consolidados. O roster usa
 vigência explícita ou primeira observação histórica, sem inferir instalação.
 Ausência total de leituras utilizáveis mantém o comportamento anterior de no-op;
 calibração por capacidade histórica e inventário de entradas continuam pendentes.
+
+A homologação detectou 10 SELECTs contra o teto de 9. A consulta de roster
+passou a combinar vigência e primeira observação em um LEFT JOIN agrupado,
+sem afrouxar o teste de desempenho. O teste adicional cobre observação antiga,
+equipamento com data explícita sem leitura e equipamento observado só no futuro.

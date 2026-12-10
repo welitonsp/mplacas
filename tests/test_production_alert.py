@@ -403,6 +403,36 @@ async def test_partial_history_does_not_contaminate_alert_plant_baseline(
     assert metrics.rendimento_median == Decimal(4)
 
 
+async def test_alert_roster_keeps_old_observations_but_not_future_devices(
+    session: AsyncSession,
+) -> None:
+    from mplacas.alerts.production_alert import _energy_evidence
+    from mplacas.intelligence.integrity import DeviceDayQuality
+
+    plant_id = await _make_plant(session)
+    reporting = await _make_device(session, plant_id, "REPORTING")
+    old = await _make_device(session, plant_id, "OLD")
+    future = await _make_device(session, plant_id, "FUTURE")
+    explicit = await _make_device(session, plant_id, "EXPLICIT")
+    target = date(2026, 8, 1)
+    explicit_device = await session.get(Device, explicit)
+    assert explicit_device is not None
+    explicit_device.active_from = target
+    await _add_energy(session, old, target - timedelta(days=60), "10")
+    await _add_energy(session, future, target + timedelta(days=1), "10")
+    await _add_energy(session, reporting, target, "5")
+    quality, usable, _ = await _energy_evidence(
+        session, plant_id=plant_id, target_date=target
+    )
+    assert {entry.device_id: entry.quality for entry in quality.expected} == {
+        reporting: DeviceDayQuality.CONSOLIDATED,
+        old: DeviceDayQuality.MISSING,
+        explicit: DeviceDayQuality.MISSING,
+    }
+    assert len(usable) == 1
+    assert not quality.fully_consolidated
+
+
 async def test_device_rendimento_median_requires_minimum_sample_days(
     session: AsyncSession,
 ) -> None:

@@ -40,7 +40,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from statistics import median
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.alerts.ledger import AlertDeliveryLedger
@@ -65,9 +65,9 @@ from mplacas.devices.metrics import (
 )
 from mplacas.intelligence.integrity import (
     DayCompleteness,
+    DeviceOperatingPeriod,
     assess_device_day,
     expected_devices,
-    load_operating_periods,
     usable_day_readings,
 )
 from mplacas.intelligence.anomaly_engine import (
@@ -295,14 +295,23 @@ async def _energy_evidence(
     session: AsyncSession, *, plant_id: uuid.UUID, target_date: date
 ) -> tuple[DayCompleteness, tuple[DailyEnergy, ...], dict[date, Decimal]]:
     """Bounded readings and one grouped historical roster query, without backfill."""
-    first_rows = (await session.execute(
-        select(DailyEnergy.device_id, func.min(DailyEnergy.production_date))
-        .join(Device, Device.id == DailyEnergy.device_id)
-        .where(Device.plant_id == plant_id, DailyEnergy.production_date <= target_date)
-        .group_by(DailyEnergy.device_id)
+    roster_rows = (await session.execute(
+        select(Device.id, Device.active_from, Device.retired_on,
+               func.min(DailyEnergy.production_date))
+        .outerjoin(DailyEnergy, and_(
+            DailyEnergy.device_id == Device.id,
+            DailyEnergy.production_date <= target_date,
+        ))
+        .where(Device.plant_id == plant_id)
+        .group_by(Device.id, Device.active_from, Device.retired_on)
     )).all()
-    first: dict[uuid.UUID, date] = {device: observed for device, observed in first_rows}
-    periods = await load_operating_periods(session, plant_id)
+    first: dict[uuid.UUID, date] = {
+        device: observed for device, _, _, observed in roster_rows if observed is not None
+    }
+    periods = tuple(
+        DeviceOperatingPeriod(device, start, end)
+        for device, start, end, _ in roster_rows
+    )
     start = target_date - timedelta(days=LOOKBACK_DAYS)
     rows = (await session.scalars(
         select(DailyEnergy).join(Device, Device.id == DailyEnergy.device_id).where(
