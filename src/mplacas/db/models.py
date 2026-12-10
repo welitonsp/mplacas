@@ -231,6 +231,8 @@ class DailyEnergyVersion(Base):
     )
     energy_kwh: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     status: Mapped[DataStatus] = mapped_column(Enum(DataStatus))
+    # Unknown for legacy versions; never infer the historical source.
+    source: Mapped[str | None] = mapped_column(String(40), nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

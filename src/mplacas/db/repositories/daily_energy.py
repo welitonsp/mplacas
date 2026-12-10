@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mplacas.data_quality import require_source, validate_daily_energy
 from mplacas.db.models import DailyEnergy, DailyEnergyVersion, DataStatus
 
 
@@ -22,6 +23,9 @@ class DailyEnergyRepository:
         status: DataStatus,
         source: str = "NEPVIEWER_V2",
     ) -> tuple[DailyEnergy, bool]:
+        validate_daily_energy(energy_kwh)
+        source = require_source(source)
+
         # SELECT FOR UPDATE serialises concurrent updates to the same row.
         # SQLite silently ignores FOR UPDATE, which is acceptable for tests.
         current = await self._session.scalar(
@@ -61,7 +65,11 @@ class DailyEnergyRepository:
                         "upsert conflict did not resolve to an existing row"
                     ) from exc
 
-        changed = current.energy_kwh != energy_kwh or current.status != status
+        changed = (
+            current.energy_kwh != energy_kwh
+            or current.status != status
+            or current.source != source
+        )
         if not changed:
             return current, False
 
@@ -70,6 +78,7 @@ class DailyEnergyRepository:
                 daily_energy_id=current.id,
                 energy_kwh=current.energy_kwh,
                 status=current.status,
+                source=current.source,
             )
         )
         current.energy_kwh = energy_kwh

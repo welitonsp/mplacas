@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from mplacas.data_quality import require_decimal
+
 
 @dataclass(frozen=True, slots=True)
 class DailyClimateObservation:
@@ -15,6 +17,14 @@ class DailyClimateObservation:
     source: str = "UNSPECIFIED"
 
     def validate(self) -> None:
+        for field, value in (
+            ("irradiation", self.irradiation_kwh_m2),
+            ("cloud cover", self.cloud_cover_percent),
+            ("precipitation", self.precipitation_mm),
+            ("temperature", self.temperature_mean_c),
+        ):
+            if value is not None:
+                require_decimal(value, field)
         if self.irradiation_kwh_m2 is not None and self.irradiation_kwh_m2 < 0:
             raise ValueError("irradiation cannot be negative")
         if (

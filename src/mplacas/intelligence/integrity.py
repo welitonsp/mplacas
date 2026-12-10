@@ -5,10 +5,13 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
+from enum import StrEnum
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Protocol
 
+from mplacas.data_quality import DataQualityError, validate_daily_energy
 from mplacas.db.models import DataStatus, Device
 
 
@@ -75,3 +78,77 @@ def expected_devices(
         device for device in first.keys() | by_device.keys()
         if by_device.get(device, DeviceOperatingPeriod(device)).expected_on(day, first.get(device))
     }
+
+
+
+class QualityReading(DeviceDayReading, Protocol):
+    @property
+    def energy_kwh(self) -> Decimal: ...
+
+
+class DeviceDayQuality(StrEnum):
+    MISSING = "MISSING"
+    UNAVAILABLE = "UNAVAILABLE"
+    INVALID = "INVALID"
+    DUPLICATE = "DUPLICATE"
+    INCOMPLETE = "INCOMPLETE"
+    PROVISIONAL = "PROVISIONAL"
+    CONSOLIDATED = "CONSOLIDATED"
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceQualityEntry:
+    device_id: uuid.UUID
+    quality: DeviceDayQuality
+
+
+@dataclass(frozen=True, slots=True)
+class DayCompleteness:
+    day: date
+    expected: tuple[DeviceQualityEntry, ...]
+    unexpected: tuple[uuid.UUID, ...]
+
+    @property
+    def consolidated_count(self) -> int:
+        return sum(row.quality == DeviceDayQuality.CONSOLIDATED for row in self.expected)
+
+    @property
+    def fully_consolidated(self) -> bool:
+        return (
+            bool(self.expected)
+            and not self.unexpected
+            and self.consolidated_count == len(self.expected)
+        )
+
+
+def assess_device_day(
+    rows: Iterable[QualityReading],
+    first: dict[uuid.UUID, date],
+    day: date,
+    periods: Sequence[DeviceOperatingPeriod] = (),
+) -> DayCompleteness:
+    """Describe evidence without treating a missing roster or zero as a reading."""
+    roster = expected_devices(first, day, periods)
+    grouped: dict[uuid.UUID, list[QualityReading]] = {}
+    for row in rows:
+        if row.production_date == day:
+            grouped.setdefault(row.device_id, []).append(row)
+    entries: list[DeviceQualityEntry] = []
+    for device_id in sorted(roster):
+        observations = grouped.get(device_id, [])
+        quality = DeviceDayQuality.MISSING
+        if len(observations) > 1:
+            quality = DeviceDayQuality.DUPLICATE
+        elif observations:
+            row = observations[0]
+            if row.status == DataStatus.UNAVAILABLE:
+                quality = DeviceDayQuality.UNAVAILABLE
+            else:
+                try:
+                    validate_daily_energy(row.energy_kwh)
+                except DataQualityError:
+                    quality = DeviceDayQuality.INVALID
+                else:
+                    quality = DeviceDayQuality(row.status.value)
+        entries.append(DeviceQualityEntry(device_id, quality))
+    return DayCompleteness(day, tuple(entries), tuple(sorted(grouped.keys() - roster)))
