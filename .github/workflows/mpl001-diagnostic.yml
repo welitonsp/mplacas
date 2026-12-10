@@ -1,0 +1,52 @@
+name: MPL-001 runtime binding diagnostic (temporary)
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.repository == 'welitonsp/mplacas' && github.head_ref == 'fix/mpl-001-runtime-bindings' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect Pages deployment metadata and public health (read only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID
+          const token = process.env.CLOUDFLARE_API_TOKEN
+          const root = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/pages/projects/mplacas-frontend'
+          const target = 'https://b3d45e87.mplacas-frontend.pages.dev'
+          const expected = 'https://mplacas-api.onrender.com'
+          function summary(vars) {
+            const origin = vars?.MPLACAS_API_ORIGIN
+            const secret = vars?.MPLACAS_PROXY_SHARED_SECRET
+            return {origin_present: !!origin, origin_matches: origin?.type === 'plain_text' && origin.value === expected, secret_present: !!secret, secret_encrypted: secret?.type === 'secret_text'}
+          }
+          async function api(path) {
+            try {
+              const res = await fetch(root + path, {headers:{Authorization:'Bearer ' + token},redirect:'error',signal:AbortSignal.timeout(15000)})
+              if (!res.ok) {console.log('Pages API HTTP ' + res.status); return null}
+              const json = await res.json()
+              return json.success === true ? json.result : null
+            } catch {console.log('Pages API unavailable'); return null}
+          }
+          const project = await api('')
+          if (project) console.log('PROJECT_METADATA ' + JSON.stringify(summary(project.deployment_configs?.production?.env_vars)))
+          const deployments = await api('/deployments?per_page=10')
+          const deployment = Array.isArray(deployments) ? deployments.find(d=>d.url === target) : null
+          if (deployment && /^[a-zA-Z0-9-]+$/.test(deployment.id)) {
+            const detail = await api('/deployments/' + deployment.id)
+            if (detail) console.log('DEPLOYMENT_METADATA ' + JSON.stringify({production:detail.environment === 'production',...summary(detail.env_vars)}))
+          } else console.log('Deployment not found')
+          for (const [name,url] of [['proxy',target+'/api/health'],['backend',expected+'/health']]) {
+            try {
+              const res = await fetch(url,{redirect:'error',signal:AbortSignal.timeout(90000)})
+              console.log('HEALTH ' + JSON.stringify({name,status:res.status,local_configuration_error:res.headers.get('x-mplacas-proxy-error')==='configuration'}))
+              await res.body?.cancel()
+            } catch {console.log('HEALTH ' + name + ' unavailable')}
+          }
+          JS
