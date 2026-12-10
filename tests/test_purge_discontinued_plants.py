@@ -23,7 +23,9 @@ from mplacas.cloud_jobs import OperatorError, _build_parser, run_purge_discontin
 from mplacas.collection import db_models as _collection  # noqa: F401
 from mplacas.credentials.db_models import ApiCredentialRecord, OperationalUserRecord
 from mplacas.db.base import Base
-from mplacas.db.models import DailyEnergy, DailyEnergyVersion, Device, MeterReading, Plant
+from mplacas.db.models import (
+    DailyEnergy, DailyEnergyVersion, Device, DeviceCapacityEvidence, MeterReading, Plant,
+)
 from mplacas.events import db_models as _events  # noqa: F401
 from mplacas.operations import models as _operations  # noqa: F401
 from mplacas.orchestration import db_models as _orchestration  # noqa: F401
@@ -124,6 +126,11 @@ async def _seed_plant(
     )
     session.add(device)
     await session.flush()
+    session.add(DeviceCapacityEvidence(
+        device_id=device.id, valid_from=dt.date(2026, 1, 1),
+        valid_until=dt.date(2026, 2, 1), max_ac_output_kw=Decimal("2"),
+        timezone="America/Sao_Paulo", evidence_ref="Synthetic purge test",
+    ))
     energy = DailyEnergy(
         device_id=device.id,
         production_date=dt.date(2026, 1, 1),

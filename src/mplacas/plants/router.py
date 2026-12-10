@@ -389,7 +389,8 @@ async def add_device_capacity_evidence(
         await AuditEventRepository(session).record(
             request, action="device.capacity_evidence_added", resource_type="device",
             resource_id=str(device_id), outcome="SUCCEEDED",
-            details={"evidence_id": str(result.id)}, organization_id=plant.organization_id,
+            details={"evidence_id": str(result.id), "plant_id": str(plant.id)},
+            organization_id=plant.organization_id,
         )
         await session.commit()
         return result

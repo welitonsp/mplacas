@@ -102,3 +102,8 @@ da usina. A API não regrava dados. A coleta de clima usa o código canônico
 para fontes inválidas. Repetição idêntica de leitura histórica permanece
 idempotente, mesmo quando nova evidência física foi cadastrada depois;
 somente novas gravações e alterações são submetidas ao novo teto.
+
+A falha do CI em f03c6ff foi exclusivamente o inventário de exclusão controlada
+(ADR-101). A nova tabela integra a contagem e exclusão explícita antes dos
+inversores; a fixture sintética comprova a preservação das demais usinas.
+Não houve execução do procedimento de exclusão em produção.

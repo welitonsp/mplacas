@@ -33,7 +33,9 @@ from mplacas.billing.db_models import UtilityBillRecord
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.collection.db_models import CollectionTaskRecord
 from mplacas.credentials.db_models import ApiCredentialRecord, OperationalUserRecord
-from mplacas.db.models import DailyEnergy, DailyEnergyVersion, Device, MeterReading, Plant
+from mplacas.db.models import (
+    DailyEnergy, DailyEnergyVersion, Device, DeviceCapacityEvidence, MeterReading, Plant,
+)
 from mplacas.events.db_models import OutboxEventRecord
 from mplacas.orchestration.db_models import PipelineExecutionRecord
 from mplacas.organizations.db_models import OrganizationRecord
@@ -99,6 +101,13 @@ CATEGORIES: tuple[_Category, ...] = (
         "daily_energy",
         _table(DailyEnergy),
         lambda ids: DailyEnergy.device_id.in_(select(Device.id).where(Device.plant_id.in_(ids))),
+    ),
+    _Category(
+        "device_capacity_evidence",
+        _table(DeviceCapacityEvidence),
+        lambda ids: DeviceCapacityEvidence.device_id.in_(
+            select(Device.id).where(Device.plant_id.in_(ids))
+        ),
     ),
     _Category("meter_readings", _table(MeterReading), _by_plant(MeterReading)),
     # RESTRICT para utility_bills: relatório antes da fatura.
