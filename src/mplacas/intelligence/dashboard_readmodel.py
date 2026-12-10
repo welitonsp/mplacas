@@ -11,7 +11,7 @@ from mplacas.billing.read_repository import ConfirmedBillReadRepository
 from mplacas.intelligence.dashboard_cache import (
     DashboardCacheKey,
     build_cache_key,
-    energy_fingerprint,
+    dashboard_fingerprint,
 )
 from mplacas.intelligence.executive_service import (
     EnergyCycleNotFoundError,
@@ -21,13 +21,11 @@ from mplacas.intelligence.executive_service import (
 
 
 class ExecutiveDashboardReadModel:
-    """Read-model com cache invalidado por impressão digital dos dados.
+    """Bounded LRU keyed by the actual current and historical cycle inputs.
 
-    O cache é consultado por uma chave que inclui a impressão digital dos dados
-    de energia do ciclo. Como a impressão muda sempre que os dados mudam, um
-    acerto de cache só ocorre quando o dashboard seria idêntico — nunca há risco
-    de servir resultado obsoleto. O custo por acesso cai de recomputar o caminho
-    executivo inteiro para uma consulta agregada leve.
+    A hit avoids recomputing the analysis. On a miss, recheck the fingerprint
+    before publishing the entry to avoid caching an observed concurrent change.
+    This is not a transaction-wide snapshot under READ COMMITTED.
     """
 
     def __init__(self, *, max_entries: int = 128) -> None:
@@ -49,14 +47,13 @@ class ExecutiveDashboardReadModel:
         stable_tolerance_percent: Decimal = Decimal("2.0"),
         plant_scope: PlantScope = UNRESTRICTED_PLANT_SCOPE,
     ) -> ExecutiveEnergyDashboard:
-        latest_bill = await ConfirmedBillReadRepository(
-            session,
-            plant_scope=plant_scope,
-        ).latest(plant_id=plant_id)
-        if latest_bill is None:
+        repository = ConfirmedBillReadRepository(session, plant_scope=plant_scope)
+        bills = await repository.two_latest(plant_id=plant_id)
+        if not bills:
             raise EnergyCycleNotFoundError("confirmed bill not found for plant")
+        latest_bill = bills[0]
 
-        fingerprint = await energy_fingerprint(session, confirmed_bill=latest_bill)
+        fingerprint = await dashboard_fingerprint(session, bills=bills)
         key = build_cache_key(
             bill_id=latest_bill.id,
             plant_id=plant_id,
@@ -78,7 +75,12 @@ class ExecutiveDashboardReadModel:
             stable_tolerance_percent=stable_tolerance_percent,
             plant_scope=plant_scope,
         )
-        self._store(key, dashboard)
+        # Re-read after computation; do not publish under an obsolete key.
+        current_bills = await repository.two_latest(plant_id=plant_id)
+        if current_bills and (
+            await dashboard_fingerprint(session, bills=current_bills) == fingerprint
+        ):
+            self._store(key, dashboard)
         self.misses += 1
         return dashboard
 

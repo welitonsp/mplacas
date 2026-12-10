@@ -1,15 +1,25 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.read_repository import ConfirmedBill
+from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.db.models import DailyEnergy, Device
+from mplacas.intelligence.cycle_service import REFERENCE_WINDOW_DAYS, resolve_tariff_class
+from mplacas.tariffs.service import full_tariff_without_taxes
+
+
+def _digest(value: object) -> str:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 async def energy_fingerprint(
@@ -17,39 +27,65 @@ async def energy_fingerprint(
     *,
     confirmed_bill: ConfirmedBill,
 ) -> str:
-    """Impressão digital dos dados de energia do ciclo de uma fatura confirmada.
-
-    Combina contagem, soma e o carimbo de atualização mais recente das leituras
-    diárias na janela do ciclo. Qualquer alteração nos dados subjacentes —
-    consolidação de leitura provisória, chegada de dado tardio, correção —
-    altera a impressão, invalidando o cache automaticamente. É a garantia de
-    que o cache nunca serve um dashboard obsoleto.
-    """
+    """Hash the actual cycle inputs, not lossy counts/sums/timestamps."""
     bill = confirmed_bill.bill
-    row = (
+    start = bill.cycle_start - timedelta(days=REFERENCE_WINDOW_DAYS)
+    end = bill.cycle_end + timedelta(days=REFERENCE_WINDOW_DAYS)
+    energy = (
         await session.execute(
             select(
-                func.count(DailyEnergy.id),
-                func.coalesce(func.sum(DailyEnergy.energy_kwh), 0),
-                func.max(DailyEnergy.updated_at),
+                DailyEnergy.device_id,
+                DailyEnergy.production_date,
+                DailyEnergy.energy_kwh,
+                DailyEnergy.status,
             )
             .join(Device)
             .where(
                 Device.plant_id == confirmed_bill.plant_id,
-                DailyEnergy.production_date >= bill.cycle_start,
-                DailyEnergy.production_date <= bill.cycle_end,
+                DailyEnergy.production_date >= start,
+                DailyEnergy.production_date <= end,
             )
+            .order_by(DailyEnergy.device_id, DailyEnergy.production_date)
         )
-    ).one()
-    count, total, latest = row
-    payload = "|".join(
-        (
-            str(count or 0),
-            str(Decimal(total or 0)),
-            latest.isoformat() if latest is not None else "none",
+    ).all()
+    climate = DailyClimateObservationRecord
+    irradiation = (
+        await session.execute(
+            select(climate.observation_date, climate.source, climate.irradiation_kwh_m2)
+            .where(
+                climate.plant_id == confirmed_bill.plant_id,
+                climate.observation_date >= start,
+                climate.observation_date <= end,
+                climate.irradiation_kwh_m2.is_not(None),
+            )
+            .order_by(climate.observation_date, climate.source)
         )
+    ).all()
+    tariff_class, _ = resolve_tariff_class(bill.tariff_class)
+    tariff = await full_tariff_without_taxes(
+        session,
+        distributor=bill.distributor,
+        cycle_start=bill.cycle_start,
+        cycle_end=bill.cycle_end,
+        tariff_class=tariff_class,
     )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return _digest(
+        {
+            "bill": asdict(confirmed_bill),
+            "energy": [tuple(row) for row in energy],
+            "irradiation": [tuple(row) for row in irradiation],
+            "full_tariff": tariff,
+        }
+    )
+
+
+async def dashboard_fingerprint(
+    session: AsyncSession, *, bills: tuple[ConfirmedBill, ...]
+) -> str:
+    # The order matters: current and previous are not interchangeable.
+    return _digest(
+        [await energy_fingerprint(session, confirmed_bill=bill) for bill in bills]
+    )
 
 
 @dataclass(frozen=True, slots=True)

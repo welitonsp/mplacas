@@ -19,7 +19,7 @@ from mplacas.billing.parser import UNIDENTIFIED_TARIFF_CLASS
 from mplacas.intelligence.energy_engine import EnergyCycleIntelligence, analyze_energy_cycle
 
 
-_REFERENCE_WINDOW_DAYS = 30
+REFERENCE_WINDOW_DAYS = 30
 
 
 def resolve_tariff_class(stored: str | None) -> tuple[str | None, bool]:
@@ -151,8 +151,8 @@ async def analyze_confirmed_cycle(
 
     # Janela de referência (ADR-082): o ciclo e 30 dias de cada lado, para
     # medir o rendimento da própria usina e estimar os dias sem leitura.
-    window_start = bill.cycle_start - timedelta(days=_REFERENCE_WINDOW_DAYS)
-    window_end = bill.cycle_end + timedelta(days=_REFERENCE_WINDOW_DAYS)
+    window_start = bill.cycle_start - timedelta(days=REFERENCE_WINDOW_DAYS)
+    window_end = bill.cycle_end + timedelta(days=REFERENCE_WINDOW_DAYS)
     window_rows = (
         await session.execute(
             select(DailyEnergy).join(Device).where(
