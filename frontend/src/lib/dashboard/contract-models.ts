@@ -6,6 +6,7 @@ export interface CycleQuality {
   provisional_days: number
   incomplete_days: number
   unavailable_days: number
+  partial_device_days?: number | null
 }
 
 export interface ExecutiveIndicators {
@@ -21,6 +22,9 @@ export interface ExecutiveIndicators {
   credit_coverage_rate_percent: MetricValue
   bill_energy_component_brl: MetricValue
   health_score: MetricValue
+  technical_health_score?: MetricValue
+  data_quality_score?: MetricValue
+  energy_balance_consistent?: boolean | null
   total_amount_brl: MetricValue
   public_lighting_brl: MetricValue
   tariff_with_taxes_brl_kwh: MetricValue
@@ -64,6 +68,10 @@ export function savingsUnavailableMessage(reason: string): string {
       return 'Economia estimada ainda não disponível — a fatura deste ciclo não tem a tarifa com impostos registrada.'
     case 'NO_CONSUMPTION_DATA':
       return 'Economia estimada ainda não disponível — ainda não há dado de consumo para este ciclo.'
+    case 'INCONSISTENT_ENERGY_BALANCE':
+      return 'Economia indisponível — a injeção registrada supera a produção registrada. Confira as leituras.'
+    case 'PARTIAL_DEVICE_DATA':
+      return 'Economia indisponível — há leituras parciais dos equipamentos neste ciclo.'
     case 'NO_PRODUCTION_DATA':
       return 'Economia estimada ainda não disponível — não há produção do inversor registrada neste ciclo.'
     default:
@@ -227,6 +235,8 @@ export interface AnomalyPeriod {
 export interface AnomalyDashboardResponse {
   plant_id: string
   days_analyzed: number
+  missing_observation_dates?: string[] | null
+  partial_observation_dates?: string[] | null
   current_streak_days: number
   // `null` só quando o backend ainda não emite o campo (compat retroativa) —
   // ver comentário de `AnomalyPeriod` acima.

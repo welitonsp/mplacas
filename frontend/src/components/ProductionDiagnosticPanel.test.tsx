@@ -208,3 +208,18 @@ describe('ProductionDiagnosticPanel', () => {
     expect(screen.getByText(/Manter acompanhamento/)).toBeInTheDocument()
   })
 })
+
+
+describe('INT-002 — qualidade do período', () => {
+  it('não declara perda ou normalidade quando há dia ausente', () => {
+    const state = anomalyState({ ...anomalyPayload, missing_observation_dates: ['2026-07-28'] })
+    const diagnosis = buildProductionDiagnosis({ anomalyState: state, expectedProduction: EXPECTED_PRODUCTION })
+    expect(diagnosis.title).toBe('Diagnóstico limitado por leituras incompletas')
+    expect(diagnosis.confidence).toBe('Baixa')
+  })
+
+  it('rejeita tipo inválido e preserva compatibilidade com resposta antiga', () => {
+    expect(parseAnomalyDashboard(anomalyPayload).missing_observation_dates).toBeNull()
+    expect(() => parseAnomalyDashboard({ ...anomalyPayload, partial_observation_dates: '2026-07-28' })).toThrow()
+  })
+})

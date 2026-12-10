@@ -268,6 +268,14 @@ export function OverviewPage() {
               </span>
             </summary>
             <div id="diagnosticos" className="flex flex-col gap-6 border-t border-[var(--color-border)] p-5">
+              {(data.current_cycle.indicators.data_quality_score != null || data.current_cycle.indicators.energy_balance_consistent === false) && (
+                <section aria-label="Integridade energética" className="rounded-2xl border border-[var(--color-border)] p-3 text-sm">
+                  <h2 className="font-semibold">Integridade energética do ciclo</h2>
+                  <p>Qualidade dos dados: {data.current_cycle.indicators.data_quality_score ?? 'Indisponível'}/100</p>
+                  <p>Indicador técnico: {data.current_cycle.indicators.technical_health_score == null ? 'Indisponível' : `${data.current_cycle.indicators.technical_health_score}/100 (heurística)`}</p>
+                  {data.current_cycle.indicators.energy_balance_consistent === false && <p role="status">Balanço inconsistente — indicadores derivados não validados.</p>}
+                </section>
+              )}
               <div>
                 <SectionTitle as="h2">Diagnósticos</SectionTitle>
                 <DiagnosticsCard diagnostics={diagnostics} plantId={plantId} />

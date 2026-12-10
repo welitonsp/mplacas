@@ -46,6 +46,10 @@ def project_quality(quality: _Quality) -> tuple[ReportMetric, ...]:
         _count("provisional_days", "Dias provisórios", quality.provisional_days),
         _count("incomplete_days", "Dias incompletos", quality.incomplete_days),
         _count("unavailable_days", "Dias indisponíveis", quality.unavailable_days),
+        _count(
+            "partial_device_days", "Dias com dispositivos parciais",
+            getattr(quality, "partial_device_days", 0),
+        ),
     ]
     estimated_days = getattr(quality, "estimated_days", 0)
     estimated_kwh = getattr(quality, "estimated_production_kwh", Decimal("0"))

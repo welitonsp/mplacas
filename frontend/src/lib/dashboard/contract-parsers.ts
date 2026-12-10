@@ -80,6 +80,20 @@ function numberValueOrMissing(
   return numberValue(source, key)
 }
 
+function dateListOrMissing(source: Record<string, unknown>, key: string): string[] | null {
+  const value = source[key]
+  if (value === undefined) return null
+  if (Array.isArray(value) && value.every((item) => typeof item === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item))) return value
+  throw new Error(`Resposta inválida da API: ${key}`)
+}
+
+function booleanOrMissing(source: Record<string, unknown>, key: string): boolean | null {
+  const value = source[key]
+  if (value === undefined) return null
+  if (typeof value === 'boolean') return value
+  throw new Error(`Resposta inválida da API: ${key}`)
+}
+
 const TREND_DIRECTIONS: ReadonlySet<string> = new Set(['UP', 'DOWN', 'STABLE'])
 
 function requireDirection(source: Record<string, unknown>, key: string): TrendDirection {
@@ -255,6 +269,8 @@ export function parseAnomalyDashboard(payload: unknown): AnomalyDashboardRespons
   return {
     plant_id: requireString(payload, 'plant_id'),
     days_analyzed: numberValue(payload, 'days_analyzed'),
+    missing_observation_dates: dateListOrMissing(payload, 'missing_observation_dates'),
+    partial_observation_dates: dateListOrMissing(payload, 'partial_observation_dates'),
     current_streak_days: numberValue(payload, 'current_streak_days'),
     period: optionalPeriodOrMissing(payload, 'period'),
     worst_level: optionalAnomalyLevel(payload, 'worst_level'),
@@ -290,6 +306,7 @@ export function parseExecutiveDashboard(payload: unknown): ExecutiveDashboardRes
         provisional_days: numberValue(quality, 'provisional_days'),
         incomplete_days: numberValue(quality, 'incomplete_days'),
         unavailable_days: numberValue(quality, 'unavailable_days'),
+        partial_device_days: quality.partial_device_days === undefined ? null : numberValue(quality, 'partial_device_days'),
       },
       indicators: {
         cycle_production_kwh: metricValue(indicators, 'cycle_production_kwh'),
@@ -304,6 +321,9 @@ export function parseExecutiveDashboard(payload: unknown): ExecutiveDashboardRes
         credit_coverage_rate_percent: metricValue(indicators, 'credit_coverage_rate_percent'),
         bill_energy_component_brl: metricValue(indicators, 'bill_energy_component_brl'),
         health_score: metricValue(indicators, 'health_score'),
+        technical_health_score: metricValueOrMissing(indicators, 'technical_health_score'),
+        data_quality_score: metricValueOrMissing(indicators, 'data_quality_score'),
+        energy_balance_consistent: booleanOrMissing(indicators, 'energy_balance_consistent'),
         total_amount_brl: metricValue(indicators, 'total_amount_brl'),
         public_lighting_brl: metricValue(indicators, 'public_lighting_brl'),
         tariff_with_taxes_brl_kwh: metricValue(indicators, 'tariff_with_taxes_brl_kwh'),

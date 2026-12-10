@@ -16,3 +16,7 @@ Base: 726573678370a61a7a76e3caad35d35d52e5148f. No migration, dependencies, prod
 ## Gates
 
 Synthetic tests, existing CI (including coverage), security and visual regression. Draft only, no merge before approval. No real customer data.
+
+## Increment 2 — consumers and provenance
+
+The UI parses the additive fields without requiring them from older backends, suppresses a definitive production diagnosis when coverage gaps are known, and exposes technical/data quality scores in the cycle details. Newly projected reports include an additive INT_002_V1 model-version metric and provenance on generation. Historical snapshot rows and checksums are untouched. The legacy overall calculation_version stays compatible with consumers comparing package versions. The model-specific version is explicit in new reports. Effective-dated roster, per-device imputation and complete propagation to all legacy consumers remain open. No migration applied.
