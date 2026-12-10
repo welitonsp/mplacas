@@ -6,8 +6,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, UTC
 from enum import Enum
+from typing import cast
 
-from sqlalchemy import and_, case, delete, or_, select, update
+from sqlalchemy import Table, and_, case, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import CursorResult
@@ -376,7 +377,7 @@ class LoginRateLimitService:
         lock_until = now + timedelta(seconds=lockout_seconds)
         cutoff = now - timedelta(seconds=window_seconds)
         record = LoginRateLimitRecord
-        table = record.__table__
+        table = cast(Table, record.__table__)
         values = dict(
             key=key,
             attempt_count=1,
