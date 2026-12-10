@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.read_repository import ConfirmedBill, ConfirmedBillReadRepository
@@ -17,7 +17,6 @@ from mplacas.intelligence.device_estimate import estimate_partial_devices
 from mplacas.intelligence.integrity import (
     DeviceOperatingPeriod,
     first_observed_days,
-    load_operating_periods,
     missing_observed_devices,
 )
 from mplacas.intelligence.production_estimate import estimate_cycle_production
@@ -199,18 +198,24 @@ async def load_cycle_inputs(
     rows = (
         await session.execute(
             select(
-                DailyEnergy.device_id,
+                Device.id,
+                Device.active_from,
+                Device.retired_on,
                 DailyEnergy.production_date,
                 DailyEnergy.energy_kwh,
                 DailyEnergy.status,
             )
-            .join(Device)
-            .where(
-                Device.plant_id == confirmed_bill.plant_id,
-                DailyEnergy.production_date >= window_start,
-                DailyEnergy.production_date <= window_end,
+            .select_from(Device)
+            .outerjoin(
+                DailyEnergy,
+                and_(
+                    DailyEnergy.device_id == Device.id,
+                    DailyEnergy.production_date >= window_start,
+                    DailyEnergy.production_date <= window_end,
+                ),
             )
-            .order_by(DailyEnergy.device_id, DailyEnergy.production_date)
+            .where(Device.plant_id == confirmed_bill.plant_id)
+            .order_by(Device.id, DailyEnergy.production_date)
         )
     ).all()
     irradiation = await _irradiation_by_day(
@@ -224,13 +229,17 @@ async def load_cycle_inputs(
         cycle_end=bill.cycle_end,
         tariff_class=tariff_class,
     )
-    periods = await load_operating_periods(session, confirmed_bill.plant_id)
+    periods = tuple(dict.fromkeys(
+        DeviceOperatingPeriod(device_id, start, end)
+        for device_id, start, end, _, _, _ in rows
+    ))
     return CycleInputs(
         confirmed_bill=confirmed_bill,
         operating_periods=periods,
         readings=tuple(
             CycleEnergyReading(device_id, production_date, energy, status)
-            for device_id, production_date, energy, status in rows
+            for device_id, _, _, production_date, energy, status in rows
+            if production_date is not None and energy is not None and status is not None
         ),
         irradiation=tuple(sorted(irradiation.items())),
         full_tariff=tariff,
