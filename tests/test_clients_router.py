@@ -30,6 +30,7 @@ def _make_client(monkeypatch, tmp_path):
     monkeypatch.setenv("MPLACAS_OPERATIONS_API_KEY", "synthetic-admin-key")
     monkeypatch.setenv("MPLACAS_JWT_SECRET", "test-jwt-secret-at-least-32-bytes-long")
     monkeypatch.setenv("MPLACAS_DATABASE_URL", url)
+    monkeypatch.setenv("MPLACAS_CORS_ALLOWED_ORIGINS", "https://test.example")
     get_settings.cache_clear()
 
     import mplacas.auth.router as auth_router
@@ -346,7 +347,8 @@ def _onboard(client) -> tuple[str, str]:
         json={"token": created["invitation"]["token"], "password": SENHA},
     )
     assert accepted.status_code == 200, accepted.text
-    return created["organization_id"], accepted.json()["refresh_token"]
+    assert "refresh_token" not in accepted.json()
+    return created["organization_id"], accepted.cookies["__Secure-mplacas_rt"]
 
 
 def test_detail_shows_stage_and_safe_activity(monkeypatch, tmp_path) -> None:
@@ -382,7 +384,22 @@ def test_access_reset_changes_password_and_ends_old_sessions(monkeypatch, tmp_pa
     accepted = client.post("/auth/invitations/accept", json={"token": token, "password": NOVA})
     assert accepted.status_code == 200, accepted.text
 
-    assert client.post("/auth/refresh", json={"refresh_token": old_refresh}).status_code == 401
+    assert client.post(
+        "/auth/refresh",
+        headers={
+            "Cookie": f"__Secure-mplacas_rt={old_refresh}",
+            "Origin": "https://test.example",
+            "X-Mplacas-Auth": "1",
+        },
+    ).status_code == 401
+    assert client.post(
+        "/auth/refresh",
+        headers={
+            "Cookie": f"__Secure-mplacas_rt={accepted.cookies['__Secure-mplacas_rt']}",
+            "Origin": "https://test.example",
+            "X-Mplacas-Auth": "1",
+        },
+    ).status_code == 200
     assert (
         client.post(
             "/auth/login", json={"username": "rogerio@cli.example", "password": SENHA}

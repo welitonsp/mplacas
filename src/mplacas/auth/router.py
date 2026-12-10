@@ -67,9 +67,6 @@ REFRESH_COOKIE_NAME = "__Secure-mplacas_rt"
 AUTH_REQUEST_HEADER = "X-Mplacas-Auth"
 _AUTH_REQUEST_HEADER_VALUE = "1"
 
-# Usado quando o endpoint é chamado direto (testes antigos chamam
-# ``logout(body, session)``): pedido vazio, sem cookie nem cabeçalhos — ou
-# seja, o fluxo de refresh token no corpo, exatamente como antes.
 
 
 class LoginRequest(BaseModel):
