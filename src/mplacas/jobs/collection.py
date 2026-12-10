@@ -205,8 +205,10 @@ async def _count_active_provider_accounts(
 
 
 async def _record_provider_outcome(
-    plant_id: uuid.UUID, *, box, failure: str | None,
+    plant_id: uuid.UUID,
     *,
+    box,
+    failure: str | None,
     _write_provider_outcome: Callable[..., Awaitable[None]],
     logger: logging.Logger,
 ) -> None:
@@ -224,8 +226,10 @@ async def _record_provider_outcome(
 
 
 async def _write_provider_outcome(
-    plant_id: uuid.UUID, *, box, failure: str | None,
+    plant_id: uuid.UUID,
     *,
+    box,
+    failure: str | None,
     SessionFactory: async_sessionmaker[AsyncSession],
     set_platform_context: Callable[[AsyncSession], Awaitable[None]],
 ) -> None:
