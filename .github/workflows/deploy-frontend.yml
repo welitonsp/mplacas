@@ -106,7 +106,7 @@ jobs:
       # com 200 em GET e 405 em POST). Por isso só vale um 200 com JSON da API.
       # Só o marcador emitido pela Function identifica erro de configuração.
       # Um 503 do upstream é transitório até prova em contrário, assim como 502/504.
-      # O plano grátis hiberna; nunca substituir o smoke por keep-alive.
+      # O plano grátis hiberna; a sondagem é pontual, somente após publicação.
       - name: Smoke test do proxy /api
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
