@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from mplacas.billing.db_models import BillStatus, UtilityBillRecord
@@ -13,7 +13,10 @@ from mplacas.core.authorization import PlantScope
 from mplacas.db.base import Base
 from mplacas.db.models import DailyEnergy, DataStatus, Device, Plant
 from mplacas.intelligence.dashboard_readmodel import ExecutiveDashboardReadModel
-from mplacas.intelligence.executive_service import EnergyCycleNotFoundError
+from mplacas.intelligence.executive_service import (
+    EnergyCycleNotFoundError,
+    build_executive_dashboard,
+)
 from mplacas.tariffs.db_models import DistributorTariffRecord
 from mplacas.tariffs.service import RESIDENTIAL_B1_CONVENTIONAL
 
@@ -292,3 +295,54 @@ async def test_unrelated_energy_and_unauthorized_scope_do_not_reuse_wrong_cache(
             await model.get(session, plant_id=plant_id, plant_scope=PlantScope.empty())
     assert model.misses == 1
     assert model.hits == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_history, budget", [(False, 4), (True, 7)])
+async def test_cache_query_budget_and_result_parity(with_history, budget) -> None:
+    factory = await _setup()
+    plant_id, _ = await _seed(factory)
+    if with_history:
+        async with factory() as session:
+            session.add(UtilityBillRecord(
+                plant_id=plant_id, distributor="EQUATORIAL_GO", reference_month="2026-04",
+                cycle_start=date(2026, 4, 1), cycle_end=date(2026, 4, 2), billed_days=2,
+                imported_kwh=Decimal("4"), injected_kwh=Decimal("6"),
+                compensated_kwh=Decimal("4"), credit_balance_kwh=Decimal("12"),
+                total_amount_brl=Decimal("45"), public_lighting_brl=Decimal("30"),
+                status=BillStatus.CONFIRMED, source_hash="e" * 64,
+            ))
+            await session.commit()
+
+    model = ExecutiveDashboardReadModel()
+    expected = Decimal("18")
+    queries = []
+
+    def track(_conn, _cursor, statement, _params, _context, _executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append(statement)
+
+    engine = _TEST_ENGINES[-1].sync_engine
+    event.listen(engine, "before_cursor_execute", track)
+    try:
+        async with factory() as session:
+            baseline = await build_executive_dashboard(
+                session, plant_id=plant_id, expected_production_kwh=expected
+            )
+        queries.clear()
+        async with factory() as session:
+            miss = await model.get(
+                session, plant_id=plant_id, expected_production_kwh=expected
+            )
+        assert len(queries) <= budget
+        assert miss == baseline
+        queries.clear()
+        async with factory() as session:
+            hit = await model.get(
+                session, plant_id=plant_id, expected_production_kwh=expected
+            )
+        assert len(queries) <= budget
+        assert hit == baseline
+        assert model.hits == 1 and model.misses == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", track)

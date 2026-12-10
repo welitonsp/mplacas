@@ -11,21 +11,23 @@ from mplacas.billing.read_repository import ConfirmedBillReadRepository
 from mplacas.intelligence.dashboard_cache import (
     DashboardCacheKey,
     build_cache_key,
-    dashboard_fingerprint,
+    fingerprint_loaded_cycles,
 )
+from mplacas.intelligence.cycle_service import CycleInputs, analyze_cycle_inputs, load_cycle_inputs
+from mplacas.intelligence.history_service import compare_cycle_results
 from mplacas.intelligence.executive_service import (
     EnergyCycleNotFoundError,
     ExecutiveEnergyDashboard,
-    build_executive_dashboard,
+    assemble_executive_dashboard,
 )
 
 
 class ExecutiveDashboardReadModel:
     """Bounded LRU keyed by the actual current and historical cycle inputs.
 
-    A hit avoids recomputing the analysis. On a miss, recheck the fingerprint
-    before publishing the entry to avoid caching an observed concurrent change.
-    This is not a transaction-wide snapshot under READ COMMITTED.
+    A hit avoids recomputing the analysis. On a miss, compute only from the
+    immutable values used to construct the key, with no redundant reads.
+    The input reads are not a transaction-wide snapshot under READ COMMITTED.
     """
 
     def __init__(self, *, max_entries: int = 128) -> None:
@@ -53,7 +55,11 @@ class ExecutiveDashboardReadModel:
             raise EnergyCycleNotFoundError("confirmed bill not found for plant")
         latest_bill = bills[0]
 
-        fingerprint = await dashboard_fingerprint(session, bills=bills)
+        loaded: list[CycleInputs] = []
+        for bill in bills:
+            loaded.append(await load_cycle_inputs(session, confirmed_bill=bill))
+        inputs = tuple(loaded)
+        fingerprint = fingerprint_loaded_cycles(inputs)
         key = build_cache_key(
             bill_id=latest_bill.id,
             plant_id=plant_id,
@@ -68,19 +74,24 @@ class ExecutiveDashboardReadModel:
             self.hits += 1
             return cached
 
-        dashboard = await build_executive_dashboard(
-            session,
-            plant_id=plant_id,
-            expected_production_kwh=expected_production_kwh,
-            stable_tolerance_percent=stable_tolerance_percent,
-            plant_scope=plant_scope,
+        current = analyze_cycle_inputs(
+            inputs[0], expected_production_kwh=expected_production_kwh
         )
-        # Re-read after computation; do not publish under an obsolete key.
-        current_bills = await repository.two_latest(plant_id=plant_id)
-        if current_bills and (
-            await dashboard_fingerprint(session, bills=current_bills) == fingerprint
-        ):
-            self._store(key, dashboard)
+        trend = None
+        if len(inputs) == 2:
+            # Historical comparison has always used the default expected production.
+            baseline = (
+                current
+                if expected_production_kwh is None
+                else analyze_cycle_inputs(inputs[0])
+            )
+            trend = compare_cycle_results(
+                current_result=baseline,
+                previous_result=analyze_cycle_inputs(inputs[1]),
+                stable_tolerance_percent=stable_tolerance_percent,
+            )
+        dashboard = assemble_executive_dashboard(current=current, trend=trend)
+        self._store(key, dashboard)
         self.misses += 1
         return dashboard
 
