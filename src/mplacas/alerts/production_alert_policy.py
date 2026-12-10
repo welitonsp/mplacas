@@ -192,7 +192,12 @@ def assess_production_alert(
             )
         return ProductionAlertAssessment(False, ProductionAlertReason.NONE, devices)
 
-    return ProductionAlertAssessment(True, _device_drop_reason(devices), devices)
+    reason = (
+        _device_drop_reason(devices)
+        if any_device_dropped
+        else ProductionAlertReason.UNEXPLAINED_LOW_PRODUCTION
+    )
+    return ProductionAlertAssessment(True, reason, devices)
 
 
 def _device_drop_reason(

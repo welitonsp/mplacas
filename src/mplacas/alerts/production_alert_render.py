@@ -207,6 +207,11 @@ def _yield_lines(
 
 
 def _device_lines(assessment: ProductionAlertAssessment) -> list[str]:
+    if assessment.reason is ProductionAlertReason.UNEXPLAINED_LOW_PRODUCTION:
+        return [
+            f"  {html.escape(device.device.serial_number)}   sem dados hoje"
+            for device in assessment.devices if device.device.production_kwh is None
+        ]
     if assessment.reason not in (
         ProductionAlertReason.REAL_DROP_SET,
         ProductionAlertReason.REAL_DROP_SINGLE,

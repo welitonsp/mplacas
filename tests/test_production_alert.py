@@ -403,6 +403,41 @@ async def test_partial_history_does_not_contaminate_alert_plant_baseline(
     assert metrics.rendimento_median == Decimal(4)
 
 
+@pytest.mark.parametrize("comparable_days", [0, 5])
+async def test_alert_baseline_excludes_history_before_inverter_retirement(
+    session: AsyncSession, comparable_days: int,
+) -> None:
+    plant_id = await _make_plant(session)
+    remaining = await _make_device(session, plant_id, "REMAINING")
+    retired = await _make_device(session, plant_id, "RETIRED")
+    target = date(2026, 8, 1)
+    retired_device = await session.get(Device, retired)
+    assert retired_device is not None
+    retired_device.retired_on = target - timedelta(days=comparable_days)
+    retired_device.active_from = retired_device.retired_on - timedelta(days=5)
+    await _seed_history(
+        session, plant_id, [remaining, retired], before=retired_device.retired_on, days=5,
+        irradiation="5", energy_per_device="10",
+    )
+    await _seed_history(
+        session, plant_id, [remaining], before=target, days=comparable_days,
+        irradiation="5", energy_per_device="10",
+    )
+    await _add_energy(session, remaining, target, "10")
+    await _add_climate(session, plant_id, target, "5")
+    metrics = await gather_production_alert_metrics(
+        session, plant_id=plant_id, target_date=target,
+        expected_daily_production_kwh=Decimal("15"),
+    )
+    assert metrics.telemetry_quality is not None
+    assert metrics.telemetry_quality.fully_consolidated
+    assert metrics.rendimento == Decimal("2")
+    assert metrics.rendimento_median == (Decimal("2") if comparable_days else None)
+    assessment = assess_production_alert(metrics)
+    assert not assessment.should_alert
+    assert not any(device.dropped for device in assessment.devices)
+
+
 async def test_alert_roster_keeps_old_observations_but_not_future_devices(
     session: AsyncSession,
 ) -> None:
@@ -759,7 +794,8 @@ def test_too_few_irradiation_samples_never_excuses_a_drop_as_weather() -> None:
 
     assert assessment.low_irradiation is False
     assert assessment.should_alert is True
-    assert assessment.reason is ProductionAlertReason.REAL_DROP_SET
+    assert assessment.reason is ProductionAlertReason.UNEXPLAINED_LOW_PRODUCTION
+    assert not any(device.dropped for device in assessment.devices)
 
 
 def test_no_production_below_expected_never_alerts_regardless_of_climate() -> None:
@@ -1048,3 +1084,5 @@ def test_device_with_no_data_today_is_listed_as_sem_dados_not_omitted() -> None:
     assert "SN-SILENT" in content.text
     assert "sem dados" in content.text
     assert "None" not in content.text
+    assert "inversor caiu" not in content.text
+    assert "inversores caíram" not in content.text

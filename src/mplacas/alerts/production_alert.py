@@ -325,13 +325,15 @@ async def _energy_evidence(
         by_day.setdefault(row.production_date, []).append(row)
     target = by_day.get(target_date, [])
     quality = assess_device_day(target, first, target_date, periods)
-    usable = usable_day_readings(
-        target, day=target_date, roster=expected_devices(first, target_date, periods)
-    )
+    target_roster = expected_devices(first, target_date, periods)
+    usable = usable_day_readings(target, day=target_date, roster=target_roster)
+    # Complete days from a different fleet are not comparable in absolute kWh.
     history = {
         day: sum((row.energy_kwh for row in readings), Decimal(0))
         for day, readings in by_day.items()
-        if day < target_date and assess_device_day(readings, first, day, periods).fully_consolidated
+        if day < target_date
+        and expected_devices(first, day, periods) == target_roster
+        and assess_device_day(readings, first, day, periods).fully_consolidated
     }
     return quality, usable, history
 

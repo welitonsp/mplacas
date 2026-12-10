@@ -64,3 +64,9 @@ A homologação detectou 10 SELECTs contra o teto de 9. A consulta de roster
 passou a combinar vigência e primeira observação em um LEFT JOIN agrupado,
 sem afrouxar o teste de desempenho. O teste adicional cobre observação antiga,
 equipamento com data explícita sem leitura e equipamento observado só no futuro.
+
+A mediana agregada de rendimento compara apenas dias consolidados com os mesmos
+inversores previstos no dia avaliado. Dias com outro conjunto ficam fora da
+amostra comparável; histórico insuficiente não vira evidência de queda. Se a
+usina ficar abaixo da referência sem queda individual identificada, o alerta
+não atribui a diferença a um inversor.
