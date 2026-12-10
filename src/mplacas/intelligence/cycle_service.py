@@ -247,8 +247,17 @@ async def load_cycle_inputs(
         cycle_end=bill.cycle_end,
         tariff_class=tariff_class,
     )
+    # Roster affects calculations only on days with a reading in the window.
+    # Earlier observations are equivalent once the device is already expected
+    # on the first such day. Keep the fingerprint stable for unrelated backfills.
+    first_relevant_day = min(
+        (row[4] for row in rows if row[4] is not None), default=window_start
+    )
     periods = tuple(dict.fromkeys(
-        DeviceOperatingPeriod(device_id, start, end, observed)
+        DeviceOperatingPeriod(
+            device_id, start, end,
+            max(observed, first_relevant_day) if observed is not None and start is None else None,
+        )
         for device_id, start, end, observed, _, _, _, _ in rows
     ))
     return CycleInputs(

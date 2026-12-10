@@ -107,3 +107,10 @@ A falha do CI em f03c6ff foi exclusivamente o inventário de exclusão controlad
 (ADR-101). A nova tabela integra a contagem e exclusão explícita antes dos
 inversores; a fixture sintética comprova a preservação das demais usinas.
 Não houve execução do procedimento de exclusão em produção.
+
+A homologação de b0dcf23 encontrou invalidação excessiva de cache quando
+uma observação antiga não altera o roster em nenhum dia relevante. A entrada
+do ciclo normaliza a primeira observação ao primeiro dia com leitura na janela
+(e ignora essa inferência quando a vigência explícita já governa). O teste
+original permanece; regressão adicional cobre quando a evidência antiga de
+um inversor silencioso realmente muda a completude e exige nova análise.
