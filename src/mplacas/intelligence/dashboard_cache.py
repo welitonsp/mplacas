@@ -1,55 +1,33 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.read_repository import ConfirmedBill
-from mplacas.db.models import DailyEnergy, Device
+from mplacas.intelligence.cycle_service import CycleInputs, load_cycle_inputs
+
+
+def _digest(value: object) -> str:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def fingerprint_loaded_cycles(inputs: tuple[CycleInputs, ...]) -> str:
+    # Ordered immutable inputs: current and previous are not interchangeable.
+    return _digest([asdict(item) for item in inputs])
 
 
 async def energy_fingerprint(
-    session: AsyncSession,
-    *,
-    confirmed_bill: ConfirmedBill,
+    session: AsyncSession, *, confirmed_bill: ConfirmedBill
 ) -> str:
-    """Impressão digital dos dados de energia do ciclo de uma fatura confirmada.
-
-    Combina contagem, soma e o carimbo de atualização mais recente das leituras
-    diárias na janela do ciclo. Qualquer alteração nos dados subjacentes —
-    consolidação de leitura provisória, chegada de dado tardio, correção —
-    altera a impressão, invalidando o cache automaticamente. É a garantia de
-    que o cache nunca serve um dashboard obsoleto.
-    """
-    bill = confirmed_bill.bill
-    row = (
-        await session.execute(
-            select(
-                func.count(DailyEnergy.id),
-                func.coalesce(func.sum(DailyEnergy.energy_kwh), 0),
-                func.max(DailyEnergy.updated_at),
-            )
-            .join(Device)
-            .where(
-                Device.plant_id == confirmed_bill.plant_id,
-                DailyEnergy.production_date >= bill.cycle_start,
-                DailyEnergy.production_date <= bill.cycle_end,
-            )
-        )
-    ).one()
-    count, total, latest = row
-    payload = "|".join(
-        (
-            str(count or 0),
-            str(Decimal(total or 0)),
-            latest.isoformat() if latest is not None else "none",
-        )
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    """Hash the exact input values of one cycle."""
+    inputs = await load_cycle_inputs(session, confirmed_bill=confirmed_bill)
+    return fingerprint_loaded_cycles((inputs,))
 
 
 @dataclass(frozen=True, slots=True)

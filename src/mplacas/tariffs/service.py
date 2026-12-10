@@ -51,8 +51,12 @@ async def full_tariff_without_taxes(
     if cycle_end < cycle_start:
         raise ValueError("cycle end cannot precede start")
     rows = (
-        await session.scalars(
-            select(DistributorTariffRecord).where(
+        await session.execute(
+            select(
+                DistributorTariffRecord.valid_from,
+                DistributorTariffRecord.valid_to,
+                DistributorTariffRecord.full_brl_kwh,
+            ).where(
                 DistributorTariffRecord.distributor == distributor,
                 DistributorTariffRecord.tariff_class == tariff_class,
                 DistributorTariffRecord.valid_from <= cycle_end + timedelta(days=1),

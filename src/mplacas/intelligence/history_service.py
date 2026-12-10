@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.read_repository import ConfirmedBill, ConfirmedBillReadRepository
 from mplacas.core.authorization import PlantScope, UNRESTRICTED_PLANT_SCOPE
-from mplacas.intelligence.cycle_service import analyze_confirmed_cycle
+from mplacas.intelligence.cycle_service import PersistedCycleIntelligence, analyze_confirmed_cycle
 from mplacas.intelligence.trends import (
     EnergyCycleComparison,
     EnergyCycleSnapshot,
@@ -187,13 +187,26 @@ async def _compare_confirmed_bills(
         session,
         confirmed_bill=previous_bill,
     )
+    return compare_cycle_results(
+        current_result=current_result,
+        previous_result=previous_result,
+        stable_tolerance_percent=stable_tolerance_percent,
+    )
+
+
+def compare_cycle_results(
+    *,
+    current_result: PersistedCycleIntelligence,
+    previous_result: PersistedCycleIntelligence,
+    stable_tolerance_percent: Decimal,
+) -> PersistedEnergyTrend:
     comparison = compare_energy_cycles(
         current=_snapshot(current_result),
         previous=_snapshot(previous_result),
         stable_tolerance_percent=stable_tolerance_percent,
     )
     return PersistedEnergyTrend(
-        plant_id=current_bill.plant_id,
+        plant_id=current_result.plant_id,
         comparison=comparison,
         diagnostics=_diagnostics(comparison),
     )

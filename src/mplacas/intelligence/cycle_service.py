@@ -19,7 +19,7 @@ from mplacas.billing.parser import UNIDENTIFIED_TARIFF_CLASS
 from mplacas.intelligence.energy_engine import EnergyCycleIntelligence, analyze_energy_cycle
 
 
-_REFERENCE_WINDOW_DAYS = 30
+REFERENCE_WINDOW_DAYS = 30
 
 
 def resolve_tariff_class(stored: str | None) -> tuple[str | None, bool]:
@@ -39,12 +39,28 @@ def resolve_tariff_class(stored: str | None) -> tuple[str | None, bool]:
     return stored, False
 
 
-def _usable_energy_by_day(rows: Sequence[DailyEnergy]) -> dict[date, Decimal]:
+@dataclass(frozen=True, slots=True)
+class CycleEnergyReading:
+    device_id: uuid.UUID
+    production_date: date
+    energy_kwh: Decimal
+    status: DataStatus
+
+
+@dataclass(frozen=True, slots=True)
+class CycleInputs:
+    confirmed_bill: ConfirmedBill
+    readings: tuple[CycleEnergyReading, ...]
+    irradiation: tuple[tuple[date, Decimal], ...]
+    full_tariff: Decimal | None
+
+
+def _usable_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date, Decimal]:
     """kWh por dia somando os dispositivos, só nos dias com leitura utilizável.
 
     Dia em que todos os dispositivos estão UNAVAILABLE conta como sem leitura.
     """
-    by_day: dict[date, list[DailyEnergy]] = {}
+    by_day: dict[date, list[CycleEnergyReading]] = {}
     for row in rows:
         by_day.setdefault(row.production_date, []).append(row)
     return {
@@ -54,12 +70,12 @@ def _usable_energy_by_day(rows: Sequence[DailyEnergy]) -> dict[date, Decimal]:
     }
 
 
-def _consolidated_energy_by_day(rows: Sequence[DailyEnergy]) -> dict[date, Decimal]:
+def _consolidated_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date, Decimal]:
     """Só dias inteiramente CONSOLIDATED: referência do rendimento (ADR-082).
 
     Dias provisórios ou incompletos (parciais) puxariam o rendimento para baixo.
     """
-    by_day: dict[date, list[DailyEnergy]] = {}
+    by_day: dict[date, list[CycleEnergyReading]] = {}
     for row in rows:
         by_day.setdefault(row.production_date, []).append(row)
     return {
@@ -73,8 +89,11 @@ async def _irradiation_by_day(
     session: AsyncSession, *, plant_id: uuid.UUID, start: date, end: date
 ) -> dict[date, Decimal]:
     records = (
-        await session.scalars(
-            select(DailyClimateObservationRecord).where(
+        await session.execute(
+            select(
+                DailyClimateObservationRecord.observation_date,
+                DailyClimateObservationRecord.irradiation_kwh_m2,
+            ).where(
                 DailyClimateObservationRecord.plant_id == plant_id,
                 DailyClimateObservationRecord.observation_date >= start,
                 DailyClimateObservationRecord.observation_date <= end,
@@ -147,24 +166,65 @@ async def analyze_confirmed_cycle(
     confirmed_bill: ConfirmedBill,
     expected_production_kwh: Decimal | None = None,
 ) -> PersistedCycleIntelligence:
-    bill = confirmed_bill.bill
+    inputs = await load_cycle_inputs(session, confirmed_bill=confirmed_bill)
+    return analyze_cycle_inputs(inputs, expected_production_kwh=expected_production_kwh)
 
-    # Janela de referência (ADR-082): o ciclo e 30 dias de cada lado, para
-    # medir o rendimento da própria usina e estimar os dias sem leitura.
-    window_start = bill.cycle_start - timedelta(days=_REFERENCE_WINDOW_DAYS)
-    window_end = bill.cycle_end + timedelta(days=_REFERENCE_WINDOW_DAYS)
-    window_rows = (
+
+async def load_cycle_inputs(
+    session: AsyncSession, *, confirmed_bill: ConfirmedBill
+) -> CycleInputs:
+    """Read immutable values once; the cache key and calculation share these inputs."""
+    bill = confirmed_bill.bill
+    window_start = bill.cycle_start - timedelta(days=REFERENCE_WINDOW_DAYS)
+    window_end = bill.cycle_end + timedelta(days=REFERENCE_WINDOW_DAYS)
+    rows = (
         await session.execute(
-            select(DailyEnergy).join(Device).where(
+            select(
+                DailyEnergy.device_id,
+                DailyEnergy.production_date,
+                DailyEnergy.energy_kwh,
+                DailyEnergy.status,
+            )
+            .join(Device)
+            .where(
                 Device.plant_id == confirmed_bill.plant_id,
                 DailyEnergy.production_date >= window_start,
                 DailyEnergy.production_date <= window_end,
             )
+            .order_by(DailyEnergy.device_id, DailyEnergy.production_date)
         )
-    ).scalars().all()
+    ).all()
+    irradiation = await _irradiation_by_day(
+        session, plant_id=confirmed_bill.plant_id, start=window_start, end=window_end
+    )
+    tariff_class, _ = resolve_tariff_class(bill.tariff_class)
+    tariff = await full_tariff_without_taxes(
+        session,
+        distributor=bill.distributor,
+        cycle_start=bill.cycle_start,
+        cycle_end=bill.cycle_end,
+        tariff_class=tariff_class,
+    )
+    return CycleInputs(
+        confirmed_bill=confirmed_bill,
+        readings=tuple(
+            CycleEnergyReading(device_id, production_date, energy, status)
+            for device_id, production_date, energy, status in rows
+        ),
+        irradiation=tuple(sorted(irradiation.items())),
+        full_tariff=tariff,
+    )
+
+
+def analyze_cycle_inputs(
+    inputs: CycleInputs, *, expected_production_kwh: Decimal | None = None
+) -> PersistedCycleIntelligence:
+    confirmed_bill = inputs.confirmed_bill
+    bill = confirmed_bill.bill
+    window_rows = inputs.readings
     rows = [r for r in window_rows if bill.cycle_start <= r.production_date <= bill.cycle_end]
 
-    by_date: dict[date, list[DailyEnergy]] = {}
+    by_date: dict[date, list[CycleEnergyReading]] = {}
     for row in rows:
         by_date.setdefault(row.production_date, []).append(row)
 
@@ -195,9 +255,7 @@ async def analyze_confirmed_cycle(
     estimate = estimate_cycle_production(
         cycle_days=sorted(cycle_days),
         measured=_usable_energy_by_day(rows),
-        irradiation=await _irradiation_by_day(
-            session, plant_id=confirmed_bill.plant_id, start=window_start, end=window_end
-        ),
+        irradiation=dict(inputs.irradiation),
         reference_measured=_consolidated_energy_by_day(window_rows),
         meter_generation_kwh=bill.generation_cycle_kwh,
     )
@@ -221,13 +279,7 @@ async def analyze_confirmed_cycle(
         # Dia estimado pelo sol conta como dia com produção; o piso do medidor
         # sozinho não (sem produção diária, a economia ficaria subestimada).
         production_days=production_days + estimate.estimated_days,
-        full_tariff_without_taxes=await full_tariff_without_taxes(
-            session,
-            distributor=bill.distributor,
-            cycle_start=bill.cycle_start,
-            cycle_end=bill.cycle_end,
-            tariff_class=tariff_class,
-        ),
+        full_tariff_without_taxes=inputs.full_tariff,
         # Classe exibida: a usada (lida ou presumida); NAO_IDENTIFICADA quando
         # a fatura foi lida sem classe reconhecida.
         tariff_class=tariff_class if tariff_class is not None else bill.tariff_class,

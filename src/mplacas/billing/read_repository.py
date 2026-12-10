@@ -143,7 +143,9 @@ class ConfirmedBillReadRepository:
                 .order_by(
                     desc(UtilityBillRecord.cycle_end),
                     desc(UtilityBillRecord.created_at),
+                    desc(UtilityBillRecord.id),
                 )
+                .execution_options(populate_existing=True)
                 .limit(limit)
             )
         ).scalars()
