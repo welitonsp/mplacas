@@ -67,10 +67,6 @@ REFRESH_COOKIE_NAME = "__Secure-mplacas_rt"
 AUTH_REQUEST_HEADER = "X-Mplacas-Auth"
 _AUTH_REQUEST_HEADER_VALUE = "1"
 
-# Usado quando o endpoint é chamado direto (testes antigos chamam
-# ``logout(body, session)``): pedido vazio, sem cookie nem cabeçalhos — ou
-# seja, o fluxo de refresh token no corpo, exatamente como antes.
-_NO_HTTP_REQUEST = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
 
 
 class LoginRequest(BaseModel):
@@ -80,18 +76,7 @@ class LoginRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
-
-
-class RefreshRequest(BaseModel):
-    # Transitório (ADR-102): o corpo só é necessário enquanto o frontend não
-    # usa o cookie. Sem corpo, o refresh lê o cookie.
-    refresh_token: str
-
-
-class LogoutRequest(BaseModel):
-    refresh_token: str
 
 
 class InvitationInspectRequest(BaseModel):
@@ -116,7 +101,6 @@ class InvitationAcceptRequest(BaseModel):
 
 class AccessTokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
 
 
@@ -157,6 +141,14 @@ def _require_jwt_configured(settings: Settings) -> None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="JWT authentication is not configured",
+        )
+
+
+def _require_cookie_enabled(settings: Settings) -> None:
+    if not settings.auth_cookie_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="cookie authentication is not configured",
         )
 
 
@@ -309,6 +301,7 @@ async def login(
 ) -> TokenResponse:
     settings = get_settings()
     _require_jwt_configured(settings)
+    _require_cookie_enabled(settings)
     _require_allowed_origin_if_present(request, settings)
 
     rate_limit = LoginRateLimitService(session)
@@ -344,8 +337,6 @@ async def login(
     _set_refresh_cookie(response, issued, settings)
     return TokenResponse(
         access_token=encode_access_token(user.id, user.organization_id, user.role),
-        # Transitório (ADR-102): sai do corpo quando o frontend usar o cookie.
-        refresh_token=issued.token,
     )
 
 
@@ -353,28 +344,18 @@ async def login(
 async def refresh(
     request: Request,
     response: Response,
-    body: RefreshRequest | None = None,
     session: AsyncSession = Depends(_get_session),
 ) -> AccessTokenResponse:
-    """Rotaciona o refresh token. Cookie primeiro; corpo como fallback.
-
-    Com cookie presente, ele é a credencial — o corpo é ignorado — e a defesa
-    CSRF é obrigatória. Sem cookie, o fluxo do corpo segue idêntico ao de
-    antes do ADR-102 (sem exigir cabeçalho nem Origin).
-    """
+    """Rotate the HttpOnly cookie; JSON credentials are no longer accepted."""
     settings = get_settings()
     _require_jwt_configured(settings)
 
     cookie_token = _refresh_cookie_from(request, settings)
-    if cookie_token is not None:
-        _require_cookie_request_guard(request, settings)
-        presented = cookie_token
-        clear_on_failure: str | None = _clear_refresh_cookie_header(settings)
-    elif body is not None:
-        presented = body.refresh_token
-        clear_on_failure = None
-    else:
+    if cookie_token is None:
         raise _invalid_refresh_token()
+    _require_cookie_request_guard(request, settings)
+    presented = cookie_token
+    clear_on_failure = _clear_refresh_cookie_header(settings)
 
     try:
         claims = decode_token(presented, expected_type="refresh")
@@ -408,36 +389,29 @@ async def refresh(
     _set_refresh_cookie(response, issued, settings)
     return AccessTokenResponse(
         access_token=encode_access_token(claims.sub, claims.org_id, user.role),
-        # Transitório (ADR-102): sai do corpo quando o frontend usar o cookie.
-        refresh_token=issued.token,
     )
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(
-    body: LogoutRequest | None = None,
+    request: Request,
     session: AsyncSession = Depends(_get_session),
-    request: Request = _NO_HTTP_REQUEST,
 ) -> Response:
     """Revoke the presented refresh session without exposing token validity.
 
     ADR-102: com cookie, exige a mesma defesa CSRF do refresh (senão 403, sem
     revogar nem apagar — um site de terceiros não consegue deslogar ninguém);
     passando nela, revoga e apaga o cookie. Responde 204 para qualquer token
-    (válido, inválido, expirado, já revogado). O fluxo do corpo, sem cookie,
-    segue idêntico.
+    (válido, inválido, expirado, já revogado). Sem cookie, nada é revogado.
     """
     settings = get_settings()
     cookie_token = _refresh_cookie_from(request, settings)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    if cookie_token is not None:
-        _require_cookie_request_guard(request, settings)
-        _clear_refresh_cookie(response, settings)
-        presented: str | None = cookie_token
-    else:
-        presented = body.refresh_token if body is not None else None
-    if presented is None:
+    if cookie_token is None:
         return response
+    _require_cookie_request_guard(request, settings)
+    _clear_refresh_cookie(response, settings)
+    presented = cookie_token
 
     try:
         claims = decode_token(presented, expected_type="refresh")
@@ -493,6 +467,7 @@ async def accept_invitation(
 ) -> TokenResponse:
     settings = get_settings()
     _require_jwt_configured(settings)
+    _require_cookie_enabled(settings)
     # Aceitar convite abre sessão: mesma regra de Origin do login (ADR-102).
     _require_allowed_origin_if_present(request, settings)
 
@@ -560,7 +535,6 @@ async def accept_invitation(
     _set_refresh_cookie(response, issued, settings)
     return TokenResponse(
         access_token=encode_access_token(user.id, user.organization_id, user.role),
-        refresh_token=issued.token,
     )
 
 
@@ -617,7 +591,6 @@ async def _accept_access_reset(
     _set_refresh_cookie(response, issued, settings)
     return TokenResponse(
         access_token=encode_access_token(user.id, user.organization_id, user.role),
-        refresh_token=issued.token,
     )
 
 

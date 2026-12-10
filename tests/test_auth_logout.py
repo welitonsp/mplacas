@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from starlette.requests import Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from mplacas.auth.db_models import AuthSessionRecord
-from mplacas.auth.router import LogoutRequest, logout
+from mplacas.auth.router import logout
 from mplacas.auth.session_service import AuthSessionService
 from mplacas.core.config import get_settings
 from mplacas.db.base import Base
@@ -12,8 +13,20 @@ from mplacas.organizations.db_models import DEFAULT_ORGANIZATION_ID, Organizatio
 from mplacas.credentials.db_models import OperationalUserRecord
 
 
+def _request(token: str) -> Request:
+    return Request({
+        "type": "http",
+        "headers": [
+            (b"cookie", f"__Secure-mplacas_rt={token}".encode()),
+            (b"origin", b"https://test.example"),
+            (b"x-mplacas-auth", b"1"),
+        ],
+    })
+
+
 async def test_logout_revokes_refresh_session_and_is_idempotent(monkeypatch) -> None:
     monkeypatch.setenv("MPLACAS_JWT_SECRET", "logout-test-jwt-secret-at-least-32-bytes")
+    monkeypatch.setenv("MPLACAS_CORS_ALLOWED_ORIGINS", "https://test.example")
     get_settings.cache_clear()
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as connection:
@@ -41,8 +54,8 @@ async def test_logout_revokes_refresh_session_and_is_idempotent(monkeypatch) -> 
         )
         await session.commit()
 
-        first = await logout(LogoutRequest(refresh_token=token), session)
-        second = await logout(LogoutRequest(refresh_token=token), session)
+        first = await logout(_request(token), session)
+        second = await logout(_request(token), session)
         record = (
             await session.scalars(select(AuthSessionRecord))
         ).one()
@@ -56,12 +69,15 @@ async def test_logout_revokes_refresh_session_and_is_idempotent(monkeypatch) -> 
     get_settings.cache_clear()
 
 
-async def test_logout_hides_invalid_token() -> None:
+async def test_logout_hides_invalid_token(monkeypatch) -> None:
+    monkeypatch.setenv("MPLACAS_CORS_ALLOWED_ORIGINS", "https://test.example")
+    get_settings.cache_clear()
     class NoDatabaseSession:
         pass
 
     response = await logout(
-        LogoutRequest(refresh_token="invalid"),
+        _request("invalid"),
         NoDatabaseSession(),  # type: ignore[arg-type]
     )
     assert response.status_code == 204
+    get_settings.cache_clear()

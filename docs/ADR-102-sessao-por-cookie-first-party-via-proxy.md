@@ -237,6 +237,17 @@ Em qualquer plataforma: depois do teto de 30 dias desde o login, pede senha de n
 
 Cada etapa é reversível sozinha, e nenhuma exige migration.
 
+### Registro da etapa 4 (MPL-005, 2026-12-10)
+
+Implementação: respostas de login, refresh e aceite (incluindo redefinição) não expõem
+refresh token no JSON; o cookie HttpOnly é a única credencial de refresh/logout.
+Sem cookie, refresh retorna 401 e logout retorna 204 sem revogação. Se a configuração
+MPLACAS_AUTH_COOKIE_ENABLED estiver desligada, login e aceite falham com 503 antes
+de criar sessão. A defesa CSRF de refresh/logout, a tolerância de rotação e o teto
+absoluto permanecem. Login/aceite mantêm a regra de Origin quando presente para não
+quebrar clientes não navegador; o cabeçalho adicional fica como decisão futura.
+Não há migration. As descrições das etapas 1–3 acima são históricas.
+
 ## Consequências
 
 ### Positivas
