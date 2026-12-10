@@ -6,7 +6,9 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 
 // Miniflare vem do lockfile do Wrangler: mesmo workerd usado pelo dev local.
 // Nenhuma chamada real ao Render, nenhuma credencial de produção.
+// The harness is one module: only its default handler may be exported to workerd.
 const proxy = stripTypeScriptTypes(await readFile(new URL('../edge/apiProxy.ts', import.meta.url), 'utf8'))
+  .replace(/^export (?=(?:const|function|async function)\b)/gm, '')
 const config = await readFile(new URL('../wrangler.toml', import.meta.url), 'utf8')
 const date = config.match(/^compatibility_date\s*=\s*"([^"]+)"$/m)?.[1]
 assert.ok(date, 'compatibility_date must be pinned')
