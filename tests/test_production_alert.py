@@ -363,8 +363,44 @@ async def test_silent_inverter_is_listed_as_sem_dados_not_omitted_end_to_end(
     assert assessment.should_alert is True
 
     content = render_production_alert(metrics, assessment, consecutive_days=1)
+    assert assessment.reason == ProductionAlertReason.PARTIAL_TELEMETRY
+    assert metrics.telemetry_quality is not None
+    assert not metrics.telemetry_quality.fully_consolidated
+    assert metrics.rendimento is None
     assert "SN-SILENT" in content.text
     assert "sem dados" in content.text
+    assert "Subtotal registrado" in content.text
+    assert "% do esperado" not in content.text
+    repeated = render_production_alert(metrics, assessment, consecutive_days=3)
+    assert repeated.severity == AlertSeverity.WARNING
+    assert repeated.fingerprint == content.fingerprint
+
+
+async def test_partial_history_does_not_contaminate_alert_plant_baseline(
+    session: AsyncSession,
+) -> None:
+    plant_id = await _make_plant(session)
+    a = await _make_device(session, plant_id, "BASE-A")
+    b = await _make_device(session, plant_id, "BASE-B")
+    target = date(2026, 8, 1)
+    await _seed_history(session, plant_id, [a, b], before=target, days=5,
+                        irradiation="5", energy_per_device="10")
+    # The second device was already observed; these recent partial days
+    # cannot become the plant-wide reference.
+    await _seed_history(session, plant_id, [a], before=target - timedelta(days=5),
+                        days=20, irradiation="5", energy_per_device="1")
+    await _add_energy(session, b, target - timedelta(days=26), "10")
+    await _add_energy(session, a, target - timedelta(days=26), "10")
+    await _add_energy(session, a, target, "10")
+    await _add_energy(session, b, target, "10")
+    await _add_climate(session, plant_id, target, "5")
+    metrics = await gather_production_alert_metrics(
+        session, plant_id=plant_id, target_date=target,
+        expected_daily_production_kwh=EXPECTED_DAILY_PRODUCTION,
+    )
+    assert metrics.telemetry_quality is not None
+    assert metrics.telemetry_quality.fully_consolidated
+    assert metrics.rendimento_median == Decimal(4)
 
 
 async def test_device_rendimento_median_requires_minimum_sample_days(

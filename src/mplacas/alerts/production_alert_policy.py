@@ -20,6 +20,7 @@ from mplacas.devices.metrics import (
     DeviceYieldAssessment,
     assess_devices,
 )
+from mplacas.intelligence.integrity import DayCompleteness
 from mplacas.intelligence.anomaly_engine import (
     DEFAULT_LOW_IRRADIATION_RELATIVE_THRESHOLD,
     DEFAULT_MINIMUM_IRRADIATION_SAMPLE_DAYS,
@@ -48,6 +49,7 @@ class ProductionAlertReason(StrEnum):
     REAL_DROP_SET = "REAL_DROP_SET"
     REAL_DROP_SINGLE = "REAL_DROP_SINGLE"
     UNEXPLAINED_LOW_PRODUCTION = "UNEXPLAINED_LOW_PRODUCTION"
+    PARTIAL_TELEMETRY = "PARTIAL_TELEMETRY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +67,7 @@ class ProductionAlertMetrics:
     rendimento: Decimal | None
     rendimento_median: Decimal | None
     devices: tuple[DeviceProductionMetrics, ...]
+    telemetry_quality: DayCompleteness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +121,9 @@ def assess_production_alert(
     )
     if not below_expected:
         return ProductionAlertAssessment(False, ProductionAlertReason.NONE, devices)
+
+    if metrics.telemetry_quality is not None and not metrics.telemetry_quality.fully_consolidated:
+        return ProductionAlertAssessment(True, ProductionAlertReason.PARTIAL_TELEMETRY, devices)
 
     rendimento_relative: Decimal | None = None
     if (

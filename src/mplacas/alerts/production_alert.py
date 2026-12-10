@@ -63,6 +63,13 @@ from mplacas.devices.metrics import (
     assess_devices as assess_devices,
     gather_device_metrics,
 )
+from mplacas.intelligence.integrity import (
+    DayCompleteness,
+    assess_device_day,
+    expected_devices,
+    load_operating_periods,
+    usable_day_readings,
+)
 from mplacas.intelligence.anomaly_engine import (
     DEFAULT_LOW_IRRADIATION_RELATIVE_THRESHOLD as DEFAULT_LOW_IRRADIATION_RELATIVE_THRESHOLD,
     DEFAULT_MINIMUM_IRRADIATION_SAMPLE_DAYS as DEFAULT_MINIMUM_IRRADIATION_SAMPLE_DAYS,
@@ -119,12 +126,15 @@ async def gather_production_alert_metrics(
     expected_daily_production_kwh: Decimal,
 ) -> ProductionAlertMetrics:
     """Load everything needed to assess and render the alert for `target_date`."""
-    production = await _sum_energy(session, plant_id=plant_id, start=target_date, end=target_date)
-    if production is None:
+    quality, usable, complete_history = await _energy_evidence(
+        session, plant_id=plant_id, target_date=target_date
+    )
+    if not usable:
         raise ProductionAlertDataNotFoundError(
             f"no daily_energy recorded for plant {plant_id} on {target_date.isoformat()}"
         )
 
+    production = sum((row.energy_kwh for row in usable), Decimal(0))
     climate = await session.scalar(
         select(DailyClimateObservationRecord)
         .where(
@@ -146,10 +156,11 @@ async def gather_production_alert_metrics(
 
     rendimento = None
     rendimento_median = None
-    if irradiation is not None and irradiation > 0:
+    if quality.fully_consolidated and irradiation is not None and irradiation > 0:
         rendimento = production / irradiation
-        rendimento_median = await _plant_rendimento_median(
-            session, plant_id=plant_id, before=target_date
+        rendimento_median = await _rendimento_median_from_energy(
+            session, plant_id, target_date - timedelta(days=LOOKBACK_DAYS),
+            target_date - timedelta(days=1), complete_history,
         )
 
     devices = await gather_device_metrics(
@@ -171,6 +182,7 @@ async def gather_production_alert_metrics(
         rendimento=rendimento,
         rendimento_median=rendimento_median,
         devices=devices,
+        telemetry_quality=quality,
     )
 
 
@@ -210,13 +222,15 @@ async def send_production_alert(
     if not assessment.should_alert:
         return ProductionAlertDispatchResult(sent=False, reason="no alert condition")
 
-    streak = await _count_consecutive_alert_days(
-        session,
-        plant_id=plant_id,
-        target_date=target_date,
-        expected_daily_production_kwh=expected_daily_production_kwh,
-        max_lookback_days=max_streak_lookback_days,
-    )
+    streak = 1
+    if assessment.reason != ProductionAlertReason.PARTIAL_TELEMETRY:
+        streak = await _count_consecutive_alert_days(
+            session,
+            plant_id=plant_id,
+            target_date=target_date,
+            expected_daily_production_kwh=expected_daily_production_kwh,
+            max_lookback_days=max_streak_lookback_days,
+        )
     content = render_production_alert(
         metrics, assessment, consecutive_days=streak, dashboard_url=dashboard_url
     )
@@ -264,7 +278,10 @@ async def _count_consecutive_alert_days(
         except ProductionAlertDataNotFoundError:
             break
         assessment = assess_production_alert(metrics)
-        if not assessment.should_alert:
+        if (
+            not assessment.should_alert
+            or assessment.reason == ProductionAlertReason.PARTIAL_TELEMETRY
+        ):
             break
         streak += 1
         current = current - timedelta(days=1)
@@ -272,6 +289,42 @@ async def _count_consecutive_alert_days(
 
 
 # --- Data-gathering helpers ---------------------------------------------------
+
+
+async def _energy_evidence(
+    session: AsyncSession, *, plant_id: uuid.UUID, target_date: date
+) -> tuple[DayCompleteness, tuple[DailyEnergy, ...], dict[date, Decimal]]:
+    """Bounded readings and one grouped historical roster query, without backfill."""
+    first_rows = (await session.execute(
+        select(DailyEnergy.device_id, func.min(DailyEnergy.production_date))
+        .join(Device, Device.id == DailyEnergy.device_id)
+        .where(Device.plant_id == plant_id, DailyEnergy.production_date <= target_date)
+        .group_by(DailyEnergy.device_id)
+    )).all()
+    first: dict[uuid.UUID, date] = {device: observed for device, observed in first_rows}
+    periods = await load_operating_periods(session, plant_id)
+    start = target_date - timedelta(days=LOOKBACK_DAYS)
+    rows = (await session.scalars(
+        select(DailyEnergy).join(Device, Device.id == DailyEnergy.device_id).where(
+            Device.plant_id == plant_id,
+            DailyEnergy.production_date >= start,
+            DailyEnergy.production_date <= target_date,
+        )
+    )).all()
+    by_day: dict[date, list[DailyEnergy]] = {}
+    for row in rows:
+        by_day.setdefault(row.production_date, []).append(row)
+    target = by_day.get(target_date, [])
+    quality = assess_device_day(target, first, target_date, periods)
+    usable = usable_day_readings(
+        target, day=target_date, roster=expected_devices(first, target_date, periods)
+    )
+    history = {
+        day: sum((row.energy_kwh for row in readings), Decimal(0))
+        for day, readings in by_day.items()
+        if day < target_date and assess_device_day(readings, first, day, periods).fully_consolidated
+    }
+    return quality, usable, history
 
 
 async def _sum_energy(
@@ -333,22 +386,7 @@ async def _plant_rendimento_median(
     if end < start:
         return None
 
-    energy_rows = (
-        await session.execute(
-            select(DailyEnergy.production_date, func.sum(DailyEnergy.energy_kwh))
-            .join(Device, DailyEnergy.device_id == Device.id)
-            .where(
-                Device.plant_id == plant_id,
-                DailyEnergy.production_date >= start,
-                DailyEnergy.production_date <= end,
-                *usable_energy_predicates(consolidated_only=True),
-            )
-            .group_by(DailyEnergy.production_date)
-        )
-    ).all()
-    if not energy_rows:
-        return None
-    energy_by_day = {row[0]: row[1] for row in energy_rows}
+    _, _, energy_by_day = await _energy_evidence(session, plant_id=plant_id, target_date=before)
     return await _rendimento_median_from_energy(session, plant_id, start, end, energy_by_day)
 
 

@@ -6,6 +6,7 @@ import html
 from decimal import ROUND_HALF_UP, Decimal
 
 from mplacas.alerts.models import AlertSeverity
+from mplacas.intelligence.integrity import DeviceDayQuality
 from mplacas.alerts.production_alert_policy import (
     HIGH_CLOUD_COVER_PERCENT,
     RENDIMENTO_NORMAL_THRESHOLD,
@@ -35,7 +36,8 @@ def render_production_alert(
     if consecutive_days < 1:
         raise ValueError("consecutive_days must count the target day itself (>= 1)")
 
-    escalated = consecutive_days >= 2
+    partial = assessment.reason == ProductionAlertReason.PARTIAL_TELEMETRY
+    escalated = consecutive_days >= 2 and not partial
     icon = "🚨" if escalated else "⚠️"
     severity = AlertSeverity.CRITICAL if escalated else AlertSeverity.WARNING
 
@@ -43,6 +45,16 @@ def render_production_alert(
     lines: list[str] = [f"{icon} {html.escape(title)}"]
     lines.append("")
     lines.append(f"     <b>{_format_number(metrics.production_kwh, 1)} kWh</b>")
+    if partial:
+        lines.append("     Subtotal registrado; produção total não confirmada.")
+        lines.extend(_telemetry_lines(metrics))
+        lines.append("\nVerifique a coleta dos dados antes de avaliar o equipamento.")
+        return ProductionAlertContent(
+            text="\n".join(lines),
+            reply_markup={"inline_keyboard": [[{"text": "Abrir painel", "url": dashboard_url}]]},
+            severity=AlertSeverity.WARNING,
+            fingerprint=_fingerprint(metrics, assessment, 1),
+        )
     if metrics.expected_daily_production_kwh > 0:
         percent = (
             metrics.production_kwh / metrics.expected_daily_production_kwh * Decimal(100)
@@ -95,6 +107,8 @@ def _fingerprint(
 
 def _title(reason: ProductionAlertReason, escalated: bool, consecutive_days: int) -> str:
     suffix = f" — {consecutive_days}º dia seguido" if escalated else " ontem"
+    if reason is ProductionAlertReason.PARTIAL_TELEMETRY:
+        return "Dados de geração incompletos ontem"
     if reason is ProductionAlertReason.REAL_DROP_SINGLE:
         return f"Um inversor rendendo abaixo do normal{suffix}"
     if reason is ProductionAlertReason.LOW_SUN_AND_LOW_YIELD:
@@ -102,6 +116,29 @@ def _title(reason: ProductionAlertReason, escalated: bool, consecutive_days: int
     if reason is ProductionAlertReason.UNEXPLAINED_LOW_PRODUCTION:
         return f"Produção abaixo do esperado{suffix}"
     return f"Queda de rendimento{suffix}"
+
+
+def _telemetry_lines(metrics: ProductionAlertMetrics) -> list[str]:
+    quality = metrics.telemetry_quality
+    if quality is None:
+        return []
+    labels = {
+        DeviceDayQuality.MISSING: "sem dados",
+        DeviceDayQuality.UNAVAILABLE: "dados indisponíveis",
+        DeviceDayQuality.INVALID: "dados inválidos",
+        DeviceDayQuality.DUPLICATE: "dados duplicados",
+        DeviceDayQuality.INCOMPLETE: "dados incompletos",
+        DeviceDayQuality.PROVISIONAL: "dados provisórios",
+    }
+    serials = {device.device_id: device.serial_number for device in metrics.devices}
+    lines = [
+        f"  {html.escape(serials.get(entry.device_id, str(entry.device_id)))}: "
+        f"{labels[entry.quality]}"
+        for entry in quality.expected if entry.quality in labels
+    ]
+    if quality.unexpected:
+        lines.append("Há leituras fora da vigência esperada.")
+    return lines
 
 
 def _climate_lines(

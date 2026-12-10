@@ -49,3 +49,13 @@ consolidadas. Novos relatórios usam INT_003_V1; snapshots anteriores
 continuam imutáveis. A classificação explícita de alertas de telemetria
 parcial e a calibração científica por potência histórica continuam
 pendentes; o filtro SQL não substitui a matriz completa para esses alertas.
+
+## Quarto incremento — alertas com evidência parcial
+
+Alertas consultam a matriz canônica e separam telemetria parcial de queda física.
+O subtotal válido abaixo do esperado gera aviso de qualidade, sem comparação
+percentual enganosa, escalonamento físico ou contaminação da sequência de falhas.
+A mediana da usina usa somente dias integralmente consolidados. O roster usa
+vigência explícita ou primeira observação histórica, sem inferir instalação.
+Ausência total de leituras utilizáveis mantém o comportamento anterior de no-op;
+calibração por capacidade histórica e inventário de entradas continuam pendentes.
