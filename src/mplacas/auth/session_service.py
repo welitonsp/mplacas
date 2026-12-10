@@ -6,8 +6,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, UTC
 from enum import Enum
+from typing import cast
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import Table, and_, case, delete, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -345,13 +348,22 @@ class LoginRateLimitService:
         return f"login:{digest}"
 
     async def is_locked(self, key: str) -> bool:
-        record = await self._session.get(LoginRateLimitRecord, key)
-        if record is None or record.locked_until is None:
+        # Select the column, not a possibly stale ORM identity-map instance.
+        record = LoginRateLimitRecord
+        now = _utc_now()
+        query = select(record.locked_until).where(record.key == key)
+        locked_until = await self._session.scalar(query)
+        if locked_until is None:
             return False
-        if _as_utc(record.locked_until) <= _utc_now():
-            await self.clear(key)
-            return False
-        return True
+        if _as_utc(locked_until) > now:
+            return True
+
+        # An expired lock must not delete a lock renewed by a concurrent writer.
+        await self._session.execute(
+            delete(record).where(record.key == key, record.locked_until <= now)
+        )
+        locked_until = await self._session.scalar(query)
+        return locked_until is not None and _as_utc(locked_until) > now
 
     async def record_failure(
         self,
@@ -362,26 +374,54 @@ class LoginRateLimitService:
         lockout_seconds: int,
     ) -> None:
         now = _utc_now()
-        record = await self._session.get(LoginRateLimitRecord, key)
-        if record is None:
-            record = LoginRateLimitRecord(
-                key=key,
-                attempt_count=0,
-                first_attempt_at=now,
+        lock_until = now + timedelta(seconds=lockout_seconds)
+        cutoff = now - timedelta(seconds=window_seconds)
+        record = LoginRateLimitRecord
+        table = cast(Table, record.__table__)
+        values = dict(
+            key=key,
+            attempt_count=1,
+            first_attempt_at=now,
+            locked_until=lock_until if max_attempts <= 1 else None,
+        )
+        # PostgreSQL and SQLite serialize conflicting upserts on the same key.
+        # The expressions are evaluated against the current row, not a prior
+        # read in Python, including when multiple requests create the first row.
+        active_lock = record.locked_until > now
+        reset_window = and_(
+            record.first_attempt_at <= cutoff,
+            or_(record.locked_until.is_(None), record.locked_until <= now),
+        )
+        next_count = case(
+            (reset_window, 1), else_=record.attempt_count + 1
+        )
+        changes = {
+            "attempt_count": next_count,
+            "first_attempt_at": case(
+                (reset_window, now), else_=record.first_attempt_at
+            ),
+            "locked_until": case(
+                (and_(active_lock, record.locked_until > lock_until), record.locked_until),
+                (next_count >= max_attempts, lock_until),
+                (reset_window, None),
+                else_=record.locked_until,
+            ),
+        }
+        dialect = self._session.get_bind().dialect.name
+        if dialect == "postgresql":
+            stmt = pg_insert(table).values(**values).on_conflict_do_update(
+                index_elements=["key"], set_=changes
             )
-            self._session.add(record)
-        elif _as_utc(record.first_attempt_at) + timedelta(seconds=window_seconds) <= now:
-            record.attempt_count = 0
-            record.first_attempt_at = now
-            record.locked_until = None
-
-        record.attempt_count += 1
-        if record.attempt_count >= max_attempts:
-            record.locked_until = now + timedelta(seconds=lockout_seconds)
-        await self._session.flush()
+            await self._session.execute(stmt)
+        elif dialect == "sqlite":
+            sqlite_stmt = sqlite_insert(table).values(**values).on_conflict_do_update(
+                index_elements=["key"], set_=changes
+            )
+            await self._session.execute(sqlite_stmt)
+        else:
+            raise RuntimeError("Unsupported login rate-limit database")
 
     async def clear(self, key: str) -> None:
-        record = await self._session.get(LoginRateLimitRecord, key)
-        if record is not None:
-            await self._session.delete(record)
-            await self._session.flush()
+        await self._session.execute(
+            delete(LoginRateLimitRecord).where(LoginRateLimitRecord.key == key)
+        )
