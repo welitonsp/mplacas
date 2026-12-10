@@ -41,6 +41,7 @@ def _make_client(monkeypatch, tmp_path, *, jwt: bool = True):
         monkeypatch.setenv("MPLACAS_JWT_SECRET", _JWT_SECRET)
     else:
         monkeypatch.delenv("MPLACAS_JWT_SECRET", raising=False)
+    monkeypatch.setenv("MPLACAS_CORS_ALLOWED_ORIGINS", "https://test.example")
     url = f"sqlite+aiosqlite:///{tmp_path}/auth.db"
     monkeypatch.setenv("MPLACAS_DATABASE_URL", url)
     get_settings.cache_clear()
@@ -117,6 +118,22 @@ def _login(client: TestClient, username: str, password: str):
     return client.post("/auth/login", json={"username": username, "password": password})
 
 
+def _refresh_token(response) -> str:
+    assert "refresh_token" not in response.json()
+    return response.cookies["__Secure-mplacas_rt"]
+
+
+def _refresh(client: TestClient, token: str):
+    return client.post(
+        "/auth/refresh",
+        headers={
+            "Cookie": f"__Secure-mplacas_rt={token}",
+            "Origin": "https://test.example",
+            "X-Mplacas-Auth": "1",
+        },
+    )
+
+
 def _assert_invalid_credentials(response) -> None:
     assert response.status_code == 401
     assert response.json() == {"detail": "invalid credentials"}
@@ -126,7 +143,7 @@ def _assert_invalid_credentials(response) -> None:
 # --- /auth/login --------------------------------------------------------------
 
 
-def test_login_success_returns_token_pair_for_the_user(monkeypatch, tmp_path) -> None:
+def test_login_success_returns_access_token_and_cookie_for_the_user(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     user_id, org_id = _seed_user(factory)
 
@@ -137,7 +154,7 @@ def test_login_success_returns_token_pair_for_the_user(monkeypatch, tmp_path) ->
     assert body["token_type"] == "bearer"
     access = decode_token(body["access_token"], expected_type="access")
     assert (access.sub, access.org_id, access.role) == (user_id, org_id, "ADMIN")
-    refresh = decode_token(body["refresh_token"], expected_type="refresh")
+    refresh = decode_token(_refresh_token(response), expected_type="refresh")
     assert (refresh.sub, refresh.org_id) == (user_id, org_id)
 
 
@@ -264,25 +281,25 @@ def _assert_invalid_refresh(response) -> None:
 def test_refresh_rejects_malformed_token(monkeypatch, tmp_path) -> None:
     client, _factory = _make_client(monkeypatch, tmp_path)
 
-    _assert_invalid_refresh(client.post("/auth/refresh", json={"refresh_token": "x.y.z"}))
+    _assert_invalid_refresh(_refresh(client, "x.y.z"))
 
 
 def test_refresh_rotates_once_and_rejects_reuse(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    first = _login(client, "dona@tenant.example", _PASSWORD).json()["refresh_token"]
+    first = _refresh_token(_login(client, "dona@tenant.example", _PASSWORD))
 
-    rotated = client.post("/auth/refresh", json={"refresh_token": first})
+    rotated = _refresh(client, first)
     assert rotated.status_code == 200
-    assert rotated.json()["refresh_token"] != first
+    assert _refresh_token(rotated) != first
 
-    _assert_invalid_refresh(client.post("/auth/refresh", json={"refresh_token": first}))
+    _assert_invalid_refresh(_refresh(client, first))
 
 
 def test_refresh_rejects_user_deactivated_after_login(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     user_id, _org_id = _seed_user(factory)
-    token = _login(client, "dona@tenant.example", _PASSWORD).json()["refresh_token"]
+    token = _refresh_token(_login(client, "dona@tenant.example", _PASSWORD))
 
     async def _deactivate() -> None:
         async with factory() as session:
@@ -293,7 +310,7 @@ def test_refresh_rejects_user_deactivated_after_login(monkeypatch, tmp_path) -> 
 
     asyncio.run(_deactivate())
 
-    _assert_invalid_refresh(client.post("/auth/refresh", json={"refresh_token": token}))
+    _assert_invalid_refresh(_refresh(client, token))
 
 
 def test_load_active_user_requires_the_token_organization(monkeypatch, tmp_path) -> None:
