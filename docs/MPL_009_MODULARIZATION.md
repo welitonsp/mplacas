@@ -26,3 +26,14 @@ fábrica de sessões, logging e callbacks; os módulos não importam a fachada.
 O arquivo principal passa a 507 linhas. Sem alteração de regras,
 transações, CLI, defaults destrutivos ou infraestrutura. Outros arquivos grandes
 permanecem para etapas separadas de avaliação e refatoração.
+
+## Etapa 3: alertas e contratos de fabricantes
+
+- `production_alert_policy.py`: decisões e contratos puros, sem envio ou leitura SQL.
+- `production_alert_render.py`: conteúdo HTML, severidade e fingerprint.
+- `providers/schemas.py`: os nove contratos HTTP, com nomes e validadores preservados.
+- Fachadas existentes continuam reexportando os mesmos objetos.
+- Testes de compatibilidade e regras originais continuam obrigatórios.
+
+`production_alert.py`: 768 → 380 linhas.
+`providers/router.py`: 1262 → 1164 linhas.
