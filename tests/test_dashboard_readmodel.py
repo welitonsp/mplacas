@@ -182,7 +182,9 @@ def test_lru_eviction_respects_max_entries() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["status", "equal_sum", "reference", "bill", "climate", "tariff"])
+@pytest.mark.parametrize(
+    "change", ["status", "equal_sum", "reference", "bill", "climate", "tariff"]
+)
 async def test_dependency_changes_invalidate_cache(change) -> None:
     factory = await _setup()
     plant_id, device_id = await _seed(factory)
