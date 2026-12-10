@@ -23,7 +23,9 @@ class DeviceDayReading(Protocol):
 def first_observed_days(rows: Iterable[DeviceDayReading]) -> dict[uuid.UUID, date]:
     first: dict[uuid.UUID, date] = {}
     for row in rows:
-        first[row.device_id] = min(first.get(row.device_id, row.production_date), row.production_date)
+        first[row.device_id] = min(
+            first.get(row.device_id, row.production_date), row.production_date
+        )
     return first
 
 

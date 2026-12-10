@@ -92,7 +92,11 @@ async def calculate_and_persist_daily_performance(
         )
         for device_id, dc_capacity, energy, status in device_rows
     )
-    if not any(device.energy_kwh is not None for device in devices):
+    if not any(
+        device.energy_kwh is not None
+        and device.data_status in {"CONSOLIDATED", "PROVISIONAL", "INCOMPLETE"}
+        for device in devices
+    ):
         return PerformanceComputationSummary(0, 0, 0, 1, "measured energy unavailable")
 
     result = calculate_daily_performance(

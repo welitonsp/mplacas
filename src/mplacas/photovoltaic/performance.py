@@ -80,7 +80,8 @@ def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformance
     reporting_devices = tuple(
         device
         for device in data.devices
-        if device.energy_kwh is not None and device.data_status != "UNAVAILABLE"
+        if device.energy_kwh is not None
+        and device.data_status in {"CONSOLIDATED", "PROVISIONAL", "INCOMPLETE"}
     )
     if not reporting_devices:
         raise ValueError("at least one measured energy value is required")
@@ -132,7 +133,8 @@ def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformance
         flags.append("REPORTING_AVAILABILITY_UNAVAILABLE_MISSING_DEVICE_CAPACITY")
 
     missing_or_unavailable = any(
-        device.energy_kwh is None or device.data_status in {None, "UNAVAILABLE"}
+        device.energy_kwh is None
+        or device.data_status not in {"CONSOLIDATED", "PROVISIONAL", "INCOMPLETE"}
         for device in data.devices
     )
     statuses = {device.data_status for device in data.devices if device.data_status is not None}
