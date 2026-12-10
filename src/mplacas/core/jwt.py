@@ -23,6 +23,7 @@ class JwtClaims:
     role: str
     type: str
     jti: uuid.UUID | None = None
+    family_id: uuid.UUID | None = None
 
 
 def _settings():
@@ -64,6 +65,8 @@ def encode_access_token(
     user_id: uuid.UUID,
     org_id: uuid.UUID,
     role: str,
+    *,
+    family_id: uuid.UUID | None = None,
 ) -> str:
     settings = _settings()
     now = int(datetime.now(UTC).timestamp())
@@ -77,6 +80,8 @@ def encode_access_token(
         "aud": settings.jwt_audience,
         "type": "access",
     }
+    if family_id is not None:
+        payload["sid"] = str(family_id)
     return jwt.encode(
         payload,
         _secret(),
@@ -142,12 +147,14 @@ def decode_token(token: str, *, expected_type: str) -> JwtClaims:
 
     try:
         raw_jti = payload.get("jti")
+        raw_family = payload.get("sid")
         return JwtClaims(
             sub=uuid.UUID(payload["sub"]),
             org_id=uuid.UUID(payload["org_id"]),
             role=role,
             type=payload["type"],
             jti=uuid.UUID(raw_jti) if raw_jti is not None else None,
+            family_id=uuid.UUID(raw_family) if raw_family is not None else None,
         )
-    except (ValueError, KeyError) as exc:
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise JwtError(f"malformed claims: {exc}") from exc

@@ -115,8 +115,8 @@ manda um segundo logout para revogar o cookie que o refresh tenha gravado — s�
 aba não mudou de novo. Falha de rede não é repetida e não restaura a sessão local. O endpoint é
 idempotente, sempre responde `204` para token inválido, expirado, já revogado ou válido, e revoga a
 sessão persistida quando consegue autenticar o refresh token. Com o cookie, revoga e responde com o
-cookie apagado (`Max-Age=0`, mesmo `Path` e atributos); sem cookie, retorna 204 sem revogar sessão. Access tokens já emitidos continuam válidos até o TTL, conforme
-decisão explícita da ADR-052.
+cookie apagado (`Max-Age=0`, mesmo `Path` e atributos); sem cookie, retorna 204 sem revogar sessão. Access tokens vinculados à família são recusados após o commit da revogação (MPL-006,
+revisão da ADR-052). Tokens legados assinados sem sid conservam apenas o TTL original.
 
 ## Proxy e IP do cliente
 
