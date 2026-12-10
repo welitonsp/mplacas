@@ -31,16 +31,6 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements-dev.lock
           python -m pip install --no-deps --no-build-isolation -e .
-      # Temporary draft-PR step: capture the canonical full hash inventory.
-      # Remove this step after the regenerated lock is committed.
-      - name: Regenerate coverage lock for review
-        run: |
-          pip-compile --allow-unsafe --extra=dev --generate-hashes --index-url https://pypi.org/simple --no-emit-index-url \
-            --output-file=requirements-dev.lock --strip-extras \
-            --upgrade-package 'coverage==7.18.0' --upgrade-package 'pytest-cov==7.1.0' \
-            pyproject.toml
-          git diff -- requirements-dev.lock
-          git restore -- requirements-dev.lock
       - name: Ruff
         run: ruff check .
       - name: Mypy

@@ -26,5 +26,12 @@ python scripts/check_risk_coverage.py coverage.json
 A suíte PostgreSQL permanece um check independente; seus testes não são contabilizados
 na medição da suíte SQLite. Frontend mantém TypeScript, lint, Vitest, build e Playwright;
 esta etapa não afirma cobertura percentual de frontend. Novas dependências são apenas
-de desenvolvimento e a imagem de produção permanece inalterada. Hashes iniciais obtidos
-do PyPI para Python 3.12; regenerar o lock completo com pip-compile antes do merge.
+de desenvolvimento e a imagem de produção permanece inalterada. Inventário completo de hashes de coverage obtido da regeneração pip-compile no CI.
+Preservadas as demais versões e dependências multiplataforma do lock anterior.
+A resolução Linux também sugeriu remover colorama e adicionar uvloop; essas mudanças
+não relacionadas foram descartadas para preservar o escopo e a compatibilidade.
+
+## Baseline medida no CI
+
+Autenticação: 86,93% linhas e 62,93% ramificações após sete novos testes.
+As sete áreas críticas superaram os pisos originais de 75% e 60%.
