@@ -13,6 +13,7 @@ from mplacas.billing.read_repository import ConfirmedBill, ConfirmedBillReadRepo
 from mplacas.core.authorization import PlantScope, UNRESTRICTED_PLANT_SCOPE
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.db.models import DailyEnergy, DataStatus, Device
+from mplacas.intelligence.integrity import first_observed_days, missing_observed_devices
 from mplacas.intelligence.production_estimate import estimate_cycle_production
 from mplacas.tariffs.service import RESIDENTIAL_B1_CONVENTIONAL, full_tariff_without_taxes
 from mplacas.billing.parser import UNIDENTIFIED_TARIFF_CLASS
@@ -64,7 +65,10 @@ def _usable_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date, Deci
     for row in rows:
         by_day.setdefault(row.production_date, []).append(row)
     return {
-        day: sum((r.energy_kwh for r in day_rows), Decimal("0"))
+        day: sum(
+            (r.energy_kwh for r in day_rows if r.status != DataStatus.UNAVAILABLE),
+            Decimal("0"),
+        )
         for day, day_rows in by_day.items()
         if {r.status for r in day_rows} - {DataStatus.UNAVAILABLE}
     }
@@ -78,10 +82,12 @@ def _consolidated_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date
     by_day: dict[date, list[CycleEnergyReading]] = {}
     for row in rows:
         by_day.setdefault(row.production_date, []).append(row)
+    first = first_observed_days(rows)
     return {
         day: sum((r.energy_kwh for r in day_rows), Decimal("0"))
         for day, day_rows in by_day.items()
         if {r.status for r in day_rows} == {DataStatus.CONSOLIDATED}
+        and not missing_observed_devices(day_rows, first, day)
     }
 
 
@@ -125,6 +131,7 @@ class CycleDataQuality:
     estimated_days: int = 0
     estimated_production_kwh: Decimal = Decimal("0")
     meter_floor_kwh: Decimal = Decimal("0")
+    partial_device_days: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,11 +248,18 @@ def analyze_cycle_inputs(
     # dia, sem somar status de dispositivos diferentes duas vezes.
     production_days = 0
 
-    for day_rows in by_date.values():
+    first = first_observed_days(window_rows)
+    partial_device_days = 0
+    for day, day_rows in by_date.items():
         statuses = {row.status for row in day_rows}
         if DataStatus.PROVISIONAL in statuses:
             provisional_days += 1
-        if DataStatus.INCOMPLETE in statuses:
+        partial = bool(statuses - {DataStatus.UNAVAILABLE}) and (
+            missing_observed_devices(day_rows, first, day) or DataStatus.INCOMPLETE in statuses
+        )
+        if partial:
+            partial_device_days += 1
+        if DataStatus.INCOMPLETE in statuses or partial:
             incomplete_days += 1
         if DataStatus.UNAVAILABLE in statuses:
             unavailable_days += 1
@@ -268,6 +282,7 @@ def analyze_cycle_inputs(
         estimated_days=estimate.estimated_days,
         estimated_production_kwh=estimate.estimated_kwh,
         meter_floor_kwh=estimate.meter_floor_kwh,
+        partial_device_days=partial_device_days,
     )
     tariff_class, tariff_class_presumed = resolve_tariff_class(bill.tariff_class)
     intelligence = analyze_energy_cycle(
@@ -279,6 +294,7 @@ def analyze_cycle_inputs(
         # Dia estimado pelo sol conta como dia com produção; o piso do medidor
         # sozinho não (sem produção diária, a economia ficaria subestimada).
         production_days=production_days + estimate.estimated_days,
+        partial_device_days=partial_device_days,
         full_tariff_without_taxes=inputs.full_tariff,
         # Classe exibida: a usada (lida ou presumida); NAO_IDENTIFICADA quando
         # a fatura foi lida sem classe reconhecida.

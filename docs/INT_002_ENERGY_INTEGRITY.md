@@ -1,0 +1,18 @@
+# INT-002 — Energy integrity, increment 1
+
+Base: 726573678370a61a7a76e3caad35d35d52e5148f. No migration, dependencies, production access or historical snapshot rewrite.
+
+## Mathematical contract
+
+- For each device/day, UNAVAILABLE is not a usable measurement even when a numeric placeholder exists.
+- Observed membership is a lower bound: a device is expected after its first observation within the loaded window. Registration time is not installation time. An absent expected device or INCOMPLETE status invalidates full daily coverage. A device never seen in the window, retirement and topology changes require effective-dated inventory in a later increment.
+- A partial day's usable subtotal is retained for legacy numeric consumers. It is not a complete generation estimate. Partial days are excluded from yield reference; savings are unavailable for cycles with such days. Existing whole-day imputation is unchanged.
+- Without storage or other energy sources, G >= export I, self-consumption = G-I and load = grid import + self-consumption. If I>G the legacy clamped numbers remain for compatibility, with explicit inconsistency and no estimated savings. This is a data contradiction, not proof of hardware failure. No tolerance is inferred. Meter-floor imputation remains a separate limitation.
+- PR = (usable AC kWh / installed kWp) / (POA / 1 kW/m²); incomplete PR is still a partial proxy, never a final baseline sample. No usable reading => no PR.
+- Technical score is a separate nullable heuristic from the existing composite score: 100 at >=85% expected, 85 at >=70%, else 70, only with sufficiently complete inputs. Data-quality score retains existing day penalties. Neither is a probability. Existing health_score stays unchanged; UI and financial/energy dimensions need a follow-up.
+- Missing days are an additive explicit list, not a fabricated zero-valued production sample. Anomaly streaks require consecutive dates ending at the requested end date; partial days do not contribute to yield reference.
+- Historical report snapshots are not rewritten. New report version/provenance, frontend labels/availability and effective-dated inventory require explicit follow-up before INT-002 closure.
+
+## Gates
+
+Synthetic tests, existing CI (including coverage), security and visual regression. Draft only, no merge before approval. No real customer data.

@@ -67,6 +67,7 @@ def _serialize(result) -> dict[str, object]:
             "provisional_days": result.quality.provisional_days,
             "incomplete_days": result.quality.incomplete_days,
             "unavailable_days": result.quality.unavailable_days,
+            "partial_device_days": result.quality.partial_device_days,
         },
         "indicators": {
             "cycle_production_kwh": str(reconciliation.cycle_production_kwh),
@@ -81,6 +82,9 @@ def _serialize(result) -> dict[str, object]:
             "credit_coverage_rate_percent": str(intelligence.credit_coverage_rate_percent),
             "bill_energy_component_brl": str(intelligence.bill_energy_component_brl),
             "health_score": intelligence.health_score,
+            "technical_health_score": intelligence.technical_health_score,
+            "data_quality_score": intelligence.data_quality_score,
+            "energy_balance_consistent": intelligence.energy_balance_consistent,
             "total_amount_brl": str(intelligence.total_amount_brl),
             "public_lighting_brl": str(intelligence.public_lighting_brl),
             "tariff_with_taxes_brl_kwh": (
@@ -185,6 +189,8 @@ def _serialize_anomalies(result) -> dict[str, object]:
             "end_date": result.end_date.isoformat(),
         },
         "days_analyzed": result.days_analyzed,
+        "missing_observation_dates": [day.isoformat() for day in result.missing_observation_dates],
+        "partial_observation_dates": [day.isoformat() for day in result.partial_observation_dates],
         "current_streak_days": result.current_streak_days,
         "worst_level": result.worst_level.value if result.worst_level is not None else None,
         "expected_unavailable_reason": result.expected_unavailable_reason,

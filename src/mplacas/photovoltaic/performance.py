@@ -82,10 +82,10 @@ def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformance
         for device in data.devices
         if device.energy_kwh is not None and device.data_status != "UNAVAILABLE"
     )
-    if not any(device.energy_kwh is not None for device in data.devices):
+    if not reporting_devices:
         raise ValueError("at least one measured energy value is required")
     measured_energy = sum(
-        (device.energy_kwh for device in data.devices if device.energy_kwh is not None),
+        (device.energy_kwh for device in reporting_devices if device.energy_kwh is not None),
         start=Decimal(0),
     )
     final_yield = measured_energy / data.plant_dc_capacity_kwp
@@ -132,7 +132,7 @@ def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformance
         flags.append("REPORTING_AVAILABILITY_UNAVAILABLE_MISSING_DEVICE_CAPACITY")
 
     missing_or_unavailable = any(
-        device.energy_kwh is None or device.data_status == "UNAVAILABLE"
+        device.energy_kwh is None or device.data_status in {None, "UNAVAILABLE"}
         for device in data.devices
     )
     statuses = {device.data_status for device in data.devices if device.data_status is not None}
