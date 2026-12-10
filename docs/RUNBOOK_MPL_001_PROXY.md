@@ -15,3 +15,8 @@ No run [46054180691](https://github.com/welitonsp/mplacas/actions/runs/460541806
 ## Testes
 
 `node --test frontend/scripts/check-pages-production.node-test.mjs` (fixtures, sem rede) e `npm test` dentro de frontend. O CI também executa o preflight offline. Não há deploy em branches de trabalho.
+
+
+## Evidência complementar (10/12/2026)
+
+O deploy após o PR #329 retornou 503 com marcador de configuração local. O diagnóstico isolado do PR #332 (run 48585590914) confirmou que a origem e o binding secreto constam no projeto e no deployment de produção; o backend respondeu 200 diretamente. Isso não valida o valor efetivamente recebido pela Function. O código categórico de /api/health distingue origem inválida, credencial inválida e laço de origem. Nenhum valor, tamanho ou hash de segredo é publicado. Se o código for credential-invalid, conferir e, se necessário, coordenar a substituição do segredo nos dois serviços; não diminuir o mínimo de 32 bytes nem contornar a falha fechada.

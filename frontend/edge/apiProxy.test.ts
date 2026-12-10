@@ -368,3 +368,38 @@ describe('MPL-001 — origem do HTTP 503', () => {
     expect(response.headers.has('x-mplacas-proxy-error')).toBe(false)
   })
 })
+
+
+describe('MPL-001 — diagnóstico restrito de runtime', () => {
+  it('distingue origem, credencial e laço, sem chamar o backend', async () => {
+    const fetchMock = upstreamOk()
+    const request = new Request('https://site.test/api/health')
+    const cases: [ProxyEnv, string][] = [
+      [{ ...ENV, MPLACAS_API_ORIGIN: undefined }, 'origin-invalid'],
+      [{ ...ENV, MPLACAS_PROXY_SHARED_SECRET: undefined }, 'credential-invalid'],
+      [{ ...ENV, MPLACAS_PROXY_SHARED_SECRET: 'curto' }, 'credential-invalid'],
+      [{ ...ENV, MPLACAS_API_ORIGIN: 'https://site.test' }, 'origin-loop'],
+    ]
+    for (const [env, issue] of cases) {
+      const response = await proxyApiRequest(request, env, fetchMock)
+      expect(response.status).toBe(503)
+      expect(response.headers.get('x-mplacas-health-diagnostic')).toBe(issue)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(await response.json()).toEqual({ detail: 'service unavailable' })
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('não inclui diagnóstico detalhado em endpoints de autenticação', async () => {
+    const response = await proxyApiRequest(new Request('https://site.test/api/auth/login', { method: 'POST' }), {}, upstreamOk())
+    expect(response.status).toBe(503)
+    expect(response.headers.has('x-mplacas-health-diagnostic')).toBe(false)
+  })
+
+  it('descarta diagnóstico fornecido pelo upstream', async () => {
+    const fetchMock = upstreamOk('{}', { status: 503, headers: { 'X-Mplacas-Health-Diagnostic': 'credential-invalid' } })
+    const response = await proxyApiRequest(new Request('https://site.test/api/health'), ENV, fetchMock)
+    expect(response.status).toBe(503)
+    expect(response.headers.has('x-mplacas-health-diagnostic')).toBe(false)
+  })
+})

@@ -73,6 +73,7 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   'report-to',
   // Reservado à Function; o upstream não pode forjar a origem do diagnóstico.
   'x-mplacas-proxy-error',
+  'x-mplacas-health-diagnostic',
 ])
 const DROPPED_RESPONSE_PREFIXES = ['x-render-', 'rndr-', 'cf-']
 
@@ -84,6 +85,19 @@ function genericError(status: number, detail: string): Response {
   // falhou, nem incluir valores. O CI distingue este 503 do 503 do upstream.
   if (status === 503) headers.set('X-Mplacas-Proxy-Error', 'configuration')
   return new Response(JSON.stringify({ detail }), { status, headers })
+}
+
+// Só /api/health recebe um código categórico para diagnóstico operacional.
+// Não expõe comprimento, valor, tipo JS, URL, hashes ou conteúdo de bindings.
+// Os demais endpoints preservam a resposta genérica de configuração.
+type ConfigurationIssue = 'origin-invalid' | 'credential-invalid' | 'origin-loop'
+
+function configurationError(request: Request, issue: ConfigurationIssue): Response {
+  const response = genericError(503, 'service unavailable')
+  if (new URL(request.url).pathname === '/api/health') {
+    response.headers.set('X-Mplacas-Health-Diagnostic', issue)
+  }
+  return response
 }
 
 // Origem configurada, validada: https, sem caminho/consulta/credenciais.
@@ -194,13 +208,12 @@ export async function proxyApiRequest(
   // chegariam com o IP da Cloudflare: o bloqueio de tentativas de login viraria
   // "por usuário", e qualquer um bloquearia o login de outro errando a senha
   // dele 5 vezes (ADR-102 § 6). Melhor não servir a API do que servir assim.
-  if (apiOrigin === null || !hasUsableSecret(secret)) {
-    return genericError(503, 'service unavailable')
-  }
+  if (apiOrigin === null) return configurationError(request, 'origin-invalid')
+  if (!hasUsableSecret(secret)) return configurationError(request, 'credential-invalid')
 
   const incoming = new URL(request.url)
   // Nunca repassar para a própria origem (laço infinito por erro de configuração).
-  if (incoming.origin === apiOrigin) return genericError(503, 'service unavailable')
+  if (incoming.origin === apiOrigin) return configurationError(request, 'origin-loop')
   if (incoming.pathname !== API_PREFIX && !incoming.pathname.startsWith(`${API_PREFIX}/`)) {
     return genericError(404, 'not found')
   }
