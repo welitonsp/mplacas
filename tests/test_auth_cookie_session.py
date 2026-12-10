@@ -977,8 +977,6 @@ def test_replay_revokes_already_issued_access_tokens(monkeypatch, tmp_path) -> N
 
 @pytest.mark.parametrize("dimension", ["identity", "ip"])
 def test_admission_limits_before_password_verification(monkeypatch, tmp_path, dimension) -> None:
-    from mplacas.auth import service
-
     client, _factory = _make_client(
         monkeypatch, tmp_path,
         MPLACAS_PROXY_SHARED_SECRET=_PROXY_SECRET,
@@ -991,7 +989,6 @@ def test_admission_limits_before_password_verification(monkeypatch, tmp_path, di
         calls.append(kwargs["supplied_password"])
         return False
 
-    monkeypatch.setattr(service, "verify_candidate_password", verify)
     # Router imports the service function directly.
     import mplacas.auth.router as auth_router
     monkeypatch.setattr(auth_router, "verify_candidate_password", verify)
@@ -1006,3 +1003,30 @@ def test_admission_limits_before_password_verification(monkeypatch, tmp_path, di
         ).status_code)
     assert statuses == [401, 401, 429]
     assert len(calls) == 2
+
+
+def test_success_does_not_clear_admission_budget(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(
+        monkeypatch, tmp_path, MPLACAS_AUTH_LOGIN_IDENTITY_MAX_ATTEMPTS="2"
+    )
+    _seed_user(factory)
+    assert _login(client).status_code == 200
+    assert _login(client).status_code == 200
+    assert _login(client).status_code == 429
+
+
+def test_saturated_password_worker_returns_retryable_503(monkeypatch, tmp_path) -> None:
+    import mplacas.auth.router as auth_router
+    from mplacas.auth.password import PasswordWorkBusy
+
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+
+    async def busy(**kwargs):
+        raise PasswordWorkBusy()
+
+    monkeypatch.setattr(auth_router, "verify_candidate_password", busy)
+    response = _login(client)
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "1"
+    assert _sessions(factory) == []

@@ -99,3 +99,29 @@ async def test_real_argon2_roundtrip_off_loop() -> None:
     assert encoded.startswith("$argon2id$")
     assert await password.run_password_work(password.verify_password, raw, encoded)
     assert not await password.run_password_work(password.verify_password, "wrong", encoded)
+
+
+@pytest.mark.asyncio
+async def test_password_queue_rejects_fifth_operation_and_recovers() -> None:
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+
+    def work(raw: str) -> str:
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=5)
+        return raw
+
+    tasks = [asyncio.create_task(password.run_password_work(work, "first"))]
+    try:
+        await asyncio.wait_for(started.wait(), timeout=3)
+        tasks.extend(
+            asyncio.create_task(password.run_password_work(work, str(i))) for i in range(3)
+        )
+        await asyncio.sleep(0)
+        with pytest.raises(password.PasswordWorkBusy):
+            await password.run_password_work(work, "overflow")
+    finally:
+        release.set()
+        await asyncio.gather(*tasks)
+    assert await password.run_password_work(work, "recovered") == "recovered"
