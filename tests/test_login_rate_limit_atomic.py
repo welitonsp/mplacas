@@ -177,3 +177,25 @@ async def test_admission_resets_expired_window_without_extending_rejection(tmp_p
             assert row.first_attempt_at == timestamp
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_expired_pairwise_lock_is_removed(tmp_path) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'expired-lock.db'}")
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(LoginRateLimitRecord.__table__.create)
+        async with factory() as session:
+            session.add(LoginRateLimitRecord(
+                key="old-lock", attempt_count=5,
+                first_attempt_at=datetime.now(UTC) - timedelta(hours=1),
+                locked_until=datetime.now(UTC) - timedelta(seconds=1),
+            ))
+            await session.commit()
+            assert not await LoginRateLimitService(session).is_locked("old-lock")
+            await session.commit()
+        async with factory() as session:
+            assert await session.get(LoginRateLimitRecord, "old-lock") is None
+    finally:
+        await engine.dispose()

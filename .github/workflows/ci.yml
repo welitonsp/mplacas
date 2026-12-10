@@ -62,6 +62,8 @@ jobs:
         run: |
           set -o pipefail
           pytest -q -W 'error::pytest.PytestUnhandledThreadExceptionWarning' \
+            --cov=src/mplacas --cov-branch --cov-report=term-missing \
+            --cov-report=json:coverage.json --cov-report=xml:coverage.xml \
             2>&1 | tee pytest-report.txt
       - name: Upload Pytest report
         if: always()
@@ -71,6 +73,18 @@ jobs:
           path: pytest-report.txt
           if-no-files-found: error
           retention-days: 7
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-coverage
+          path: |
+            coverage.json
+            coverage.xml
+          if-no-files-found: error
+          retention-days: 7
+      - name: Critical package coverage gates
+        run: python scripts/check_risk_coverage.py coverage.json
       - name: Generate report export samples
         run: |
           mkdir -p artifacts/report-samples
