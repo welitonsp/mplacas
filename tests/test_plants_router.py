@@ -616,3 +616,39 @@ def test_capacity_evidence_requires_admin_and_rejects_overlap(tenancy_setup, cli
     rows = client.get(url, headers={"Authorization": f"Bearer {read}"})
     assert rows.status_code == 200
     assert len(rows.json()) == 1
+
+
+def test_quality_api_is_scoped_and_bounded(tenancy_setup, client) -> None:
+    factory, _, _, _, read, foreign_admin = tenancy_setup
+    device = asyncio.run(_devices(factory))[0]
+
+    async def seed_history() -> None:
+        from mplacas.db.models import DailyEnergy, DataStatus
+        async with factory() as session:
+            session.add(DailyEnergy(
+                device_id=device.id, production_date=date(2026, 1, 1),
+                energy_kwh=Decimal(1), status=DataStatus.CONSOLIDATED,
+            ))
+            await session.commit()
+
+    asyncio.run(seed_history())
+    url = f"/plants/{PLANT_A}/data-quality"
+    params = {"start": "2026-07-01", "end": "2026-07-02"}
+    headers = {"Authorization": f"Bearer {read}"}
+    response = client.get(url, headers=headers, params=params)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["contract_version"] == "INT_003_V1"
+    assert len(payload["days"]) == 2
+    assert payload["days"][0]["expected"] == [
+        {"device_id": str(device.id), "quality": "MISSING"}
+    ]
+    assert not payload["days"][0]["fully_consolidated"]
+    denied = client.get(
+        url, headers={"Authorization": f"Bearer {foreign_admin}"}, params=params
+    )
+    assert denied.status_code in (403, 404)
+    too_long = client.get(
+        url, headers=headers, params={"start": "2026-01-01", "end": "2026-07-01"}
+    )
+    assert too_long.status_code == 422

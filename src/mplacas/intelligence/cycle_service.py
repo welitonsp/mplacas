@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.read_repository import ConfirmedBill, ConfirmedBillReadRepository
@@ -206,12 +206,18 @@ async def load_cycle_inputs(
     bill = confirmed_bill.bill
     window_start = bill.cycle_start - timedelta(days=REFERENCE_WINDOW_DAYS)
     window_end = bill.cycle_end + timedelta(days=REFERENCE_WINDOW_DAYS)
+    first_observed = (
+        select(func.min(DailyEnergy.production_date))
+        .where(DailyEnergy.device_id == Device.id, DailyEnergy.production_date <= window_end)
+        .correlate(Device).scalar_subquery()
+    )
     rows = (
         await session.execute(
             select(
                 Device.id,
                 Device.active_from,
                 Device.retired_on,
+                first_observed,
                 DailyEnergy.production_date,
                 DailyEnergy.energy_kwh,
                 DailyEnergy.status,
@@ -242,15 +248,15 @@ async def load_cycle_inputs(
         tariff_class=tariff_class,
     )
     periods = tuple(dict.fromkeys(
-        DeviceOperatingPeriod(device_id, start, end)
-        for device_id, start, end, _, _, _, _ in rows
+        DeviceOperatingPeriod(device_id, start, end, observed)
+        for device_id, start, end, observed, _, _, _, _ in rows
     ))
     return CycleInputs(
         confirmed_bill=confirmed_bill,
         operating_periods=periods,
         readings=tuple(
             CycleEnergyReading(device_id, production_date, energy, status, source)
-            for device_id, _, _, production_date, energy, status, source in rows
+            for device_id, _, _, _, production_date, energy, status, source in rows
             if production_date is not None and energy is not None and status is not None
         ),
         irradiation=tuple(sorted(irradiation.items())),

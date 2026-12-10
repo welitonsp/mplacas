@@ -26,11 +26,6 @@ class DailyEnergyRepository:
     ) -> tuple[DailyEnergy, bool]:
         validate_daily_energy(energy_kwh)
         source = require_source(source)
-        if status != DataStatus.UNAVAILABLE:
-            await validate_observed_capacity(
-                self._session, device_id=device_id, day=production_date, energy_kwh=energy_kwh
-            )
-
         # SELECT FOR UPDATE serialises concurrent updates to the same row.
         # SQLite silently ignores FOR UPDATE, which is acceptable for tests.
         current = await self._session.scalar(
@@ -43,6 +38,10 @@ class DailyEnergyRepository:
         )
 
         if current is None:
+            if status != DataStatus.UNAVAILABLE:
+                await validate_observed_capacity(
+                    self._session, device_id=device_id, day=production_date, energy_kwh=energy_kwh
+                )
             try:
                 async with self._session.begin_nested():
                     current = DailyEnergy(
@@ -77,6 +76,10 @@ class DailyEnergyRepository:
         )
         if not changed:
             return current, False
+        if status != DataStatus.UNAVAILABLE:
+            await validate_observed_capacity(
+                self._session, device_id=device_id, day=production_date, energy_kwh=energy_kwh
+            )
 
         self._session.add(
             DailyEnergyVersion(

@@ -48,6 +48,26 @@ class DevicePowerConfiguration(BaseModel):
         return self
 
 
+class DailyDeviceQualityView(BaseModel):
+    device_id: uuid.UUID
+    quality: str
+
+
+class DailyCompletenessView(BaseModel):
+    date: date
+    expected: tuple[DailyDeviceQualityView, ...]
+    unexpected: tuple[uuid.UUID, ...]
+    fully_consolidated: bool
+
+
+class PlantDataQualityView(BaseModel):
+    contract_version: str
+    plant_id: uuid.UUID
+    start: date
+    end: date
+    days: tuple[DailyCompletenessView, ...]
+
+
 class DeviceCapacityEvidenceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

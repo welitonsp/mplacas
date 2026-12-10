@@ -43,6 +43,11 @@ async def test_capacity_evidence_only_governs_verified_dates() -> None:
             with pytest.raises(ValueError, match="overlapping"):
                 await record_capacity_evidence(session, **payload)
             assert previous.energy_kwh == 60
+            same, changed = await repository.upsert(
+                device_id=device.id, production_date=start, energy_kwh=Decimal(60),
+                status=DataStatus.CONSOLIDATED,
+            )
+            assert same.id == previous.id and not changed
             with pytest.raises(DataQualityError) as error:
                 await repository.upsert(
                     device_id=device.id, production_date=start, energy_kwh=Decimal(49),

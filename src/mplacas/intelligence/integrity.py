@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Protocol, TypeVar
 
 from mplacas.data_quality import is_valid_daily_energy
-from mplacas.db.models import DataStatus, Device
+from mplacas.db.models import DailyEnergy, DataStatus, Device
 
 
 class DeviceDayReading(Protocol):
@@ -50,9 +50,11 @@ class DeviceOperatingPeriod:
     device_id: uuid.UUID
     active_from: date | None = None
     retired_on: date | None = None
+    first_observed: date | None = None
 
     def expected_on(self, day: date, first_observed: date | None) -> bool:
-        start = self.active_from if self.active_from is not None else first_observed
+        observed = [value for value in (self.first_observed, first_observed) if value is not None]
+        start = self.active_from if self.active_from is not None else min(observed, default=None)
         return start is not None and start <= day and (
             self.retired_on is None or day < self.retired_on
         )
@@ -62,11 +64,17 @@ async def load_operating_periods(
     session: AsyncSession, plant_id: uuid.UUID
 ) -> tuple[DeviceOperatingPeriod, ...]:
     rows = (await session.execute(
-        select(Device.id, Device.active_from, Device.retired_on)
+        select(Device.id, Device.active_from, Device.retired_on,
+               func.min(DailyEnergy.production_date))
+        .outerjoin(DailyEnergy, DailyEnergy.device_id == Device.id)
         .where(Device.plant_id == plant_id)
+        .group_by(Device.id, Device.active_from, Device.retired_on)
         .order_by(Device.id)
     )).all()
-    return tuple(DeviceOperatingPeriod(device, start, end) for device, start, end in rows)
+    return tuple(
+        DeviceOperatingPeriod(device, start, end, observed)
+        for device, start, end, observed in rows
+    )
 
 
 def expected_devices(

@@ -227,3 +227,38 @@ async def test_sql_consumers_exclude_unavailable_negative_and_retired_energy() -
             }
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_operating_periods_keep_devices_seen_before_requested_window() -> None:
+    from mplacas.intelligence.integrity import load_operating_periods
+
+    day = date(2026, 8, 1)
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            plant = Plant(name="Synthetic roster history")
+            old = Device(plant=plant, serial_number="OLD-ROSTER")
+            future = Device(plant=plant, serial_number="FUTURE-ROSTER")
+            session.add(plant)
+            await session.flush()
+            repository = DailyEnergyRepository(session)
+            await repository.upsert(
+                device_id=old.id, production_date=day - timedelta(days=100),
+                energy_kwh=Decimal(1), status=DataStatus.CONSOLIDATED,
+            )
+            await repository.upsert(
+                device_id=future.id, production_date=day + timedelta(days=1),
+                energy_kwh=Decimal(1), status=DataStatus.CONSOLIDATED,
+            )
+            periods = await load_operating_periods(session, plant.id)
+            result = assess_device_day((), {}, day, periods)
+            assert {row.device_id: row.quality for row in result.expected} == {
+                old.id: DeviceDayQuality.MISSING,
+            }
+            assert not result.fully_consolidated
+    finally:
+        await engine.dispose()

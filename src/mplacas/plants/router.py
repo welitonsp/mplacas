@@ -23,6 +23,7 @@ from mplacas.plants.schemas import (
     DeviceCapacityEvidenceView,
     DeviceOperatingPeriodUpdate,
     DeviceOperatingPeriodView,
+    PlantDataQualityView,
     PlantExpansionProposalUpdateRequest,
     PlantExpansionProposalView,
     PlantFinancialConfigurationUpdateRequest,
@@ -32,6 +33,7 @@ from mplacas.plants.schemas import (
     PlantTechnicalConfigurationUpdateRequest,
     PlantTechnicalConfigurationView,
 )
+from mplacas.plants.data_quality_service import read_plant_data_quality
 from mplacas.plants.service import (
     DeviceNotFoundError,
     PlantListEntry,
@@ -391,3 +393,22 @@ async def add_device_capacity_evidence(
         )
         await session.commit()
         return result
+
+
+@router.get("/{plant_id}/data-quality", response_model=PlantDataQualityView)
+async def get_plant_data_quality(
+    scoped: ReadPlantPath, start: date, end: date
+) -> PlantDataQualityView:
+    async with SessionFactory() as session:
+        await set_principal_context(session, scoped.principal)
+        try:
+            await PlantService(session).get(scoped.plant_id)
+            return await read_plant_data_quality(
+                session, plant_id=scoped.plant_id, start=start, end=end
+            )
+        except PlantNotFoundError:
+            raise _plant_not_found() from None
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail="date interval must be 1 to 90 days"
+            ) from None

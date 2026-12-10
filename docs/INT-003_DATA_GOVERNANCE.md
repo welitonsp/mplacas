@@ -89,3 +89,16 @@ Limites explícitos: ainda não há fluxo de retificação/revogação de evidê
 ou exposição de qualidade por API transversal. O teto heurístico do motor
 legado permanece separado. É necessária homologação completa, inclusive
 RLS e migration 0058. Não aplicar em produção nesta etapa.
+
+
+## Sexto incremento — roster fora da janela e contrato de leitura
+
+A primeira observação comprovada é carregada mesmo quando anterior à janela
+de cálculo; a data de cadastro não é instalação. Ciclos, estimativas e
+anomalias usam a evidência compartilhada, e a entrada do cache inclui essa
+informação. Leitura administrativa de completude (até 90 dias) expõe a
+versão do contrato e a matriz por equipamento/dia sob escopo de leitura
+da usina. A API não regrava dados. A coleta de clima usa o código canônico
+para fontes inválidas. Repetição idêntica de leitura histórica permanece
+idempotente, mesmo quando nova evidência física foi cadastrada depois;
+somente novas gravações e alterações são submetidas ao novo teto.
