@@ -106,10 +106,13 @@ def _seed_user(
     return asyncio.run(_seed())
 
 
-def _rate_limit_rows(factory) -> list[LoginRateLimitRecord]:
+def _rate_limit_rows(factory, *, include_admission=False) -> list[LoginRateLimitRecord]:
     async def _read() -> list[LoginRateLimitRecord]:
         async with factory() as session:
-            return list(await session.scalars(select(LoginRateLimitRecord)))
+            statement = select(LoginRateLimitRecord)
+            if not include_admission:
+                statement = statement.where(LoginRateLimitRecord.key.like("login:%"))
+            return list(await session.scalars(statement))
 
     return asyncio.run(_read())
 
@@ -266,7 +269,7 @@ def test_returns_503_without_jwt_and_touches_no_rate_limit(
 
     assert response.status_code == 503
     assert response.json() == {"detail": "JWT authentication is not configured"}
-    assert _rate_limit_rows(factory) == []
+    assert _rate_limit_rows(factory, include_admission=True) == []
 
 
 # --- /auth/refresh ------------------------------------------------------------

@@ -417,6 +417,48 @@ class LoginRateLimitService:
         ).hexdigest()
         return f"login:{digest}"
 
+    @staticmethod
+    def admission_keys(
+        *, identity: str, client_host: str | None, kind: str = "login"
+    ) -> tuple[str, str]:
+        # Separate namespaces prevent a token or user name from colliding with
+        # an IP bucket or with the existing pairwise failure counter.
+        normalized = identity.strip().lower() if kind == "login" else identity
+        host = (client_host or "unknown").strip().lower() or "unknown"
+        identity_hash = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        host_hash = hashlib.sha256(host.encode("utf-8")).hexdigest()
+        return f"admission:{kind}:{identity_hash}", f"admission:ip:{host_hash}"
+
+    async def reserve_attempt(
+        self, key: str, *, max_attempts: int, window_seconds: int
+    ) -> bool:
+        """Atomically admit one attempt; a saturated bucket is not extended."""
+        now = _utc_now()
+        cutoff = now - timedelta(seconds=window_seconds)
+        record = LoginRateLimitRecord
+        table = cast(Table, record.__table__)
+        reset = record.first_attempt_at <= cutoff
+        values = dict(key=key, attempt_count=1, first_attempt_at=now, locked_until=None)
+        changes = {
+            "attempt_count": case((reset, 1), else_=record.attempt_count + 1),
+            "first_attempt_at": case((reset, now), else_=record.first_attempt_at),
+        }
+        allowed = or_(reset, record.attempt_count < max_attempts)
+        dialect = self._session.get_bind().dialect.name
+        if dialect == "postgresql":
+            stmt = pg_insert(table).values(**values).on_conflict_do_update(
+                index_elements=["key"], set_=changes, where=allowed
+            ).returning(record.key)
+            result = await self._session.execute(stmt)
+        elif dialect == "sqlite":
+            sqlite_stmt = sqlite_insert(table).values(**values).on_conflict_do_update(
+                index_elements=["key"], set_=changes, where=allowed
+            ).returning(record.key)
+            result = await self._session.execute(sqlite_stmt)
+        else:
+            raise RuntimeError("Unsupported authentication admission database")
+        return result.scalar_one_or_none() is not None
+
     async def is_locked(self, key: str) -> bool:
         # Select the column, not a possibly stale ORM identity-map instance.
         record = LoginRateLimitRecord

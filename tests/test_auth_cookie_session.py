@@ -730,7 +730,12 @@ def test_login_rate_limit_uses_proxy_ip_only_with_secret(monkeypatch, tmp_path) 
         return LoginRateLimitService.key_for(username="ninguem@x.example", client_host=host)
 
     keys = asyncio.run(_keys())
-    assert keys == {key("203.0.113.7"), key("testclient")}
+    expected = {key("203.0.113.7"), key("testclient")}
+    for host in ("203.0.113.7", "testclient"):
+        expected.update(LoginRateLimitService.admission_keys(
+            identity="ninguem@x.example", client_host=host
+        ))
+    assert keys == expected
 
 
 def test_spoofed_ip_cannot_dodge_login_lockout(monkeypatch, tmp_path) -> None:
@@ -968,3 +973,60 @@ def test_replay_revokes_already_issued_access_tokens(monkeypatch, tmp_path) -> N
     assert _access_me(client, next_access).status_code == 200
     assert _cookie_refresh(client, cookie).status_code == 401
     assert _access_me(client, next_access).status_code == 401
+
+
+@pytest.mark.parametrize("dimension", ["identity", "ip"])
+def test_admission_limits_before_password_verification(monkeypatch, tmp_path, dimension) -> None:
+    client, _factory = _make_client(
+        monkeypatch, tmp_path,
+        MPLACAS_PROXY_SHARED_SECRET=_PROXY_SECRET,
+        MPLACAS_AUTH_LOGIN_IDENTITY_MAX_ATTEMPTS="2",
+        MPLACAS_AUTH_LOGIN_IP_MAX_ATTEMPTS="2",
+    )
+    calls = []
+
+    async def verify(**kwargs):
+        calls.append(kwargs["supplied_password"])
+        return False
+
+    # Router imports the service function directly.
+    import mplacas.auth.router as auth_router
+    monkeypatch.setattr(auth_router, "verify_candidate_password", verify)
+    statuses = []
+    for attempt in range(3):
+        name = "target@example.test" if dimension == "identity" else f"user{attempt}@example.test"
+        host = f"203.0.113.{attempt + 1}" if dimension == "identity" else "203.0.113.1"
+        statuses.append(client.post(
+            "/auth/login",
+            json={"username": name, "password": "wrong"},
+            headers={"X-Mplacas-Client-IP": host, "X-Mplacas-Proxy-Secret": _PROXY_SECRET},
+        ).status_code)
+    assert statuses == [401, 401, 429]
+    assert len(calls) == 2
+
+
+def test_success_does_not_clear_admission_budget(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(
+        monkeypatch, tmp_path, MPLACAS_AUTH_LOGIN_IDENTITY_MAX_ATTEMPTS="2"
+    )
+    _seed_user(factory)
+    assert _login(client).status_code == 200
+    assert _login(client).status_code == 200
+    assert _login(client).status_code == 429
+
+
+def test_saturated_password_worker_returns_retryable_503(monkeypatch, tmp_path) -> None:
+    import mplacas.auth.router as auth_router
+    from mplacas.auth.password import PasswordWorkBusy
+
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+
+    async def busy(**kwargs):
+        raise PasswordWorkBusy()
+
+    monkeypatch.setattr(auth_router, "verify_candidate_password", busy)
+    response = _login(client)
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "1"
+    assert _sessions(factory) == []
