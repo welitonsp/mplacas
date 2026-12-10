@@ -901,3 +901,70 @@ def test_client_ip_diagnostic_can_be_turned_off(monkeypatch, tmp_path, caplog) -
         _login(client)
 
     assert not any(r.getMessage() == "client_ip_diagnostic" for r in caplog.records)
+
+
+def _access_me(client: TestClient, access: str):
+    return client.get("/auth/me", headers={"Authorization": f"Bearer {access}"})
+
+
+def test_logout_revokes_access_family_even_with_rotated_cookie(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+    first = _login(client)
+    first_access = first.json()["access_token"]
+    first_cookie = _refresh_cookie(first)[0]
+    independent = _login(client).json()["access_token"]
+    rotated = _cookie_refresh(client, first_cookie)
+    new_access = rotated.json()["access_token"]
+    new_cookie = _refresh_cookie(rotated)[0]
+
+    assert decode_token(first_access, expected_type="access").family_id is not None
+    assert _access_me(client, first_access).status_code == 200
+    assert _access_me(client, new_access).status_code == 200
+    assert client.post(
+        "/auth/logout", headers={"Cookie": f"{_COOKIE}={first_cookie}", **_GUARD}
+    ).status_code == 204
+    assert _access_me(client, first_access).status_code == 401
+    assert _access_me(client, new_access).status_code == 401
+    assert _cookie_refresh(client, new_cookie).status_code == 401
+    assert _access_me(client, independent).status_code == 200
+
+
+@pytest.mark.parametrize("change", ["user", "organization", "role", "expired"])
+def test_access_checks_live_identity_and_session(monkeypatch, tmp_path, change) -> None:
+    client, factory = _make_client(monkeypatch, tmp_path)
+    user_id, org_id = _seed_user(factory)
+    response = _login(client)
+    access = response.json()["access_token"]
+    assert _access_me(client, access).status_code == 200
+    if change == "user":
+        statement = update(OperationalUserRecord).where(
+            OperationalUserRecord.id == user_id
+        ).values(active=False)
+    elif change == "organization":
+        statement = update(OrganizationRecord).where(
+            OrganizationRecord.id == org_id
+        ).values(active=False)
+    elif change == "role":
+        statement = update(OperationalUserRecord).where(
+            OperationalUserRecord.id == user_id
+        ).values(role="READ")
+    else:
+        statement = update(AuthSessionRecord).where(
+            AuthSessionRecord.user_id == user_id
+        ).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    _execute(factory, statement)
+    assert _access_me(client, access).status_code == 401
+
+
+def test_replay_revokes_already_issued_access_tokens(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(
+        monkeypatch, tmp_path, MPLACAS_AUTH_REFRESH_REUSE_GRACE_SECONDS="0"
+    )
+    _seed_user(factory)
+    first = _login(client)
+    cookie = _refresh_cookie(first)[0]
+    next_access = _cookie_refresh(client, cookie).json()["access_token"]
+    assert _access_me(client, next_access).status_code == 200
+    assert _cookie_refresh(client, cookie).status_code == 401
+    assert _access_me(client, next_access).status_code == 401

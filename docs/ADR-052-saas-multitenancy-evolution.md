@@ -97,9 +97,14 @@ SPA construída com React 19 + TypeScript + Vite + Tailwind CSS 4, publicada no 
   `apiFetch` renova automaticamente com retry único no primeiro 401 antes de forçar logout.
 - **JWT**: somente `HS256`, segredo mínimo de 32 bytes, issuer/audience obrigatórios e `kid` validado.
   A rotação aceita temporariamente uma chave anterior explicitamente configurada.
-- **Revogação**: reutilizar refresh token revoga toda a família. Access tokens continuam
-  stateless e podem permanecer válidos até o TTL de 15 minutos; essa janela residual é uma decisão
-  consciente e deve ser reavaliada em ADR antes de introduzir consulta de sessão por request.
+- **Revogação (revisão MPL-006)**: novos access tokens carregam `sid` (família persistida).
+  Em cada autenticação, verificar família ativa e não revogada, expiração, usuário, organização e
+  papel vigentes, na mesma sessão SQL usada para resolver o escopo. Rotação normal conserva o
+  vínculo; logout encerra a família mesmo com cookie já rotacionado. A raiz serializa rotação e
+  revogação. Reset e desativação da organização marcam também as raízes.
+  Tokens assinados antigos sem sid expiram pelo TTL original (15 min por padrão); nenhum endpoint
+  emite novos tokens sem sid. Não há cache de autorização nem infraestrutura adicional.
+  Requisições autorizadas antes do commit da revogação podem terminar; não há cancelamento em voo.
 - **Roteamento**: `react-router 7` com `ProtectedRoute` que redireciona para `/login` quando não
   autenticado. Nenhum dado sensível em URL.
 - **Deploy**: `wrangler.toml` + CI job `frontend-ci` (type-check + build). Nenhuma credencial
@@ -127,9 +132,9 @@ SPA construída com React 19 + TypeScript + Vite + Tailwind CSS 4, publicada no 
   estrutural (`tests/test_plant_scope_guard.py`) impedindo regressão futura.
 - Refresh token em memória: usuários precisam fazer login ao recarregar a aba — tradeoff de
   segurança intencional versus conveniência.
-- `MPLACAS_JWT_SECRET` precisa ser rotacionado manualmente — rotacionar o secret invalida todos
-  os access tokens em circulação de uma vez (não há revogação seletiva de access token). Refresh
-  tokens já têm revogação individual via `auth_sessions` (Phase 2b).
+- `MPLACAS_JWT_SECRET` precisa ser rotacionado manualmente; o MPL-006 permite revogação
+  seletiva por família sem trocar a chave. A verificação adiciona uma consulta SQL por bearer
+  vinculado, sem nova conexão além daquela usada para resolver o escopo.
 - Não há cadastro público. Onboarding ocorre por convites de uso único gerenciados pela organização.
 
 ## Próximos passos

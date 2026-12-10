@@ -46,6 +46,7 @@ class IssuedRefreshSession:
 
     token: str
     expires_at: datetime
+    family_id: uuid.UUID
 
 
 class RotationRejection(Enum):
@@ -106,7 +107,7 @@ class AuthSessionService:
             )
         )
         await self._session.flush()
-        return IssuedRefreshSession(token=token, expires_at=expires_at)
+        return IssuedRefreshSession(token=token, expires_at=expires_at, family_id=session_id)
 
     async def rotate(
         self,
@@ -144,6 +145,9 @@ class AuthSessionService:
             return RotationRejection.DEFINITIVE
         now = _utc_now()
         token_hash = hash_refresh_token(token)
+        family_id = await self._presented_family(claims, token_hash)
+        if family_id is None or not await self._lock_live_family(family_id):
+            return RotationRejection.DEFINITIVE
         new_session_id = uuid.uuid4()
         new_token = encode_refresh_token(claims.sub, claims.org_id, jti=new_session_id)
         claimed_family_id = (
@@ -200,7 +204,57 @@ class AuthSessionService:
             .where(AuthSessionRecord.id == claims.jti)
             .values(replaced_by_session_id=new_session_id)
         )
-        return IssuedRefreshSession(token=new_token, expires_at=new_expires_at)
+        return IssuedRefreshSession(
+            token=new_token, expires_at=new_expires_at, family_id=claimed_family_id
+        )
+
+    async def _presented_family(self, claims: JwtClaims, token_hash: str) -> uuid.UUID | None:
+        if claims.jti is None:
+            return None
+        return await self._session.scalar(
+            select(AuthSessionRecord.family_id).where(
+                AuthSessionRecord.id == claims.jti,
+                AuthSessionRecord.user_id == claims.sub,
+                AuthSessionRecord.organization_id == claims.org_id,
+                AuthSessionRecord.refresh_token_hash == token_hash,
+            )
+        )
+
+    async def _lock_live_family(self, family_id: uuid.UUID) -> bool:
+        # Serialize rotation and logout on the stable root, including a logout
+        # carrying a cookie that has already been rotated in another tab.
+        result = await self._session.execute(
+            update(AuthSessionRecord)
+            .where(
+                AuthSessionRecord.id == family_id,
+                AuthSessionRecord.family_id == family_id,
+                AuthSessionRecord.revoked_at.is_(None),
+            )
+            .values(revoked_at=AuthSessionRecord.revoked_at)
+            .returning(AuthSessionRecord.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def revoke_presented_family(self, *, token: str, claims: JwtClaims) -> bool:
+        family_id = await self._presented_family(claims, hash_refresh_token(token))
+        if family_id is None:
+            return False
+        if await self._lock_live_family(family_id):
+            await self._revoke_family(family_id, now=_utc_now())
+        return True
+
+    async def _revoke_family(self, family_id: uuid.UUID, *, now: datetime) -> None:
+        await self._session.execute(
+            update(AuthSessionRecord)
+            .where(
+                AuthSessionRecord.family_id == family_id,
+                or_(
+                    AuthSessionRecord.active.is_(True),
+                    AuthSessionRecord.id == family_id,
+                ),
+            )
+            .values(active=False, revoked_at=now)
+        )
 
     async def _family_deadline(
         self, *, family_id: uuid.UUID, absolute_max_seconds: int
@@ -228,6 +282,7 @@ class AuthSessionService:
                 or_(
                     AuthSessionRecord.active.is_(True),
                     AuthSessionRecord.id == presented_session_id,
+                    AuthSessionRecord.id == family_id,
                 ),
             )
             .values(active=False, revoked_at=now)
@@ -285,14 +340,7 @@ class AuthSessionService:
         # O token autêntico já foi consumido/revogado: isso é replay. A
         # família inteira é invalidada para que o sucessor possivelmente
         # roubado não continue utilizável.
-        await self._session.execute(
-            update(AuthSessionRecord)
-            .where(
-                AuthSessionRecord.family_id == record.family_id,
-                AuthSessionRecord.active.is_(True),
-            )
-            .values(active=False, revoked_at=now)
-        )
+        await self._revoke_family(record.family_id, now=now)
         logger.warning(
             "refresh_token_replay_detected",
             extra={
@@ -322,13 +370,35 @@ class AuthSessionService:
         stop working immediately, in addition to future login/refresh attempts
         already being blocked by the organization's ``active`` flag.
         """
-        result = await self._session.execute(
+        return await self._revoke_matching_families(organization_id=organization_id)
+
+    async def revoke_all_for_user(self, *, user_id: uuid.UUID, organization_id: uuid.UUID) -> int:
+        return await self._revoke_matching_families(
+            organization_id=organization_id, user_id=user_id
+        )
+
+    async def _revoke_matching_families(
+        self, *, organization_id: uuid.UUID, user_id: uuid.UUID | None = None
+    ) -> int:
+        now = _utc_now()
+        conditions = [AuthSessionRecord.organization_id == organization_id]
+        if user_id is not None:
+            conditions.append(AuthSessionRecord.user_id == user_id)
+        # Mark roots first so a concurrent rotation cannot resurrect the family.
+        # The second statement sees the active descendant after any root lock wait.
+        await self._session.execute(
             update(AuthSessionRecord)
             .where(
-                AuthSessionRecord.organization_id == organization_id,
-                AuthSessionRecord.active.is_(True),
+                *conditions,
+                AuthSessionRecord.id == AuthSessionRecord.family_id,
+                AuthSessionRecord.revoked_at.is_(None),
             )
-            .values(active=False, revoked_at=_utc_now())
+            .values(revoked_at=now)
+        )
+        result = await self._session.execute(
+            update(AuthSessionRecord)
+            .where(*conditions, AuthSessionRecord.active.is_(True))
+            .values(active=False, revoked_at=now)
         )
         await self._session.flush()
         return result.rowcount if isinstance(result, CursorResult) else 0

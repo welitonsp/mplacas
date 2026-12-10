@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.audit.repository import AuditEventRepository
@@ -48,7 +48,6 @@ from mplacas.organizations.invitation_db_models import (
     PURPOSE_RESET,
     UserInvitationRecord,
 )
-from mplacas.auth.db_models import AuthSessionRecord
 from mplacas.organizations.invitation_service import (
     InvitationConsumeError,
     InvitationService,
@@ -336,7 +335,9 @@ async def login(
 
     _set_refresh_cookie(response, issued, settings)
     return TokenResponse(
-        access_token=encode_access_token(user.id, user.organization_id, user.role),
+        access_token=encode_access_token(
+            user.id, user.organization_id, user.role, family_id=issued.family_id
+        ),
     )
 
 
@@ -388,7 +389,9 @@ async def refresh(
 
     _set_refresh_cookie(response, issued, settings)
     return AccessTokenResponse(
-        access_token=encode_access_token(claims.sub, claims.org_id, user.role),
+        access_token=encode_access_token(
+            claims.sub, claims.org_id, user.role, family_id=issued.family_id
+        ),
     )
 
 
@@ -419,7 +422,7 @@ async def logout(
         return response
 
     if claims.jti is not None:
-        await AuthSessionService(session).revoke(session_id=claims.jti)
+        await AuthSessionService(session).revoke_presented_family(token=presented, claims=claims)
         await session.commit()
     return response
 
@@ -534,7 +537,9 @@ async def accept_invitation(
 
     _set_refresh_cookie(response, issued, settings)
     return TokenResponse(
-        access_token=encode_access_token(user.id, user.organization_id, user.role),
+        access_token=encode_access_token(
+            user.id, user.organization_id, user.role, family_id=issued.family_id
+        ),
     )
 
 
@@ -567,10 +572,8 @@ async def _accept_access_reset(
     if not accepted:
         raise _invalid_invitation()
     user.password_hash = hash_password(password)
-    await session.execute(
-        update(AuthSessionRecord)
-        .where(AuthSessionRecord.user_id == user.id, AuthSessionRecord.active.is_(True))
-        .values(active=False, revoked_at=datetime.now(UTC))
+    await AuthSessionService(session).revoke_all_for_user(
+        user_id=user.id, organization_id=user.organization_id
     )
     issued = await AuthSessionService(session).create_session(
         user_id=user.id,
@@ -590,7 +593,9 @@ async def _accept_access_reset(
     # Todas as sessões antigas caíram acima; o cookie novo substitui o velho.
     _set_refresh_cookie(response, issued, settings)
     return TokenResponse(
-        access_token=encode_access_token(user.id, user.organization_id, user.role),
+        access_token=encode_access_token(
+            user.id, user.organization_id, user.role, family_id=issued.family_id
+        ),
     )
 
 
