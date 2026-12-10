@@ -15,3 +15,14 @@ A extração inicial reduz `cloud_jobs.py` de 1421 para 1215 linhas.
 Não conclui a separação de todos os handlers nem a modularização dos demais
 arquivos extensos. Etapas futuras devem extrair domínios de execução com
 testes de caracterização, sem alterar o comportamento nem ampliar custos.
+
+## Etapa 2: implementação por domínio
+
+Extração de rotinas operacionais para `jobs/providers.py`, `collection.py`,
+`pipeline.py`, `maintenance.py`, `notifications.py`, `plants.py`,
+`tariffs.py`, `climate.py` e primitivas em `common.py`.
+A fachada mantém assinaturas e fornece dependências explicitamente, incluindo
+fábrica de sessões, logging e callbacks; os módulos não importam a fachada.
+O arquivo principal passa a 507 linhas. Sem alteração de regras,
+transações, CLI, defaults destrutivos ou infraestrutura. Outros arquivos grandes
+permanecem para etapas separadas de avaliação e refatoração.
