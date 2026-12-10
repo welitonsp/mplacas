@@ -12,7 +12,10 @@ from mplacas.auth.db_models import LoginRateLimitRecord
 from mplacas.auth.session_service import LoginRateLimitService
 
 
-@pytest.mark.parametrize("backend", ["sqlite", pytest.param("postgresql", marks=pytest.mark.postgres_integration)])
+@pytest.mark.parametrize(
+    "backend",
+    ["sqlite", pytest.param("postgresql", marks=pytest.mark.postgres_integration)],
+)
 @pytest.mark.asyncio
 async def test_parallel_failures_preserve_every_increment(backend, tmp_path) -> None:
     if backend == "postgresql":
