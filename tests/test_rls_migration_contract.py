@@ -29,6 +29,8 @@ def _load_migration() -> ModuleType:
 # Tabelas de inquilino criadas depois da 20260802_0040: cada migration liga o
 # próprio RLS com a mesma política (ver teste abaixo).
 LATER_RLS_MIGRATIONS = {
+    "device_capacity_evidence": ROOT / "migrations" / "versions"
+    / "20261210_0058_device_capacity_evidence.py",
     "provider_accounts": ROOT
     / "migrations"
     / "versions"
@@ -57,7 +59,10 @@ def test_later_tenant_tables_enable_the_same_fail_closed_policy() -> None:
         spec.loader.exec_module(later)
 
         assert later.POLICY_NAME == migration.POLICY_NAME
-        expected = migration._policy_expression("devices").replace("devices.", f"{table_name}.")
+        scope_example = "daily_energy" if table_name == "device_capacity_evidence" else "devices"
+        expected = migration._policy_expression(scope_example).replace(
+            f"{scope_example}.", f"{table_name}."
+        )
         assert later.POLICY_EXPRESSION == expected
         source = path.read_text(encoding="utf-8")
         assert "ENABLE ROW LEVEL SECURITY" in source

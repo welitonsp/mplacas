@@ -219,7 +219,7 @@ async def test_monthly_report_projects_the_existing_deterministic_dashboard(monk
     assert report.reference_month == "2026-06"
     assert report.metrics[0].nature == "PROVISIONAL_OR_ESTIMATED_AGGREGATE"
     metrics = {item.key: item for item in report.metrics}
-    assert metrics["energy_integrity_model_version"].value == "INT_002_V1"
+    assert metrics["energy_integrity_model_version"].value == "INT_003_V1"
     assert metrics["energy_balance_consistent"].value == "true"
     assert metrics["technical_health_score"].value == ""
     assert metrics["data_quality_score"].value == "97"

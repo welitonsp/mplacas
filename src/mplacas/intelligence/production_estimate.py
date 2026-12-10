@@ -24,6 +24,8 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
 
+from mplacas.data_quality import is_nonnegative_finite
+
 # Mínimo de dias medidos (com sol conhecido) para confiar no rendimento.
 MINIMUM_REFERENCE_DAYS = 5
 _KWH = Decimal("0.001")
@@ -58,7 +60,8 @@ def reference_yield(
     ratios = [
         energy / irradiation[day]
         for day, energy in measured.items()
-        if energy > 0 and irradiation.get(day) is not None and irradiation[day] > 0
+        if is_nonnegative_finite(energy) and energy > 0
+        and is_nonnegative_finite(irradiation.get(day)) and irradiation[day] > 0
     ]
     if len(ratios) < MINIMUM_REFERENCE_DAYS:
         return None
@@ -79,8 +82,11 @@ def estimate_cycle_production(
     ``reference_measured`` são os dias medidos da janela de referência (o
     ciclo e seus vizinhos), usados só para o rendimento.
     """
-    measured_kwh = sum((measured[day] for day in cycle_days if day in measured), Decimal("0"))
-    missing = [day for day in cycle_days if day not in measured]
+    valid_measured = {day: value for day, value in measured.items() if is_nonnegative_finite(value)}
+    measured_kwh = sum(
+        (valid_measured[day] for day in cycle_days if day in valid_measured), Decimal(0)
+    )
+    missing = [day for day in cycle_days if day not in valid_measured]
     ratio = reference_yield(reference_measured, irradiation) if missing else None
 
     estimated = Decimal("0")
@@ -88,7 +94,7 @@ def estimate_cycle_production(
     for day in missing:
         sun = irradiation.get(day)
         # Sol zero ou desconhecido não vira "dia estimado": não há base física.
-        if ratio is None or sun is None or sun <= 0:
+        if ratio is None or sun is None or not is_nonnegative_finite(sun) or sun <= 0:
             continue
         estimated += sun * ratio
         estimated_days += 1
@@ -101,6 +107,7 @@ def estimate_cycle_production(
     if (
         missing
         and meter_generation_kwh is not None
+        and is_nonnegative_finite(meter_generation_kwh)
         and measured_kwh + estimated < meter_generation_kwh
     ):
         floor = (meter_generation_kwh - measured_kwh - estimated).quantize(

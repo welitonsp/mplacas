@@ -165,6 +165,31 @@ class Device(Base):
     )
 
 
+class DeviceCapacityEvidence(Base):
+    """Verified maximum AC output over an explicit, finite local-date interval."""
+
+    __tablename__ = "device_capacity_evidence"
+    __table_args__ = (
+        UniqueConstraint("device_id", "valid_from", name="uq_device_capacity_evidence_start"),
+        CheckConstraint("valid_until > valid_from", name="ck_device_capacity_evidence_interval"),
+        CheckConstraint(
+            "max_ac_output_kw > 0 AND max_ac_output_kw <= 9999999.999",
+            name="ck_device_capacity_evidence_power",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_until: Mapped[date] = mapped_column(Date)
+    max_ac_output_kw: Mapped[Decimal] = mapped_column(Numeric(10, 3))
+    timezone: Mapped[str] = mapped_column(String(64))
+    evidence_ref: Mapped[str] = mapped_column(String(200))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class DailyEnergy(Base):
     __tablename__ = "daily_energy"
     __table_args__ = (
@@ -231,6 +256,8 @@ class DailyEnergyVersion(Base):
     )
     energy_kwh: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     status: Mapped[DataStatus] = mapped_column(Enum(DataStatus))
+    # Unknown for legacy versions; never infer the historical source.
+    source: Mapped[str | None] = mapped_column(String(40), nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

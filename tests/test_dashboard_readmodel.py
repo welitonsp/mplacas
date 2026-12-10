@@ -346,3 +346,34 @@ async def test_cache_query_budget_and_result_parity(with_history, budget) -> Non
         assert model.hits == 1 and model.misses == 1
     finally:
         event.remove(engine, "before_cursor_execute", track)
+
+
+@pytest.mark.asyncio
+async def test_old_observation_changes_cache_only_if_it_changes_expected_roster() -> None:
+    factory = await _setup()
+    plant_id, _ = await _seed(factory)
+    model = ExecutiveDashboardReadModel()
+    async with factory() as session:
+        silent = Device(plant_id=plant_id, serial_number="CACHE-SILENT")
+        session.add(silent)
+        await session.flush()
+        silent_id = silent.id
+        await session.commit()
+        first = await model.get(session, plant_id=plant_id)
+        assert first.current_cycle.quality.partial_device_days == 0
+        session.add(DailyEnergy(
+            device_id=silent_id, production_date=date(2026, 1, 1),
+            energy_kwh=Decimal("7"), status=DataStatus.CONSOLIDATED,
+        ))
+        await session.commit()
+        second = await model.get(session, plant_id=plant_id)
+        assert second.current_cycle.quality.partial_device_days == 2
+        session.add(DailyEnergy(
+            device_id=silent_id, production_date=date(2025, 12, 1),
+            energy_kwh=Decimal("8"), status=DataStatus.CONSOLIDATED,
+        ))
+        await session.commit()
+        third = await model.get(session, plant_id=plant_id)
+        assert third == second
+    assert model.misses == 2
+    assert model.hits == 1

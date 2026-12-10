@@ -8,10 +8,11 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mplacas.data_quality import DataQualityError, require_decimal, validate_daily_energy
 from mplacas.db.models import DailyEnergy, DataStatus, Device, MeterReading, Plant
 from mplacas.db.repositories.daily_energy import DailyEnergyRepository
 from mplacas.providers.accounts import family_members
-from mplacas.providers.base import SolarProvider
+from mplacas.providers.base import ProviderSchemaError, SolarProvider
 
 
 class CollectionPlantError(RuntimeError):
@@ -93,6 +94,8 @@ class SolarCollectionService:
         if plant is None:
             raise CollectionPlantError("plant not found")
         devices = await self._provider.list_devices()
+        if len({device.serial_number for device in devices}) != len(devices):
+            raise ProviderSchemaError("duplicate device in collection batch")
         received = 0
         changed = 0
 
@@ -106,6 +109,15 @@ class SolarCollectionService:
                 remote.serial_number, start, end, expect_complete=expect_complete
             )
             received += len(rows)
+            dates: set[date] = set()
+            for row in rows:
+                if not start <= row.production_date <= end or row.production_date in dates:
+                    raise ProviderSchemaError("duplicate or out-of-window daily energy")
+                dates.add(row.production_date)
+                try:
+                    validate_daily_energy(row.energy_kwh)
+                except DataQualityError as exc:
+                    raise ProviderSchemaError("invalid daily energy observation") from exc
             for row in rows:
                 status = (
                     DataStatus.CONSOLIDATED
@@ -150,6 +162,9 @@ class SolarCollectionService:
             raise CollectionPlantError("plant not found")
         derived = 0
         changed = 0
+        for total in totals.values():
+            require_decimal(total, "meter_total_kwh", minimum=Decimal(0),
+                            maximum=Decimal("99999999999.999"))
         for serial, total in totals.items():
             device = await self._get_or_create_device(
                 plant=plant, serial_number=serial, model_name="Usina Growatt"

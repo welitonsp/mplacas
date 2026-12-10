@@ -152,11 +152,17 @@ async def test_migrated_schema_serves_real_readiness_contract(
         checks = await connection.run_sync(
             lambda conn: {item["name"] for item in inspect(conn).get_check_constraints("devices")}
         )
+        version_columns = await connection.run_sync(
+            lambda conn: {
+                col["name"]: col for col in inspect(conn).get_columns("daily_energy_versions")
+            }
+        )
 
-    assert revision == "20261210_0056"
+    assert revision == "20261210_0058"
     assert columns["active_from"]["nullable"] is True
     assert columns["retired_on"]["nullable"] is True
     assert "ck_devices_operating_period" in checks
+    assert version_columns["source"]["nullable"] is True
     assert {
         "auth_sessions",
         "collection_tasks",
@@ -164,6 +170,7 @@ async def test_migrated_schema_serves_real_readiness_contract(
         "daily_pv_performance_results",
         "seasonal_pv_baseline_results",
         "daily_pv_loss_assessments",
+        "device_capacity_evidence",
     }.issubset(tables)
 
     monkeypatch.setattr(main_module, "SessionFactory", postgres_factory)
