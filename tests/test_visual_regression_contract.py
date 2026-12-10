@@ -15,7 +15,9 @@ def test_visual_comparison_uses_exact_base_and_never_updates_candidate() -> None
     steps = job["steps"]
     base = next(step for step in steps if step.get("name") == "Checkout exact approved base")
     assert base["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
-    reference = next(step for step in steps if step.get("name", "").startswith("Generate reference"))
+    reference = next(
+        step for step in steps if step.get("name", "").startswith("Generate reference")
+    )
     compare = next(step for step in steps if step.get("name", "").startswith("Compare candidate"))
     assert steps.index(reference) < steps.index(compare)
     assert "cp -a ../visual-base/frontend/dist dist" in reference["run"]
