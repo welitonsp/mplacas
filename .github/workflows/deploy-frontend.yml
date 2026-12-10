@@ -118,6 +118,11 @@ jobs:
             origem_erro=$(printf '%s' "$resposta" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-mplacas-proxy-error"{print tolower($2)}')
             echo "tentativa $tentativa: HTTP $status ($tipo)"
             if [ "$status" = "503" ] && [ "$origem_erro" = "configuration" ]; then
+              diagnostico=$(printf '%s' "$resposta" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-mplacas-health-diagnostic"{print tolower($2)}')
+              case "$diagnostico" in
+                origin-invalid|credential-invalid|origin-loop) echo "Diagnóstico runtime: $diagnostico" >&2 ;;
+                *) echo "Diagnóstico runtime: indisponível" >&2 ;;
+              esac
               echo "Proxy com configuração inválida: conferir origem e segredo no Pages (Production)." >&2
               exit 1
             fi
