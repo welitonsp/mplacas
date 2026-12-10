@@ -6,25 +6,31 @@ import hashlib
 import logging
 import os
 import subprocess
-import re
 import sys
 import uuid
-from urllib.parse import urlsplit, urlunsplit
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from pydantic import ValidationError
-
-from mplacas.job_bootstrap import ensure_valid_settings, validation_error_summary
+from mplacas.job_bootstrap import ensure_valid_settings
 
 if __name__ == "__main__":
     # Antes dos imports abaixo: mplacas.db.session lê as configurações no import
     # e um valor inválido viraria traceback pydantic (com o valor) no log público.
     ensure_valid_settings()
 
+from mplacas.jobs.cli import build_parser
+from mplacas.jobs.public_log import (
+    OperatorError as OperatorError,
+    _migration_failure_summary as _migration_failure_summary,
+    _operator_reason as _operator_reason,
+    _print_public_error as _print_public_error,
+    _public_error_text as _public_error_text,
+    _sanitize as _sanitize,
+    _single_line_public as _single_line_public,
+)
 from sqlalchemy import select, text
 
 from mplacas.alerts.job import AlertJobSummary
@@ -72,47 +78,6 @@ class CommandResult:
 CommandRunner = Callable[[list[str], Mapping[str, str]], CommandResult]
 
 
-class OperatorError(RuntimeError):
-    """Falha deliberada com texto escrito por este código, seguro para o log público.
-
-    O repositório é público, então o stderr dos jobs (GitHub Actions) também é.
-    Só o texto desta classe é impresso; qualquer outra exceção (asyncpg, OSError,
-    httpx, pydantic, SQLAlchemy) mostra apenas o nome da classe. Nunca interpole
-    texto de exceção de terceiros nem valores de configuração aqui.
-    """
-
-
-def _operator_reason(exc: BaseException) -> str:
-    """Motivo de uma falha parcial para compor mensagem deliberada."""
-    return str(exc) if isinstance(exc, OperatorError) else type(exc).__name__
-
-
-def _single_line_public(value: object) -> str:
-    """Texto de fonte externa (CSV da ANEEL) seguro para uma linha do log público.
-
-    Sem caracteres de controle/quebras de linha e sem "::", para que nada vire
-    comando de workflow do GitHub Actions.
-    """
-    return "".join(c for c in str(value) if c.isprintable()).replace("::", ":")
-
-
-def _public_error_text(exc: BaseException, database_url: str) -> str:
-    if isinstance(exc, OperatorError):
-        # Uma linha só: quebra de linha seguida de "::" viraria comando do Actions.
-        return " ".join(_sanitize(str(exc), database_url).split())
-    if isinstance(exc, ValidationError):
-        # Só os nomes dos campos: input/msg podem trazer fragmentos da URL do banco.
-        return validation_error_summary(exc)
-    return type(exc).__name__
-
-
-def _print_public_error(exc: BaseException, database_url: str, request_id: str | None) -> None:
-    line = f"error: {_public_error_text(exc, database_url)}"
-    if request_id:
-        line += f" [request_id={request_id}]"
-    print(line, file=sys.stderr)
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -155,151 +120,25 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="python -m mplacas.cloud_jobs",
-        description="Run Mplacas operational jobs without starting FastAPI.",
-    )
-    subparsers = parser.add_subparsers(dest="command", required=True)
-
-    migrate = subparsers.add_parser("migrate", help="run Alembic migrations")
-    migrate.set_defaults(handler=_handle_migrate)
-
-    smoke = subparsers.add_parser(
-        "smoke",
-        help="validate production configuration and database connectivity without mutations",
-    )
-    smoke.add_argument(
-        "--operational",
-        action="store_true",
-        help="also validate configuration required by the full operational cycle",
-    )
-    smoke.set_defaults(handler=_handle_smoke)
-
-    daily = subparsers.add_parser("daily-pipeline", help="run the daily operational pipeline")
-    daily.add_argument("--target-date", default=None, help="YYYY-MM-DD; defaults to yesterday")
-    daily.set_defaults(handler=_handle_daily_pipeline)
-
-    outbox = subparsers.add_parser(
-        "dispatch-outbox",
-        help="deliver due transactional outbox events",
-    )
-    outbox.set_defaults(handler=_handle_outbox_dispatch)
-
-    collect = subparsers.add_parser(
-        "collect",
-        help="collect daily solar production from NEPViewer",
-    )
-    collect.add_argument("--target-date", default=None, help="YYYY-MM-DD; defaults to yesterday")
-    collect.set_defaults(handler=_handle_collect)
-
-    climate = subparsers.add_parser(
-        "collect-climate",
-        help="fetch historical daily climate (sun) for every plant, no alerts (ADR-082)",
-    )
-    climate.add_argument("--start-date", required=True, help="YYYY-MM-DD")
-    climate.add_argument("--end-date", required=True, help="YYYY-MM-DD, inclusive")
-    climate.set_defaults(handler=_handle_collect_climate)
-
-    tariffs = subparsers.add_parser(
-        "import-tariffs",
-        help="import homologated tariffs from ANEEL open data (ADR-088)",
-    )
-    tariffs.add_argument("--dry-run", action="store_true", help="compare without writing")
-    tariffs.add_argument(
-        "--no-db",
-        action="store_true",
-        help="only download and summarize (no database access)",
-    )
-    tariffs.add_argument("--url", default=None, help="CSV URL (defaults to ANEEL open data)")
-    tariffs.set_defaults(handler=_handle_import_tariffs)
-
-    rotate_secrets = subparsers.add_parser(
-        "rotate-provider-secrets",
-        help="re-encrypt provider accounts with the newest key (ADR-091)",
-    )
-    rotate_secrets.set_defaults(handler=_handle_rotate_provider_secrets)
-
-    meter = subparsers.add_parser(
-        "meter-readings",
-        help="read the lifetime total of Growatt plants without history access (ADR-098)",
-    )
-    meter.set_defaults(handler=_handle_meter_readings)
-
-    drain = subparsers.add_parser(
-        "drain-collection",
-        help="reprocess deferred solar collection tasks",
-    )
-    drain.set_defaults(handler=_handle_drain_collection)
-
-    drain_exports = subparsers.add_parser(
-        "drain-report-exports",
-        help="process pending async report export tasks",
-    )
-    drain_exports.add_argument(
-        "--batch-size",
-        type=int,
-        default=10,
-        help="number of tasks to process per run (default: 10)",
-    )
-    drain_exports.set_defaults(handler=_handle_drain_report_exports)
-
-    retention = subparsers.add_parser(
-        "retention",
-        help="purge terminal operational records past their retention window",
-    )
-    retention.set_defaults(handler=_handle_retention)
-
-    digest = subparsers.add_parser(
-        "daily-digest",
-        help="build and send the informational daily production digest",
-    )
-    digest.add_argument("--target-date", default=None, help="YYYY-MM-DD; defaults to yesterday")
-    digest.set_defaults(handler=_handle_daily_digest)
-
-    watchdog = subparsers.add_parser(
-        "operational-watchdog",
-        help="fail when the daily pipeline ledger is absent, delayed, stuck or failed",
-    )
-    watchdog.set_defaults(handler=_handle_operational_watchdog)
-
-    claims = subparsers.add_parser(
-        "provider-claims-report",
-        help="read-only report of Growatt plants claimed by more than one connection",
-    )
-    claims.add_argument(
-        "--totals-only",
-        action="store_true",
-        help="print only the count per rule (no plant, organization or serial)",
-    )
-    claims.add_argument(
-        "--apply",
-        action="store_true",
-        help="before the report, insert the missing claims for active connections (insert only)",
-    )
-    claims.set_defaults(handler=_handle_provider_claims_report)
-
-    purge = subparsers.add_parser(
-        "purge-discontinued-plants",
-        help="permanently delete plants connected through a discontinued brand (ADR-101)",
-    )
-    purge.add_argument(
-        "--apply",
-        action="store_true",
-        help="really delete (default: dry-run); requires --confirm-plant-count",
-    )
-    purge.add_argument(
-        "--confirm-plant-count",
-        type=int,
-        default=None,
-        help="number of plants expected to be selected; must match for --apply",
-    )
-    purge.add_argument(
-        "--totals-only",
-        action="store_true",
-        help="accepted for symmetry: the output is always aggregate counts only",
-    )
-    purge.set_defaults(handler=_handle_purge_discontinued_plants)
-    return parser
+    # Resolve handlers at call time; preserve the historical CLI and test seams.
+    return build_parser({
+        "_handle_migrate": _handle_migrate,
+        "_handle_smoke": _handle_smoke,
+        "_handle_daily_pipeline": _handle_daily_pipeline,
+        "_handle_outbox_dispatch": _handle_outbox_dispatch,
+        "_handle_collect": _handle_collect,
+        "_handle_collect_climate": _handle_collect_climate,
+        "_handle_import_tariffs": _handle_import_tariffs,
+        "_handle_rotate_provider_secrets": _handle_rotate_provider_secrets,
+        "_handle_meter_readings": _handle_meter_readings,
+        "_handle_drain_collection": _handle_drain_collection,
+        "_handle_drain_report_exports": _handle_drain_report_exports,
+        "_handle_retention": _handle_retention,
+        "_handle_daily_digest": _handle_daily_digest,
+        "_handle_operational_watchdog": _handle_operational_watchdog,
+        "_handle_provider_claims_report": _handle_provider_claims_report,
+        "_handle_purge_discontinued_plants": _handle_purge_discontinued_plants,
+    })
 
 
 def _handle_rotate_provider_secrets(_args: argparse.Namespace) -> int:
@@ -1369,51 +1208,6 @@ def _run_command(args: list[str], env: Mapping[str, str]) -> CommandResult:
         stdout=completed.stdout,
         stderr=completed.stderr,
     )
-
-
-_EXCEPTION_NAME = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception))\b")
-
-
-def _migration_failure_summary(stderr: str) -> str:
-    """Só o tipo do erro do alembic: o texto dele traz SQL e o endereço do banco.
-
-    O log do Actions é público. O nome da exceção (última linha do traceback)
-    já diz ao operador por onde começar.
-    """
-    names: list[str] = []
-    for line in stderr.strip().splitlines():
-        match = _EXCEPTION_NAME.match(line.strip())
-        if match and match.group(1) not in names:
-            names.append(match.group(1))
-    if not names:
-        return "migration failed"
-    # Em erro encadeado a última linha é o invólucro (ProgrammingError); a
-    # primeira é a causa (DuplicateTableError), que é o que orienta o conserto.
-    cause = f" (causa: {names[0]})" if len(names) > 1 else ""
-    return f"migration failed: {names[-1]}{cause}"
-
-
-def _sanitize(message: str, database_url: str) -> str:
-    if not database_url:
-        return message
-    sanitized = message.replace(database_url, "<database-url>")
-    try:
-        parsed = urlsplit(database_url)
-        if parsed.netloc:
-            redacted = urlunsplit(parsed._replace(netloc="<redacted>"))
-            sanitized = sanitized.replace(database_url, redacted)
-            # Also replace un-normalized URL prefixes that normalize to this URL
-            # (postgres:// / postgresql:// → postgresql+asyncpg://).
-            for alt_prefix in ("postgres://", "postgresql://"):
-                if database_url.startswith("postgresql+asyncpg://"):
-                    alt = alt_prefix + database_url[len("postgresql+asyncpg://"):]
-                    sanitized = sanitized.replace(alt, "<database-url>")
-            # Redact the password directly as a final safety net.
-            if parsed.password:
-                sanitized = sanitized.replace(parsed.password, "<redacted>")
-    except Exception:
-        pass  # a redação nunca pode derrubar o job: devolve o que já foi substituído
-    return sanitized
 
 
 if __name__ == "__main__":
