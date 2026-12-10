@@ -34,21 +34,17 @@ suppresses a change in severity — a new streak length is new information.
 
 from __future__ import annotations
 
-import html
 import logging
 import uuid
-from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
-from enum import StrEnum
+from decimal import Decimal
 from statistics import median
-from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.alerts.ledger import AlertDeliveryLedger
-from mplacas.alerts.models import AlertSeverity
+from mplacas.alerts.models import AlertSeverity as AlertSeverity
 from mplacas.alerts.production_alert_dispatch import (
     ProductionAlertDispatchResult,
     dispatch_production_alert,
@@ -57,23 +53,45 @@ from mplacas.alerts.telegram import TelegramAlertProvider
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.db.models import DailyEnergy, Device
 from mplacas.devices.metrics import (
-    DEVICE_NORMAL_THRESHOLD,
+    DEVICE_NORMAL_THRESHOLD as DEVICE_NORMAL_THRESHOLD,
     MINIMUM_RENDIMENTO_SAMPLE_DAYS,
     RENDIMENTO_LOOKBACK_DAYS,
-    DeviceProductionMetrics,
-    DeviceYieldAssessment,
-    assess_devices,
+    DeviceProductionMetrics as DeviceProductionMetrics,
+    DeviceYieldAssessment as DeviceYieldAssessment,
+    assess_devices as assess_devices,
     gather_device_metrics,
 )
 from mplacas.intelligence.anomaly_engine import (
-    DEFAULT_LOW_IRRADIATION_RELATIVE_THRESHOLD,
-    DEFAULT_MINIMUM_IRRADIATION_SAMPLE_DAYS,
-    is_low_irradiation,
+    DEFAULT_LOW_IRRADIATION_RELATIVE_THRESHOLD as DEFAULT_LOW_IRRADIATION_RELATIVE_THRESHOLD,
+    DEFAULT_MINIMUM_IRRADIATION_SAMPLE_DAYS as DEFAULT_MINIMUM_IRRADIATION_SAMPLE_DAYS,
+    is_low_irradiation as is_low_irradiation,
+)
+
+# Keep the existing import surface while the pure layers own their implementations.
+from mplacas.alerts.production_alert_policy import (
+    ProductionAlertReason as ProductionAlertReason,
+    ProductionAlertMetrics as ProductionAlertMetrics,
+    ProductionAlertAssessment as ProductionAlertAssessment,
+    ProductionAlertContent as ProductionAlertContent,
+    PRODUCTION_BELOW_EXPECTED_THRESHOLD as PRODUCTION_BELOW_EXPECTED_THRESHOLD,
+    RENDIMENTO_NORMAL_THRESHOLD as RENDIMENTO_NORMAL_THRESHOLD,
+    HIGH_CLOUD_COVER_PERCENT as HIGH_CLOUD_COVER_PERCENT,
+    assess_production_alert as assess_production_alert,
+    _device_drop_reason as _device_drop_reason,
+)
+from mplacas.alerts.production_alert_render import (
+    DASHBOARD_URL as DASHBOARD_URL,
+    render_production_alert as render_production_alert,
+    _fingerprint as _fingerprint,
+    _title as _title,
+    _climate_lines as _climate_lines,
+    _yield_lines as _yield_lines,
+    _device_lines as _device_lines,
+    _closing_line as _closing_line,
+    _format_number as _format_number,
 )
 
 logger = logging.getLogger(__name__)
-
-DASHBOARD_URL = "https://mplacas-frontend.pages.dev/dashboard"
 
 #: How many days before the target date feed the local irradiation/rendimento
 #: medians. Matches `mplacas.reports.daily_digest.RENDIMENTO_LOOKBACK_DAYS`.
@@ -86,72 +104,9 @@ LOOKBACK_DAYS = RENDIMENTO_LOOKBACK_DAYS
 #: the exact streak length stops mattering for the message.
 MAX_STREAK_LOOKBACK_DAYS = 10
 
-#: A day only counts toward the alert gate when production falls below this
-#: fraction of the expected daily production.
-PRODUCTION_BELOW_EXPECTED_THRESHOLD = Decimal("0.85")
-
-#: A rendimento (production per unit of irradiation) below this fraction of
-#: its historical median is considered a real drop, not noise.
-RENDIMENTO_NORMAL_THRESHOLD = Decimal("0.85")
-
-#: Cloud cover above this is described as "nublado" and — when it
-#: contradicts a normal irradiation reading — is deliberately omitted from
-#: the message instead of being shown as a false excuse (see module
-#: docstring, rule 2).
-HIGH_CLOUD_COVER_PERCENT = Decimal("60")
-
 
 class ProductionAlertDataNotFoundError(LookupError):
     """There is no production data yet for the requested day."""
-
-
-class ProductionAlertReason(StrEnum):
-    NONE = "NONE"
-    LOW_SUN_AND_LOW_YIELD = "LOW_SUN_AND_LOW_YIELD"
-    REAL_DROP_SET = "REAL_DROP_SET"
-    REAL_DROP_SINGLE = "REAL_DROP_SINGLE"
-    UNEXPLAINED_LOW_PRODUCTION = "UNEXPLAINED_LOW_PRODUCTION"
-
-
-@dataclass(frozen=True, slots=True)
-class ProductionAlertMetrics:
-    """Pure data assembled for a single day, before any decision or rendering."""
-
-    plant_id: uuid.UUID
-    target_date: date
-    production_kwh: Decimal
-    expected_daily_production_kwh: Decimal
-    irradiation_kwh_m2: Decimal | None
-    irradiation_median_kwh_m2: Decimal | None
-    irradiation_sample_days: int
-    cloud_cover_percent: Decimal | None
-    rendimento: Decimal | None
-    rendimento_median: Decimal | None
-    devices: tuple[DeviceProductionMetrics, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class ProductionAlertAssessment:
-    should_alert: bool
-    reason: ProductionAlertReason
-    devices: tuple[DeviceYieldAssessment, ...]
-    #: Whether the target day's irradiation was actually classified as low
-    #: relative to the local median. Rendering must consult this rather than
-    #: infer it from `reason`, since a per-device drop can legitimately be
-    #: the alerting reason on a day that was *also* genuinely low-sun (see
-    #: `assess_production_alert`) — the climate line must stay honest about
-    #: which one actually happened.
-    low_irradiation: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class ProductionAlertContent:
-    """A ready-to-send Telegram message: HTML text, inline keyboard and severity."""
-
-    text: str
-    reply_markup: dict[str, Any]
-    severity: AlertSeverity
-    fingerprint: str
 
 
 async def gather_production_alert_metrics(
@@ -210,182 +165,6 @@ async def gather_production_alert_metrics(
         rendimento=rendimento,
         rendimento_median=rendimento_median,
         devices=devices,
-    )
-
-
-def assess_production_alert(
-    metrics: ProductionAlertMetrics,
-    *,
-    production_below_expected_threshold: Decimal = PRODUCTION_BELOW_EXPECTED_THRESHOLD,
-    rendimento_normal_threshold: Decimal = RENDIMENTO_NORMAL_THRESHOLD,
-    device_normal_threshold: Decimal = DEVICE_NORMAL_THRESHOLD,
-    low_irradiation_relative_threshold: Decimal = DEFAULT_LOW_IRRADIATION_RELATIVE_THRESHOLD,
-    minimum_irradiation_sample_days: int = DEFAULT_MINIMUM_IRRADIATION_SAMPLE_DAYS,
-) -> ProductionAlertAssessment:
-    """Weather-first decision tree — see the module docstring for the rules.
-
-    ``Produção abaixo do esperado?`` gates everything else: if production is
-    within `production_below_expected_threshold` of what was expected there
-    is nothing to explain, and no alert is raised regardless of climate or
-    rendimento.
-    """
-    devices = assess_devices(metrics.devices, device_normal_threshold)
-
-    if metrics.expected_daily_production_kwh <= 0:
-        return ProductionAlertAssessment(False, ProductionAlertReason.NONE, devices)
-
-    below_expected = (
-        metrics.production_kwh
-        < metrics.expected_daily_production_kwh * production_below_expected_threshold
-    )
-    if not below_expected:
-        return ProductionAlertAssessment(False, ProductionAlertReason.NONE, devices)
-
-    rendimento_relative: Decimal | None = None
-    if (
-        metrics.rendimento is not None
-        and metrics.rendimento_median is not None
-        and metrics.rendimento_median > 0
-    ):
-        rendimento_relative = metrics.rendimento / metrics.rendimento_median
-    rendimento_known = rendimento_relative is not None
-    rendimento_normal = (
-        rendimento_relative is not None and rendimento_relative >= rendimento_normal_threshold
-    )
-
-    any_device_dropped = any(device.dropped for device in devices)
-    #: Whether at least one inverter has a trustworthy relative-to-own-median
-    #: reading at all — as opposed to `any_device_dropped`, which is False
-    #: both when a device is genuinely fine *and* when its status could not
-    #: be computed (missing irradiation, missing/insufficient history). The
-    #: "irradiation was normal" branch below must be able to tell these two
-    #: apart: silence is not evidence that the day was fine.
-    any_device_known = any(device.relative_to_own_median is not None for device in devices)
-
-    low_irradiation = is_low_irradiation(
-        metrics.irradiation_kwh_m2,
-        metrics.irradiation_median_kwh_m2,
-        metrics.irradiation_sample_days,
-        relative_threshold=low_irradiation_relative_threshold,
-        minimum_sample_days=minimum_irradiation_sample_days,
-    )
-
-    if low_irradiation:
-        # A specific inverter underperforming its own baseline is evidence
-        # of an equipment problem independent of the weather, even on a
-        # genuinely cloudy day — the low-sun explanation must never bury a
-        # real per-device drop, so it is checked first and wins.
-        if any_device_dropped:
-            return ProductionAlertAssessment(
-                True, _device_drop_reason(devices), devices, low_irradiation=True
-            )
-        # It was cloudy AND the plant-level rendimento is fine (or we
-        # cannot prove otherwise) -> the weather explains it, no alert.
-        # Missing rendimento data fails toward alerting rather than
-        # silently excusing the day.
-        if rendimento_known and rendimento_normal:
-            return ProductionAlertAssessment(
-                False, ProductionAlertReason.NONE, devices, low_irradiation=True
-            )
-        return ProductionAlertAssessment(
-            True, ProductionAlertReason.LOW_SUN_AND_LOW_YIELD, devices, low_irradiation=True
-        )
-
-    # Irradiation was normal (or unknown) — the weather cannot be blamed.
-    yield_drop = (rendimento_known and not rendimento_normal) or any_device_dropped
-    if not yield_drop:
-        if not rendimento_known and not any_device_known:
-            # No evidence at all that the day was actually fine: no
-            # plant-level rendimento (missing climate reading, or history too
-            # thin to trust — see `MINIMUM_RENDIMENTO_SAMPLE_DAYS`) and not a
-            # single inverter with a trustworthy median either. Production
-            # still missed its target and nothing here excuses it, so a
-            # climate-provider outage or a plant too new to have history must
-            # never look identical to "nothing to see here" — we fail toward
-            # alerting rather than staying silent about an unexplained drop.
-            return ProductionAlertAssessment(
-                True, ProductionAlertReason.UNEXPLAINED_LOW_PRODUCTION, devices
-            )
-        return ProductionAlertAssessment(False, ProductionAlertReason.NONE, devices)
-
-    return ProductionAlertAssessment(True, _device_drop_reason(devices), devices)
-
-
-def _device_drop_reason(
-    devices: tuple[DeviceYieldAssessment, ...],
-) -> ProductionAlertReason:
-    """Whether the dropped devices are an isolated exception or the whole set.
-
-    A single inverter dropping out of a healthy set points to equipment
-    failure or localized shade; the whole set dropping together points to
-    something affecting every panel (dirt, generalized shade) — see the
-    device-line copy in `_device_lines` for how this distinction is
-    explained to the user.
-    """
-    dropped_count = sum(1 for device in devices if device.dropped)
-    total_devices = len(devices)
-    if devices and 0 < dropped_count < total_devices:
-        return ProductionAlertReason.REAL_DROP_SINGLE
-    return ProductionAlertReason.REAL_DROP_SET
-
-
-def render_production_alert(
-    metrics: ProductionAlertMetrics,
-    assessment: ProductionAlertAssessment,
-    *,
-    consecutive_days: int,
-    dashboard_url: str = DASHBOARD_URL,
-) -> ProductionAlertContent:
-    """Render `metrics`/`assessment` into the HTML message, pure of I/O.
-
-    `consecutive_days` must count the target day itself, so `1` means "first
-    day this happened" and `2+` triggers the 🚨 escalation.
-    """
-    if assessment.reason is ProductionAlertReason.NONE:
-        raise ValueError("cannot render a message for a non-alerting assessment")
-    if consecutive_days < 1:
-        raise ValueError("consecutive_days must count the target day itself (>= 1)")
-
-    escalated = consecutive_days >= 2
-    icon = "🚨" if escalated else "⚠️"
-    severity = AlertSeverity.CRITICAL if escalated else AlertSeverity.WARNING
-
-    title = _title(assessment.reason, escalated, consecutive_days)
-    lines: list[str] = [f"{icon} {html.escape(title)}"]
-    lines.append("")
-    lines.append(f"     <b>{_format_number(metrics.production_kwh, 1)} kWh</b>")
-    if metrics.expected_daily_production_kwh > 0:
-        percent = (
-            metrics.production_kwh / metrics.expected_daily_production_kwh * Decimal(100)
-        )
-        lines.append(f"     {_format_number(percent, 0)}% do esperado ▼")
-    lines.append("")
-
-    climate_lines = _climate_lines(metrics, assessment)
-    if climate_lines:
-        lines.extend(climate_lines)
-        lines.append("")
-
-    yield_lines = _yield_lines(metrics, assessment)
-    if yield_lines:
-        lines.extend(yield_lines)
-        lines.append("")
-
-    device_lines = _device_lines(assessment)
-    if device_lines:
-        lines.extend(device_lines)
-        lines.append("")
-
-    lines.append(html.escape(_closing_line(assessment.reason, escalated, consecutive_days)))
-
-    while lines and lines[-1] == "":
-        lines.pop()
-
-    text = "\n".join(lines)
-    reply_markup = {"inline_keyboard": [[{"text": "Abrir painel", "url": dashboard_url}]]}
-    fingerprint = _fingerprint(metrics, assessment, consecutive_days)
-    return ProductionAlertContent(
-        text=text, reply_markup=reply_markup, severity=severity, fingerprint=fingerprint
     )
 
 
@@ -455,7 +234,7 @@ async def send_production_alert(
     return dispatch_result
 
 
-# --- Assessment helpers -----------------------------------------------------
+# --- Alert streak ------------------------------------------------------------
 
 
 async def _count_consecutive_alert_days(
@@ -484,173 +263,6 @@ async def _count_consecutive_alert_days(
         streak += 1
         current = current - timedelta(days=1)
     return streak
-
-
-def _fingerprint(
-    metrics: ProductionAlertMetrics,
-    assessment: ProductionAlertAssessment,
-    consecutive_days: int,
-) -> str:
-    escalation_stage = "escalated" if consecutive_days >= 2 else "first"
-    return (
-        f"production:{metrics.plant_id}:{metrics.target_date.isoformat()}:"
-        f"{assessment.reason.value}:{escalation_stage}"
-    )
-
-
-# --- Rendering helpers -------------------------------------------------------
-
-
-def _title(reason: ProductionAlertReason, escalated: bool, consecutive_days: int) -> str:
-    suffix = f" — {consecutive_days}º dia seguido" if escalated else " ontem"
-    if reason is ProductionAlertReason.REAL_DROP_SINGLE:
-        return f"Um inversor rendendo abaixo do normal{suffix}"
-    if reason is ProductionAlertReason.LOW_SUN_AND_LOW_YIELD:
-        return f"Pouco sol e rendimento abaixo do normal{suffix}"
-    if reason is ProductionAlertReason.UNEXPLAINED_LOW_PRODUCTION:
-        return f"Produção abaixo do esperado{suffix}"
-    return f"Queda de rendimento{suffix}"
-
-
-def _climate_lines(
-    metrics: ProductionAlertMetrics, assessment: ProductionAlertAssessment
-) -> list[str]:
-    irradiation = metrics.irradiation_kwh_m2
-    if irradiation is None:
-        return []
-
-    if assessment.low_irradiation:
-        # The day was actually classified as low-sun by `is_low_irradiation`
-        # (see module docstring rule 1) — always say so honestly, even when
-        # the alerting reason ended up being a per-device drop rather than
-        # the weather itself (see `assess_production_alert`).
-        line = f"Pouco sol ontem ({_format_number(irradiation, 2)} kWh/m²)."
-        return [line]
-
-    cloud_cover = metrics.cloud_cover_percent
-    contradicts_weather = cloud_cover is not None and cloud_cover > HIGH_CLOUD_COVER_PERCENT
-    if contradicts_weather:
-        # Rule 2 (see module docstring): never show a cloud number that
-        # would look like a false excuse for a real equipment problem.
-        return [
-            f"O sol chegou normal ({_format_number(irradiation, 2)} kWh/m²).",
-            "A queda não foi o tempo.",
-        ]
-
-    if cloud_cover is not None:
-        sky_label = "Céu limpo" if cloud_cover <= 20 else "Parcialmente nublado"
-        return [
-            f"{sky_label} ({_format_number(cloud_cover, 0)}% de nuvens, "
-            f"{_format_number(irradiation, 2)} kWh/m²)."
-        ]
-
-    return [f"O sol chegou normal ({_format_number(irradiation, 2)} kWh/m²)."]
-
-
-def _yield_lines(
-    metrics: ProductionAlertMetrics,
-    assessment: ProductionAlertAssessment,
-    *,
-    rendimento_normal_threshold: Decimal = RENDIMENTO_NORMAL_THRESHOLD,
-) -> list[str]:
-    if assessment.reason not in (
-        ProductionAlertReason.REAL_DROP_SET,
-        ProductionAlertReason.REAL_DROP_SINGLE,
-        ProductionAlertReason.LOW_SUN_AND_LOW_YIELD,
-    ):
-        return []
-    if (
-        metrics.rendimento is None
-        or metrics.rendimento_median is None
-        or metrics.rendimento_median <= 0
-    ):
-        return []
-    relative = metrics.rendimento / metrics.rendimento_median
-    # Must match the threshold `assess_production_alert` actually used to
-    # call the plant-level rendimento "normal" — otherwise a day the
-    # decision tree classified as normal (e.g. relative 0.90, alerting only
-    # because one inverter dropped) renders a plant-wide "abaixo do normal"
-    # line that contradicts the assessment.
-    if relative >= rendimento_normal_threshold:
-        return []
-    drop_percent = (Decimal(1) - relative) * Decimal(100)
-    return [f"Rendimento {_format_number(drop_percent, 0)}% abaixo do normal desta usina."]
-
-
-def _device_lines(assessment: ProductionAlertAssessment) -> list[str]:
-    if assessment.reason not in (
-        ProductionAlertReason.REAL_DROP_SET,
-        ProductionAlertReason.REAL_DROP_SINGLE,
-    ):
-        return []
-    if not assessment.devices:
-        return []
-
-    lines: list[str] = []
-    for device in assessment.devices:
-        serial = html.escape(device.device.serial_number)
-        if device.device.production_kwh is None:
-            # Lost communication for the whole day — never invent a kWh
-            # figure that was not measured (see `DeviceProductionMetrics`).
-            lines.append(f"  {serial}   sem dados hoje")
-            continue
-        production = _format_number(device.device.production_kwh, 1)
-        if device.relative_to_own_median is None:
-            status = "sem histórico"
-        elif device.dropped:
-            drop_percent = (Decimal(1) - device.relative_to_own_median) * Decimal(100)
-            status = f"−{_format_number(drop_percent, 0)}% ▼"
-        else:
-            status = "normal"
-        lines.append(f"  {serial}   {production} kWh   {status}")
-    lines.append("")
-
-    dropped = [device for device in assessment.devices if device.dropped]
-    total = len(assessment.devices)
-    if assessment.reason is ProductionAlertReason.REAL_DROP_SINGLE:
-        lines.append(
-            "Só um inversor caiu — padrão de falha de equipamento ou sombra "
-            "localizada, não sujeira geral. Vale acionar a assistência."
-        )
-    elif total == 1:
-        lines.append(
-            "O único inversor caiu, o que aponta para sujeira ou sombra sobre "
-            "o conjunto — não falha de equipamento."
-        )
-    else:
-        drop_percents = [
-            (Decimal(1) - device.relative_to_own_median) * Decimal(100)
-            for device in dropped
-            if device.relative_to_own_median is not None
-        ]
-        magnitude = (
-            f" (−{_format_number(max(drop_percents), 0)}% cada)" if drop_percents else ""
-        )
-        lines.append(
-            f"Os {total} inversores caíram junto{magnitude}, o que aponta para "
-            "sujeira ou sombra sobre o conjunto — não falha de equipamento."
-        )
-    return lines
-
-
-def _closing_line(reason: ProductionAlertReason, escalated: bool, consecutive_days: int) -> str:
-    if reason is ProductionAlertReason.REAL_DROP_SINGLE:
-        # The device breakdown already closes with an explicit call to
-        # action, so keep this short and only add urgency once escalated.
-        if escalated:
-            return f"Já são {consecutive_days} dias seguidos — vale agir hoje."
-        return "Se repetir amanhã, vale olhar os painéis."
-    if escalated:
-        return f"Já são {consecutive_days} dias seguidos — vale investigar hoje."
-    return "Se repetir amanhã, vale olhar os painéis."
-
-
-def _format_number(value: Decimal, decimals: int) -> str:
-    quantum = Decimal(1).scaleb(-decimals)
-    rounded = value.quantize(quantum, rounding=ROUND_HALF_UP)
-    text = f"{rounded:,.{decimals}f}"
-    text = text.replace(",", "\0").replace(".", ",").replace("\0", ".")
-    return text
 
 
 # --- Data-gathering helpers ---------------------------------------------------
