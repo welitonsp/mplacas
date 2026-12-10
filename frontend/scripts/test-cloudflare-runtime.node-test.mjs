@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { stripTypeScriptTypes } from 'node:module'
-import { Miniflare } from 'miniflare'
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 
 // Miniflare vem do lockfile do Wrangler: mesmo workerd usado pelo dev local.
 // Nenhuma chamada real ao Render, nenhuma credencial de produção.
@@ -31,7 +31,7 @@ export default {
 `
 for (const compatibilityDate of ['2023-02-28', date]) {
   test('workerd health and cookie preservation: ' + compatibilityDate, async () => {
-    const mf = new Miniflare({ modules: true, script: worker, compatibilityDate, cf: false })
+    const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: worker, compatibilityDate, cf: false }))
     try {
       const health = await mf.dispatchFetch('https://site.test/api/health')
       assert.equal(health.status, 200)
