@@ -7,6 +7,7 @@ from datetime import date
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mplacas.data_quality import is_nonnegative_finite, is_valid_daily_energy
 from mplacas.db.models import DailyEnergy, Device, Plant
 from mplacas.photovoltaic.db_models import (
     DailyPvPerformanceRecord,
@@ -44,7 +45,10 @@ async def calculate_and_persist_daily_performance(
     plant = await session.get(Plant, plant_id)
     if plant is None:
         return PerformanceComputationSummary(0, 0, 0, 1, "plant not found")
-    if plant.installed_power_kwp is None or plant.installed_power_kwp <= 0:
+    if (plant.installed_power_kwp is None
+        or not is_nonnegative_finite(plant.installed_power_kwp)
+        or plant.installed_power_kwp <= 0
+    ):
         return PerformanceComputationSummary(0, 0, 0, 1, "plant DC capacity unavailable")
 
     solar_results = (
@@ -61,7 +65,7 @@ async def calculate_and_persist_daily_performance(
     if len(solar_results) > 1:
         return PerformanceComputationSummary(0, 0, 0, 1, "POA climate source is ambiguous")
     solar = solar_results[0]
-    if solar.poa_irradiation_kwh_m2 <= 0:
+    if not is_nonnegative_finite(solar.poa_irradiation_kwh_m2) or solar.poa_irradiation_kwh_m2 <= 0:
         return PerformanceComputationSummary(0, 0, 0, 1, "POA irradiation is zero")
 
     device_rows = (
@@ -102,6 +106,14 @@ async def calculate_and_persist_daily_performance(
         for device in devices
     ):
         return PerformanceComputationSummary(0, 0, 0, 1, "measured energy unavailable")
+
+    if any(
+        device.energy_kwh is not None
+        and device.data_status in {"CONSOLIDATED", "PROVISIONAL", "INCOMPLETE"}
+        and not is_valid_daily_energy(device.energy_kwh)
+        for device in devices
+    ):
+        return PerformanceComputationSummary(0, 0, 0, 1, "invalid measured energy")
 
     result = calculate_daily_performance(
         DailyPerformanceInput(

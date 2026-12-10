@@ -136,3 +136,40 @@ async def test_source_only_change_is_versioned_and_invalid_write_is_rejected() -
             assert row.energy_kwh == Decimal("5")
     finally:
         await engine.dispose()
+
+
+def test_consumers_exclude_invalid_duplicates_and_out_of_period_values() -> None:
+    from mplacas.intelligence.cycle_service import (
+        _consolidated_energy_by_day,
+        _usable_energy_by_day,
+    )
+
+    day = date(2026, 1, 2)
+    a, b, c, d = (uuid4() for _ in range(4))
+    periods = (
+        DeviceOperatingPeriod(a, day),
+        DeviceOperatingPeriod(b, day),
+        DeviceOperatingPeriod(c, day),
+        DeviceOperatingPeriod(d, day - timedelta(days=1), day),
+    )
+    rows = (
+        CycleEnergyReading(a, day, Decimal(5), DataStatus.CONSOLIDATED),
+        CycleEnergyReading(b, day, Decimal("NaN"), DataStatus.CONSOLIDATED),
+        CycleEnergyReading(c, day, Decimal(7), DataStatus.CONSOLIDATED),
+        CycleEnergyReading(c, day, Decimal(7), DataStatus.CONSOLIDATED),
+        CycleEnergyReading(d, day, Decimal(100), DataStatus.CONSOLIDATED),
+    )
+    assert _usable_energy_by_day(rows, periods) == {day: Decimal(5)}
+    assert _consolidated_energy_by_day(rows, periods) == {}
+
+
+def test_existing_quality_engine_handles_nonfinite_observations() -> None:
+    from mplacas.quality.engine import DataQualityEngine, QualityCode as LegacyCode
+
+    day = date(2026, 1, 2)
+    result = DataQualityEngine().assess_daily_energy(
+        production_date=day, energy_kwh=Decimal("NaN"),
+        installed_power_kwp=Decimal(5), today=day,
+    )
+    assert not result.accepted
+    assert LegacyCode.INVALID_ENERGY in result.codes

@@ -15,6 +15,7 @@ from mplacas.intelligence.integrity import (
     DeviceOperatingPeriod,
     expected_devices,
     first_observed_days,
+    usable_day_readings,
 )
 from mplacas.intelligence.production_estimate import reference_yield
 
@@ -40,12 +41,19 @@ def estimate_partial_devices(
     """Prior 30 days, same device, consolidated reference; no future leakage."""
     readings = tuple(rows)
     first = first_observed_days(readings)
+    raw_by_day: dict[date, list[EnergyReading]] = {}
+    for row in readings:
+        raw_by_day.setdefault(row.production_date, []).append(row)
     by_day: dict[date, dict[uuid.UUID, EnergyReading]] = {}
     by_device: dict[uuid.UUID, dict[date, Decimal]] = {}
-    for row in readings:
-        by_day.setdefault(row.production_date, {})[row.device_id] = row
-        if row.status == DataStatus.CONSOLIDATED:
-            by_device.setdefault(row.device_id, {})[row.production_date] = row.energy_kwh
+    for day, day_rows in raw_by_day.items():
+        usable = usable_day_readings(
+            day_rows, day=day, roster=expected_devices(first, day, periods)
+        )
+        by_day[day] = {row.device_id: row for row in usable}
+        for row in usable:
+            if row.status == DataStatus.CONSOLIDATED:
+                by_device.setdefault(row.device_id, {})[day] = row.energy_kwh
 
     total = Decimal(0)
     estimated = unresolved = 0

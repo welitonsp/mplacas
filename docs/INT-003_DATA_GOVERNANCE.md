@@ -20,3 +20,21 @@ exigem regras calibradas por capacidade e vigência, não um teto arbitrário.
 Homologação: CI, PostgreSQL upgrade/downgrade/upgrade, alembic check, testes
 sintéticos e regressão de snapshots. Não executar 0057 em produção ou mesclar
 antes da aprovação. Sem novas dependências ou serviços.
+
+
+## Segundo incremento
+
+A matriz passa a governar os ciclos energéticos, referências consolidadas,
+estimativa por equipamento e diagnóstico de anomalias. Leituras inválidas,
+duplicadas e fora da vigência não entram nas somas medidas. Dados legados
+permanecem intactos. O PR fotovoltaico recusa entradas inválidas; a coleta
+recusa lotes duplicados ou fora do intervalo e totais de medidor inválidos.
+O contrato anterior de qualidade reutiliza as validações canônicas.
+A fonte da leitura integra o fingerprint dos ciclos sem alterar snapshots.
+
+Limites: não confundir teto de armazenamento com capacidade física.
+O limite de rendimento existente é heurístico; calibração histórica por
+capacidade ainda pendente. Não houve mudança de versão do modelo de PR nem
+reprocessamento de resultados persistidos. Outras agregações, como métricas
+por dispositivo e alertas, exigem auditoria adicional antes de declarar
+cobertura universal.

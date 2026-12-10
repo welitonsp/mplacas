@@ -9,9 +9,9 @@ from decimal import Decimal
 from enum import StrEnum
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Protocol
+from typing import Protocol, TypeVar
 
-from mplacas.data_quality import DataQualityError, validate_daily_energy
+from mplacas.data_quality import is_valid_daily_energy
 from mplacas.db.models import DataStatus, Device
 
 
@@ -144,11 +144,29 @@ def assess_device_day(
             if row.status == DataStatus.UNAVAILABLE:
                 quality = DeviceDayQuality.UNAVAILABLE
             else:
-                try:
-                    validate_daily_energy(row.energy_kwh)
-                except DataQualityError:
+                if not is_valid_daily_energy(row.energy_kwh):
                     quality = DeviceDayQuality.INVALID
                 else:
                     quality = DeviceDayQuality(row.status.value)
         entries.append(DeviceQualityEntry(device_id, quality))
     return DayCompleteness(day, tuple(entries), tuple(sorted(grouped.keys() - roster)))
+
+
+_ReadingT = TypeVar("_ReadingT", bound=QualityReading)
+
+
+def usable_day_readings(
+    rows: Iterable[_ReadingT], *, day: date, roster: set[uuid.UUID] | None = None
+) -> tuple[_ReadingT, ...]:
+    """Exclude all duplicate copies, invalid values and out-of-roster readings."""
+    grouped: dict[uuid.UUID, list[_ReadingT]] = {}
+    for row in rows:
+        if row.production_date == day:
+            grouped.setdefault(row.device_id, []).append(row)
+    return tuple(
+        group[0] for device, group in grouped.items()
+        if (roster is None or device in roster)
+        and len(group) == 1
+        and group[0].status != DataStatus.UNAVAILABLE
+        and is_valid_daily_energy(group[0].energy_kwh)
+    )

@@ -12,12 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mplacas.billing.read_repository import ConfirmedBill, ConfirmedBillReadRepository
 from mplacas.core.authorization import PlantScope, UNRESTRICTED_PLANT_SCOPE
 from mplacas.climate.db_models import DailyClimateObservationRecord
+from mplacas.data_quality import is_nonnegative_finite
 from mplacas.db.models import DailyEnergy, DataStatus, Device
 from mplacas.intelligence.device_estimate import estimate_partial_devices
 from mplacas.intelligence.integrity import (
     DeviceOperatingPeriod,
+    assess_device_day,
+    expected_devices,
     first_observed_days,
-    missing_observed_devices,
+    usable_day_readings,
+    DeviceDayQuality,
 )
 from mplacas.intelligence.production_estimate import estimate_cycle_production
 from mplacas.tariffs.service import RESIDENTIAL_B1_CONVENTIONAL, full_tariff_without_taxes
@@ -51,6 +55,7 @@ class CycleEnergyReading:
     production_date: date
     energy_kwh: Decimal
     status: DataStatus
+    source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +67,11 @@ class CycleInputs:
     operating_periods: tuple[DeviceOperatingPeriod, ...] = ()
 
 
-def _usable_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date, Decimal]:
+def _usable_energy_by_day(
+    rows: Sequence[CycleEnergyReading],
+    periods: Sequence[DeviceOperatingPeriod] = (),
+    first: dict[uuid.UUID, date] | None = None,
+) -> dict[date, Decimal]:
     """kWh por dia somando os dispositivos, só nos dias com leitura utilizável.
 
     Dia em que todos os dispositivos estão UNAVAILABLE conta como sem leitura.
@@ -70,14 +79,15 @@ def _usable_energy_by_day(rows: Sequence[CycleEnergyReading]) -> dict[date, Deci
     by_day: dict[date, list[CycleEnergyReading]] = {}
     for row in rows:
         by_day.setdefault(row.production_date, []).append(row)
-    return {
-        day: sum(
-            (r.energy_kwh for r in day_rows if r.status != DataStatus.UNAVAILABLE),
-            Decimal("0"),
+    observed = first_observed_days(rows) if first is None else first
+    result: dict[date, Decimal] = {}
+    for day, day_rows in by_day.items():
+        usable = usable_day_readings(
+            day_rows, day=day, roster=expected_devices(observed, day, periods)
         )
-        for day, day_rows in by_day.items()
-        if {r.status for r in day_rows} - {DataStatus.UNAVAILABLE}
-    }
+        if usable:
+            result[day] = sum((row.energy_kwh for row in usable), Decimal(0))
+    return result
 
 
 def _consolidated_energy_by_day(
@@ -94,8 +104,7 @@ def _consolidated_energy_by_day(
     return {
         day: sum((r.energy_kwh for r in day_rows), Decimal("0"))
         for day, day_rows in by_day.items()
-        if {r.status for r in day_rows} == {DataStatus.CONSOLIDATED}
-        and not missing_observed_devices(day_rows, first, day, periods)
+        if assess_device_day(day_rows, first, day, periods).fully_consolidated
     }
 
 
@@ -117,7 +126,9 @@ async def _irradiation_by_day(
     ).all()
     result: dict[date, Decimal] = {}
     for record in records:
-        if record.irradiation_kwh_m2 is not None:
+        if record.irradiation_kwh_m2 is not None and is_nonnegative_finite(
+            record.irradiation_kwh_m2
+        ):
             # Mais de uma fonte no mesmo dia: fica a maior (nenhuma é inventada).
             current = result.get(record.observation_date)
             value = Decimal(record.irradiation_kwh_m2)
@@ -204,6 +215,7 @@ async def load_cycle_inputs(
                 DailyEnergy.production_date,
                 DailyEnergy.energy_kwh,
                 DailyEnergy.status,
+                DailyEnergy.source,
             )
             .select_from(Device)
             .outerjoin(
@@ -231,14 +243,14 @@ async def load_cycle_inputs(
     )
     periods = tuple(dict.fromkeys(
         DeviceOperatingPeriod(device_id, start, end)
-        for device_id, start, end, _, _, _ in rows
+        for device_id, start, end, _, _, _, _ in rows
     ))
     return CycleInputs(
         confirmed_bill=confirmed_bill,
         operating_periods=periods,
         readings=tuple(
-            CycleEnergyReading(device_id, production_date, energy, status)
-            for device_id, _, _, production_date, energy, status in rows
+            CycleEnergyReading(device_id, production_date, energy, status, source)
+            for device_id, _, _, production_date, energy, status, source in rows
             if production_date is not None and energy is not None and status is not None
         ),
         irradiation=tuple(sorted(irradiation.items())),
@@ -274,31 +286,39 @@ def analyze_cycle_inputs(
     first = first_observed_days(window_rows)
     partial_device_days = 0
     for day, day_rows in by_date.items():
-        statuses = {row.status for row in day_rows}
-        if DataStatus.PROVISIONAL in statuses:
-            provisional_days += 1
-        partial = bool(statuses - {DataStatus.UNAVAILABLE}) and (
-            missing_observed_devices(day_rows, first, day, inputs.operating_periods)
-            or DataStatus.INCOMPLETE in statuses
+        matrix = assess_device_day(day_rows, first, day, inputs.operating_periods)
+        statuses = {entry.quality for entry in matrix.expected}
+        usable = usable_day_readings(
+            day_rows, day=day, roster=expected_devices(first, day, inputs.operating_periods)
         )
+        if DeviceDayQuality.PROVISIONAL in statuses:
+            provisional_days += 1
+        invalid = bool(matrix.unexpected) or bool(
+            statuses & {DeviceDayQuality.INVALID, DeviceDayQuality.DUPLICATE}
+        )
+        partial = invalid or (bool(usable) and bool(statuses & {
+            DeviceDayQuality.MISSING, DeviceDayQuality.UNAVAILABLE, DeviceDayQuality.INCOMPLETE,
+        }))
         if partial:
             partial_device_days += 1
-        if DataStatus.INCOMPLETE in statuses or partial:
+        if DeviceDayQuality.INCOMPLETE in statuses or partial:
             incomplete_days += 1
-        if DataStatus.UNAVAILABLE in statuses:
+        if DeviceDayQuality.UNAVAILABLE in statuses:
             unavailable_days += 1
-        if statuses - {DataStatus.UNAVAILABLE}:
+        if usable:
             production_days += 1
 
+    irradiation = {day: value for day, value in inputs.irradiation
+                   if is_nonnegative_finite(value)}
     estimate = estimate_cycle_production(
         cycle_days=sorted(cycle_days),
-        measured=_usable_energy_by_day(rows),
-        irradiation=dict(inputs.irradiation),
+        measured=_usable_energy_by_day(rows, inputs.operating_periods, first),
+        irradiation=irradiation,
         reference_measured=_consolidated_energy_by_day(window_rows, inputs.operating_periods),
         meter_generation_kwh=bill.generation_cycle_kwh,
     )
     device_estimate = estimate_partial_devices(
-        window_rows, sorted(cycle_days), dict(inputs.irradiation), inputs.operating_periods
+        window_rows, sorted(cycle_days), irradiation, inputs.operating_periods
     )
     # A meter floor already covers part of an estimated subtotal; never add twice.
     floor = max(Decimal("0"), estimate.meter_floor_kwh - device_estimate.energy_kwh)

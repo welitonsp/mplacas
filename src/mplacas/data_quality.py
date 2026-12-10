@@ -55,3 +55,15 @@ def require_source(source: str) -> str:
     if not normalized or len(normalized) > 40:
         raise DataQualityError(QualityCode.INVALID_SOURCE, "source")
     return normalized
+
+
+def is_nonnegative_finite(value: Decimal | None) -> bool:
+    return isinstance(value, Decimal) and value.is_finite() and value >= 0
+
+
+def is_valid_daily_energy(value: Decimal | None) -> bool:
+    return (
+        isinstance(value, Decimal)
+        and is_nonnegative_finite(value)
+        and value <= MAX_DAILY_ENERGY_KWH
+    )
