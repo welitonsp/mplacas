@@ -23,3 +23,6 @@ reports/private/
 .DS_Store
 .vscode/
 .idea/
+
+/coverage.json
+/coverage.xml

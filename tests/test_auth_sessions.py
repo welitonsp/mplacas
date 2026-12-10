@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 
+import uuid
+from dataclasses import replace
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from mplacas.auth.password import hash_password
 from mplacas.auth.db_models import AuthSessionRecord
-from mplacas.auth.session_service import AuthSessionService, LoginRateLimitService
+from mplacas.auth.session_service import (
+    AuthSessionService,
+    LoginRateLimitService,
+    RotationRejection,
+)
 from mplacas.core.config import get_settings
 from mplacas.core.jwt import decode_token
 from mplacas.core.security import OperationsRole
@@ -120,3 +127,45 @@ async def test_login_rate_limit_locks_and_clears() -> None:
 
         await service.clear(key)
         assert await service.is_locked(key) is False
+
+
+@pytest.mark.asyncio
+async def test_session_service_rejects_unknown_mismatched_and_missing_claims(monkeypatch) -> None:
+    monkeypatch.setenv("MPLACAS_JWT_SECRET", "test-jwt-secret-at-least-32-bytes-long")
+    get_settings.cache_clear()
+    factory = await _factory()
+    try:
+        async with factory() as session:
+            org = OrganizationRecord(name="Tenant", slug="tenant", active=True)
+            session.add(org)
+            await session.flush()
+            user = OperationalUserRecord(
+                organization_id=org.id, name="operator", role="READ", active=True,
+            )
+            session.add(user)
+            await session.flush()
+            service = AuthSessionService(session)
+            token = await service.create(
+                user_id=user.id, organization_id=org.id, ttl_seconds=3600
+            )
+            claims = decode_token(token, expected_type="refresh")
+            for bad_claims in (
+                replace(claims, jti=None),
+                replace(claims, jti=uuid.uuid4()),
+                replace(claims, org_id=uuid.uuid4()),
+            ):
+                assert await service.rotate_session(
+                    token=token, claims=bad_claims, ttl_seconds=3600
+                ) is RotationRejection.DEFINITIVE
+                assert not await service.revoke_presented_family(
+                    token=token, claims=bad_claims
+                )
+            assert not await service.revoke(session_id=uuid.uuid4())
+            assert claims.jti is not None
+            assert await service.revoke(session_id=claims.jti)
+            assert await service.revoke(session_id=claims.jti)
+            assert await service.rotate_session(
+                token=token, claims=claims, ttl_seconds=3600
+            ) is RotationRejection.DEFINITIVE
+    finally:
+        get_settings.cache_clear()

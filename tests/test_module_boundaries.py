@@ -70,3 +70,32 @@ def test_observability_modules_remain_focused() -> None:
     }
 
     assert oversized == {}
+
+
+def test_production_modules_stay_within_modularization_budget() -> None:
+    oversized = {}
+    for directory, suffixes, limit in (
+        ("src/mplacas", {".py"}, 50_000),
+        ("frontend/src", {".ts", ".tsx"}, 30_000),
+    ):
+        for path in Path(directory).rglob("*"):
+            if path.suffix not in suffixes or not path.is_file():
+                continue
+            if ".test." in path.name or ".spec." in path.name:
+                continue
+            if path.stat().st_size > limit:
+                oversized[str(path)] = path.stat().st_size
+    assert oversized == {}
+
+
+def test_job_modules_do_not_import_the_compatibility_facade() -> None:
+    violations = [
+        str(path)
+        for path in Path("src/mplacas/jobs").glob("*.py")
+        if any(
+            line.startswith(("from mplacas.cloud_jobs", "import mplacas.cloud_jobs"))
+            or line.startswith("from mplacas import cloud_jobs")
+            for line in path.read_text(encoding="utf-8").splitlines()
+        )
+    ]
+    assert violations == []
