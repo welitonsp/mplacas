@@ -163,8 +163,18 @@ def test_auth_client_uses_same_origin_credentials_and_csrf_header() -> None:
     # Serialização entre abas (rotação do refresh token).
     assert "navigator.locks" in session
     assert "'mplacas-refresh'" in session
-    # Todas as chamadas de dados também ficam na própria origem.
-    assert api.count("credentials: 'same-origin'") >= 3
+    # Pedido de dados e repetição após refresh mantêm credenciais same-origin.
+    data_fetch = api.split("export async function apiFetch(", 1)[1].split(
+        "export async function fetchExecutiveDashboard(", 1
+    )[0]
+    assert data_fetch.count("credentials: 'same-origin'") == 2
+    # O health check público não precisa de cookie nem de credenciais.
+    warmup = api.split("export function warmUpApi(", 1)[1].split(
+        "type SessionExpiredFn", 1
+    )[0]
+    assert "credentials: 'omit'" in warmup
+    assert "credentials: 'same-origin'" not in warmup
+    assert "signal: deadline.signal" in warmup
     assert "export const API_URL = '/api'" in env
     assert "VITE_API_URL" not in env.split("export const API_URL")[1]
     assert "include'" not in session and "include'" not in api
