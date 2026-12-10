@@ -1,0 +1,91 @@
+import type { AnomalyDailyPoint } from '../lib/dashboard/contracts'
+import { formatNumber, formatShortDate } from '../lib/format'
+import { SEVERITY_DOT, SEVERITY_TEXT, levelLabel, levelSeverity } from '../lib/dashboard/visuals'
+
+export function ProductionHistoryDayDetail({
+  activeDay,
+  activeSeverity,
+  activeAverageDeltaPercent,
+  activeAverageDeltaTone,
+  activeIrradiation,
+  activeYieldValue,
+  activeYieldDeviationPercent,
+  activeTemperature,
+}: {
+  activeDay: AnomalyDailyPoint
+  activeSeverity: ReturnType<typeof levelSeverity>
+  activeAverageDeltaPercent: number | null
+  activeAverageDeltaTone: string
+  activeIrradiation: number | null
+  activeYieldValue: number | null
+  activeYieldDeviationPercent: number | null
+  activeTemperature: number | null
+}) {
+  return (
+    <div
+      className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-[var(--color-surface-sunken)] px-4 py-3 text-[13px] text-[var(--color-text-secondary)]"
+      aria-live="polite"
+    >
+      <span className="inline-flex rounded-full bg-[var(--color-brand-primary-light)] px-2.5 py-1 font-semibold text-[var(--color-brand-primary)]">
+        {formatShortDate(activeDay.date)}
+      </span>
+      <span>
+        Real:{' '}
+        <strong className="text-gray-900 tabular-nums">
+          {formatNumber(activeDay.actual_production_kwh)} kWh
+        </strong>
+      </span>
+      {/* Sem "Baseline esperado (período)" nem "Média da janela exibida":
+          são escalares do recorte inteiro, já rotulados nas linhas do
+          gráfico ("Esperado N", "Média N"). Aqui fica só o que é do dia
+          selecionado (ADR-077, decisão 15). O texto acessível do slider
+          continua dizendo o baseline. */}
+      {activeDay.deviation_percent != null && (
+        <span className={`tabular-nums ${SEVERITY_TEXT[activeSeverity]}`}>
+          Desvio: {formatNumber(activeDay.deviation_percent, 1)}%
+        </span>
+      )}
+      {activeAverageDeltaPercent != null && (
+        <span className={`tabular-nums ${activeAverageDeltaTone}`}>
+          Vs. média: {activeAverageDeltaPercent > 0 ? '+' : ''}
+          {formatNumber(activeAverageDeltaPercent, 0)}%
+        </span>
+      )}
+      <span className={`inline-flex items-center gap-1 font-medium ${SEVERITY_TEXT[activeSeverity]}`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${SEVERITY_DOT[activeSeverity]}`} />
+        {levelLabel(activeDay.level)}
+      </span>
+      {activeIrradiation != null && (
+        <span>
+          Irradiância:{' '}
+          <strong className="text-[var(--color-data-secondary)] tabular-nums">
+            {formatNumber(activeIrradiation, 2)} kWh/m²
+          </strong>
+        </span>
+      )}
+      {activeYieldValue != null && (
+        <span>
+          Rendimento:{' '}
+          <strong className="text-[var(--color-data-secondary)] tabular-nums">
+            {formatNumber(activeYieldValue, 2)} kWh por kWh/m²
+          </strong>{' '}
+          {activeYieldDeviationPercent != null && (
+            <span className="text-gray-500 tabular-nums">
+              ({activeYieldDeviationPercent > 0 ? '+' : ''}
+              {formatNumber(activeYieldDeviationPercent, 0)}% vs. mediana dos 30 dias
+              anteriores)
+            </span>
+          )}
+        </span>
+      )}
+      {activeTemperature != null && (
+        <span>
+          Temperatura média:{' '}
+          <strong className="text-gray-900 tabular-nums">
+            {formatNumber(activeTemperature, 1)} °C
+          </strong>
+        </span>
+      )}
+    </div>
+  )
+}

@@ -43,6 +43,9 @@ const FORBIDDEN_WHITESPACE_INSENSITIVE_SUBSTRINGS = ['-1)', '*100']
 describe('nenhum cálculo de rendimento/desvio de período é reintroduzido no cliente (plano T7)', () => {
   it('a guarda continua lendo os arquivos reais, não vira no-op silencioso', () => {
     expect(() => sourceOf('/lib/dashboard/contracts.ts')).not.toThrow()
+    expect(() => sourceOf('/lib/dashboard/contract-models.ts')).not.toThrow()
+    expect(() => sourceOf('/lib/dashboard/contract-parsers.ts')).not.toThrow()
+    expect(() => sourceOf('/components/ProductionHistoryDayDetail.tsx')).not.toThrow()
     expect(() => sourceOf('/components/YieldCard.tsx')).not.toThrow()
   })
 
@@ -78,8 +81,13 @@ describe('nenhum cálculo de rendimento/desvio de período é reintroduzido no c
   // Frente 2: os dois arquivos onde o valor pronto do backend chega e é
   // consumido — mais prováveis de ganhar de volta um "cálculo rápido" ad hoc
   // mesmo sem reintroduzir os identificadores antigos.
-  it('`contracts.ts` não contém `(r - 1)` nem `* 100` (nem variações de espaçamento)', () => {
-    const collapsed = sourceOf('/lib/dashboard/contracts.ts').replace(/\s+/g, '')
+  it.each([
+    '/lib/dashboard/contracts.ts',
+    '/lib/dashboard/contract-models.ts',
+    '/lib/dashboard/contract-parsers.ts',
+    '/components/ProductionHistoryDayDetail.tsx',
+  ])('%s não contém aritmética de rendimento/desvio', (path) => {
+    const collapsed = sourceOf(path).replace(/\s+/g, '')
     const offenders = FORBIDDEN_WHITESPACE_INSENSITIVE_SUBSTRINGS.filter((forbidden) =>
       collapsed.includes(forbidden)
     )

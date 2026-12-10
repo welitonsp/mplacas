@@ -46,3 +46,15 @@ permanecem para etapas separadas de avaliação e refatoração.
 - Preservados contratos, gates de fabricante, mensagens de erro e algoritmos de formatação.
 - Router: 1164 → 1065 linhas; PDF: 1384 → 912 linhas.
 - Testes de identidade de imports, gate de fabricantes e formatação; suíte golden permanece obrigatória.
+
+## Etapa 5: módulos de produção do frontend
+
+- Contratos do dashboard separados em modelos e parsers, com barrel compatível.
+- Detalhes do dia selecionado extraídos de ProductionHistoryChart.
+- Formulário de instalação e controles comuns extraídos de PlantSetupPage.
+- Guarda de aritmética de domínio cobre os módulos extraídos.
+- Inventário de tamanho: sem arquivos Python de produção acima de 50.000 bytes
+  nem TS/TSX de produção acima de 30.000 bytes neste conjunto de mudanças.
+  Arquivos de teste excluídos desse indicador. Esses limites são critérios
+  operacionais adotados nesta refatoração, não prova isolada de qualidade.
+- Encerramento depende de CI integral e revisão final dos contratos e testes.
