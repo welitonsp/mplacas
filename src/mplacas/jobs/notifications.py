@@ -1,0 +1,123 @@
+"""Operational notifications routines, with explicit runtime dependencies."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Awaitable, Callable
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from mplacas.core.config import Settings
+from mplacas.alerts.job import AlertJobSummary
+from mplacas.alerts.telegram import TelegramAlertProvider as TelegramProvider
+from mplacas.jobs.public_log import OperatorError
+
+
+async def run_daily_digest(
+    *,
+    target_date: str | None,
+    now: datetime | None = None,
+    get_settings: Callable[[], Settings],
+    _resolve_plant_id: Callable[[str], Awaitable[uuid.UUID]],
+    _required_decimal: Callable[[Decimal | None, str], Decimal],
+    _resolve_target_date: Callable[..., date],
+    TelegramAlertProvider: type[TelegramProvider],
+    SessionFactory: async_sessionmaker[AsyncSession],
+    set_platform_context: Callable[[AsyncSession], Awaitable[None]],
+    send_daily_digest: Callable[..., Awaitable[Any]],
+    logger: logging.Logger,
+) -> None:
+    settings = get_settings()
+    plant_name = settings.cloud_job_plant_name
+    if plant_name is None or not plant_name.strip():
+        raise OperatorError("MPLACAS_CLOUD_JOB_PLANT_NAME is required")
+    plant_id = await _resolve_plant_id(plant_name)
+    expected_daily = _required_decimal(
+        settings.cloud_job_expected_daily_production_kwh,
+        "MPLACAS_CLOUD_JOB_EXPECTED_DAILY_PRODUCTION_KWH",
+    )
+    token = settings.telegram_bot_token
+    chat_id = settings.telegram_alert_chat_id
+    if token is None or not chat_id:
+        raise OperatorError("Telegram alert delivery must be configured for daily digest")
+
+    resolved_date = _resolve_target_date(
+        target_date=target_date,
+        timezone_name=settings.timezone,
+        now=now,
+    )
+    provider = TelegramAlertProvider(
+        bot_token=token.get_secret_value(),
+        chat_id=chat_id,
+        timeout_seconds=settings.request_timeout_seconds,
+    )
+
+    logger.info(
+        "cloud_job_daily_digest_started",
+        extra={"plant_id": str(plant_id), "target_date": resolved_date.isoformat()},
+    )
+    async with SessionFactory() as session:
+        await set_platform_context(session)
+        sent = await send_daily_digest(
+            session,
+            plant_id=plant_id,
+            target_date=resolved_date,
+            expected_daily_production_kwh=expected_daily,
+            provider=provider,
+        )
+    logger.info(
+        "cloud_job_daily_digest_completed",
+        extra={
+            "plant_id": str(plant_id),
+            "target_date": resolved_date.isoformat(),
+            "sent": sent,
+        },
+    )
+
+
+async def run_outbox_dispatch(
+    *,
+    get_settings: Callable[[], Settings],
+    TelegramAlertProvider: type[TelegramProvider],
+    SessionFactory: async_sessionmaker[AsyncSession],
+    set_platform_context: Callable[[AsyncSession], Awaitable[None]],
+    dispatch_due_alert_outbox: Callable[..., Awaitable[AlertJobSummary]],
+    _destination_ref: Callable[[str], str],
+    logger: logging.Logger,
+) -> AlertJobSummary:
+    settings = get_settings()
+    token = settings.telegram_bot_token
+    chat_id = settings.telegram_alert_chat_id
+    if token is None or not chat_id:
+        raise OperatorError("Telegram alert delivery must be configured for outbox dispatch")
+    provider = TelegramAlertProvider(
+        bot_token=token.get_secret_value(),
+        chat_id=chat_id,
+        timeout_seconds=settings.request_timeout_seconds,
+    )
+    async with SessionFactory() as session:
+        await set_platform_context(session)
+        summary = await dispatch_due_alert_outbox(
+            session,
+            provider=provider,
+            destination_ref=_destination_ref(chat_id),
+            limit=settings.outbox_dispatch_batch_size,
+            max_attempts=settings.outbox_max_attempts,
+            stale_after=timedelta(minutes=settings.outbox_stale_lock_timeout_minutes),
+        )
+    logger.info(
+        "cloud_job_outbox_dispatch_completed",
+        extra={
+            "evaluated": summary.evaluated,
+            "sent": summary.sent,
+            "skipped": summary.skipped,
+            "failed": summary.failed,
+        },
+    )
+    if summary.failed:
+        raise OperatorError("one or more outbox deliveries failed")
+    return summary
