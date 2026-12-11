@@ -243,6 +243,9 @@ jobs:
       - name: Test Cloudflare runtime compatibility (offline)
         working-directory: frontend
         run: node --test scripts/test-cloudflare-runtime.node-test.mjs
+      - name: Test visual-change approval decision (offline)
+        working-directory: frontend
+        run: node --test scripts/visual-decision.node-test.mjs
       - name: Build
         run: npm run build
       - name: Compile Pages Function

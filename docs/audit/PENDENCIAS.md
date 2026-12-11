@@ -3,7 +3,7 @@
 ## Exigem ação ou decisão do dono
 
 1. **Deploy do backend.** Homologado (ver EVIDENCIAS.md). Render → `mplacas-api` → Manual Deploy → *Deploy latest commit* (`0f23eb4`). Depois: conferir `/ready`, `/health` e os logs; em seguida avançar os oito pins dos workflows de produção de `ed322d7` para o SHA publicado, em PR próprio, como no #350.
-2. **Política de aprovação de mudança visual intencional (MPL-011).** A regressão visual é obrigatória e não tem bypass; toda tela nova reprova. Bloqueia a interface do INT-014 (#362, só as duas capturas da aba Técnica mudaram) e a tela de cadastro do DQ-003. Proposta: rótulo `visual-change-approved`, aplicado só pelo dono depois de ver as capturas do PR, faz o job publicar a evidência e passar; sem o rótulo, segue reprovando.
+2. **Aprovar as capturas do #362 (INT-014).** Política MPL-011 aprovada e implementada (PR de política). Abrir o artefato `visual-regression-evidence` do #362, conferir as duas capturas da aba Técnica e, se estiverem corretas, aplicar o rótulo `visual-change-approved`. A aprovação vale só para o commit visto: depois de qualquer push, remova e reaplique.
 3. **INT-001.** Fornecer o relatório original dos 22 achados ou autorizar uma nova auditoria, identificada como nova.
 4. **MPL-004.** Definir o que "cache" cobria.
 

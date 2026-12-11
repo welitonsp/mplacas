@@ -14,7 +14,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | MPL-008 | Saturação autenticação | Revalidado 11/12 — `BoundedSemaphore(4)` (`auth/password.py:20`); 503 retentável testado (`test_auth_cookie_session.py:1018`) |
 | MPL-009 | Modularização | Revalidado 11/12 — `test_cloud_jobs_modules.py`, `contract-module-boundaries.test.ts` |
 | MPL-010 | Cobertura de testes | Revalidado 11/12 — gate `scripts/check_risk_coverage.py` no CI (`ci.yml:87`), job `quality` verde |
-| MPL-011 | Regressão visual | Revalidado 11/12 — workflow `visual-regression` verde nos PRs #354, #327, #356 |
+| MPL-011 | Regressão visual | Revalidado 11/12 — workflow `visual-regression` verde nos PRs #354, #327, #356. Política de mudança intencional aprovada pelo dono (rótulo `visual-change-approved`, só pelo dono, vale só no evento de aplicação e para o commit visto, aprova só diferença medida) |
 | MPL-012 | Cold start | Revalidado 11/12 — aquecimento da API testado (`test_frontend_auth_contract.py:172`) |
 | MPL-013 | Segurança dependências | Revalidado 11/12 — `npm audit` 0 (job frontend) e `pip-audit` sem vulnerabilidade conhecida |
 
@@ -25,10 +25,10 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | INT-003 | Parcial; #349–352 |
 | DQ-001 | Entrega incremental #349; revalidar |
 | DQ-002 | Parcial; inventário de 10 entradas feito (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB (#357) |
-| DQ-003 | Parcial: cadastro administrativo por API com validação de unidade e consistência (#364); calibração só com evidência comprovada (o banco de produção não foi consultado para confirmar se há alguma). Tela de cadastro aguardando política visual (MPL-011) |
+| DQ-003 | Parcial: cadastro administrativo por API com validação de unidade e consistência (#364); calibração só com evidência comprovada (o banco de produção não foi consultado para confirmar se há alguma). Tela de cadastro a construir (política MPL-011 implementada) |
 | DQ-004 | Concluído no código: relatórios novos gravam a linhagem (#359) e as exportações PDF/Excel/CSV a exibem (#363). Snapshots anteriores seguem sem linhagem por imutabilidade (decisão). Operacional pendente: deploy do backend |
 | DQ-005 | Parcial avançado; varredura de todos os consumidores de energia diária feita, única exceção corrigida no #360. Sem SQL textual sobre energia diária em `src/`. Resta a calibração por capacidade histórica (DQ-003) |
-| INT-014 | Parcial: backend `GET /energy/backtest/latest` (#361, ADR-103, `INT_014_V1`). Interface pronta em branch, bloqueada pela política de aprovação de mudança visual (MPL-011) |
+| INT-014 | Parcial: backend `GET /energy/backtest/latest` (#361, ADR-103, `INT_014_V1`). Interface pronta em #362, aguardando o dono aprovar as capturas pela política MPL-011 |
 
 
 ## Consolidação final — 11/12/2026 (main `0f23eb4`)
