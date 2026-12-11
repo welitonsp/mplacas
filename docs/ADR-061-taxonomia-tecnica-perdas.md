@@ -54,3 +54,14 @@ elevar clipping, sombra e indisponibilidade a alta confiança serão necessário
 intervalos de 5–15 minutos. Sensores de sujeira ou registros de limpeza são necessários para confirmar
 soiling. SOL-06 deverá validar thresholds e falsos positivos/negativos em datasets revisados por
 especialista.
+
+## Adendo V2 (INT-AUD-2026-12 E-02, 11/12/2026)
+
+`MPLACAS_DAILY_LOSS_TAXONOMY_V2` calcula o déficit diário como PR bruto do dia contra a mediana
+bruta da baseline V2 (ADR-060, adendo V2), ou seja, os dois lados na mesma base. Na V1 o dia era
+comparado em base corrigida sempre que havia temperatura.
+
+Efeito declarado: o déficit inclui a anomalia térmica do dia em relação à mediana sazonal. Um dia
+claro bem mais quente que o normal do mês pode cruzar −3% e marcar `SOILING` `POSSIBLE` na estação
+seca, e a limitação de `SOILING` diz isso. Descontar a anomalia térmica fica para o achado E-13. A
+categoria `TEMPERATURE` não muda: continua comparando o PR corrigido e o bruto do mesmo dia.

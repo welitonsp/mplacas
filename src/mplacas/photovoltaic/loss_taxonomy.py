@@ -235,7 +235,7 @@ def _soiling(
             EvidenceLevel.POSSIBLE,
             _round(abs(shortfall)),
             ("EXTENDED_DRY_PERIOD", "ROBUST_BASELINE_SHORTFALL"),
-            "rain history is a proxy; cleaning events and soiling sensors are unavailable",
+            "rain is a proxy, no cleaning or soiling sensor; shortfall includes thermal anomaly",
         )
     return LossAssessment(
         LossCategory.SOILING,

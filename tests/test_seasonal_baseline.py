@@ -285,3 +285,77 @@ async def test_seasonal_baseline_service_persists_idempotent_snapshot() -> None:
         assert record.assumptions_json["future_observations"] == "EXCLUDED"
 
     await engine.dispose()
+
+
+async def _bootstrap_fixture():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    session = factory()
+    session.add(
+        OrganizationRecord(
+            id=DEFAULT_ORGANIZATION_ID,
+            name="Default",
+            slug="default-seasonal-bootstrap",
+            active=True,
+        )
+    )
+    plant = Plant(name="Seasonal bootstrap plant")
+    session.add(plant)
+    await session.flush()
+    # Junho tem histórico de dois anos; julho de 2025 só tem três dias.
+    dated_ratios = (
+        [(date(2024, 6, day), "0.8000") for day in range(1, 31)]
+        + [(date(2025, 6, day), "0.7600") for day in range(2, 21)]
+        + [(date(2025, 7, day), "0.7600") for day in range(1, 4)]
+    )
+    for day, ratio in dated_ratios:
+        session.add_all(
+            [_performance_record(plant.id, day, ratio), _solar_record(plant.id, day)]
+        )
+    await session.flush()
+    return engine, session, plant
+
+
+@pytest.mark.asyncio
+async def test_new_model_version_seeds_previous_month_snapshot() -> None:
+    """INT-AUD-2026-12 R2: sem snapshot da versão atual, o mês anterior é
+    calculado antes, para a expectativa não sumir até o mês corrente juntar
+    dias de céu limpo."""
+    engine, session, plant = await _bootstrap_fixture()
+    try:
+        summary = await calculate_and_persist_seasonal_baseline(
+            session, plant_id=plant.id, observation_date=date(2025, 7, 3)
+        )
+        assert summary.skipped == 1  # julho ainda sem amostras
+
+        records = (await session.scalars(select(SeasonalPvBaselineRecord))).all()
+        assert [r.observation_date for r in records] == [date(2025, 6, 30)]
+        assert records[0].baseline_model_version == BASELINE_MODEL_VERSION
+        assert records[0].baseline_median_performance_ratio == Decimal("0.8000")
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_does_not_run_once_current_version_exists() -> None:
+    engine, session, plant = await _bootstrap_fixture()
+    try:
+        seeded = await calculate_and_persist_seasonal_baseline(
+            session, plant_id=plant.id, observation_date=date(2025, 6, 25)
+        )
+        assert seeded.inserted == 1
+
+        await calculate_and_persist_seasonal_baseline(
+            session, plant_id=plant.id, observation_date=date(2025, 7, 3)
+        )
+
+        dates = (
+            await session.scalars(select(SeasonalPvBaselineRecord.observation_date))
+        ).all()
+        assert dates == [date(2025, 6, 25)]  # sem 30/06: já havia snapshot V2
+    finally:
+        await session.close()
+        await engine.dispose()

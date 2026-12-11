@@ -219,8 +219,10 @@ def test_missing_temperature_does_not_fake_soiling_or_unexplained_loss() -> None
 
 
 def test_day_with_temperature_is_compared_on_the_raw_basis() -> None:
-    """E-02: a V1 comparava o PR corrigido do dia (0,80) com a linha de base e
-    escondia o déficit bruto de 10% (0,72 contra 0,80). Mesma base agora."""
+    """E-02: dia e linha de base na mesma base (PR bruto). O déficit bruto de 10%
+    (0,72 contra a mediana bruta 0,80) inclui a anomalia térmica do dia frente à
+    mediana sazonal, e a limitação de SOILING declara isso (descontar a anomalia
+    térmica é o achado E-13)."""
     result = _by_category(
         _input(
             performance_ratio=Decimal("0.7200"),
@@ -234,3 +236,4 @@ def test_day_with_temperature_is_compared_on_the_raw_basis() -> None:
     soiling = result[LossCategory.SOILING]
     assert soiling.evidence_level == EvidenceLevel.POSSIBLE
     assert soiling.estimated_loss_percent == Decimal("10.00")
+    assert "thermal anomaly" in (soiling.limitation or "")

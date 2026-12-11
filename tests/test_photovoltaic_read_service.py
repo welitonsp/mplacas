@@ -220,7 +220,7 @@ def _baseline_row(
         observation_date=observation_date,
         baseline_model_version=BASELINE_MODEL_VERSION,
         performance_model_version=PERFORMANCE_MODEL_VERSION,
-        metric_nature="TEMPERATURE_CORRECTED_PR_PREFERRED",
+        metric_nature="RAW_PR_MODELED_POA",
         clear_sky_index_nature="EMPIRICAL_SEASONAL_POA_P90",
         season_key="MONTH_07",
         reference_start_date=date(2026, 7, 1),
