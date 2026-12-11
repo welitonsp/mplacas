@@ -32,3 +32,41 @@ Verified dates are editable by a tenant-scoped administrator through PATCH /plan
 ## Release gate
 
 The PostgreSQL integration job upgrades the isolated database, downgrades the new additive migration to 0055, upgrades again, checks metadata and asserts the exact revision, nullable columns and named check constraint. This is a schema round trip on synthetic infrastructure, not a claim that discarding populated date columns preserves them. Production migration is explicitly manual (migrate.yml) and must precede any backend rollout that selects the new columns. No production migration is authorized by isolated CI alone. Old report payloads and checksums must remain unchanged. Do not merge into a branch that triggers automatic backend rollout until the schema-first release sequence is confirmed.
+
+## Auditoria de 11/12/2026 — períodos múltiplos e histórico de potência
+
+### Vários períodos de operação (desativação e reativação)
+
+Estado verificado no código: cada inversor tem um único intervalo verificado
+(`active_from` inclusive, `retired_on` exclusivo), usado por `expected_devices`,
+`assess_device_day`, `usable_day_readings`, desempenho diário e alertas.
+
+| Situação | Comportamento atual |
+|---|---|
+| Inversor dentro do período sem leitura | `MISSING` (ausência de telemetria), dia não consolidado |
+| Inversor fora do período | Não é esperado (equipamento inativo), não conta como falta |
+| Leitura de inversor fora do período (reativado) | Marcada como inesperada; fica fora dos totais utilizáveis e o dia não consolida; nada é inventado |
+| Gravar período que contradiz leituras existentes | 409 |
+
+**Decisão: não implementar períodos múltiplos agora.** Exige tabela nova e DDL em
+produção, e não há evidência de inversor desativado e reativado no MPlacas. O
+comportamento atual falha de forma segura (exclui, não inventa). Gatilho para
+implementar: o primeiro caso real de reativação.
+
+### Mudança de potência ao longo do tempo (ampliação, troca de inversor)
+
+| Consumidor | Usa potência | Efeito de uma ampliação |
+|---|---|---|
+| PR diário (`daily_pv_performance`) | DC gravada no registro do dia | **Corrigido:** recalcular um dia já gravado usava a DC atual e reescrevia o PR do passado. Agora o recálculo (energia consolidada depois, POA corrigido) continua atualizando energia, disponibilidade e PR, mas sobre a DC gravada no dia |
+| Disponibilidade e capacidade de reporte do dia | DC atual de cada inversor | Risco residual: recalcular um dia antigo depois de trocar ou acrescentar inversor usa a capacidade de hoje dos inversores (pode marcar divergência DC usina × inversores). O PR e o rendimento usam a DC do dia |
+| Linha de base sazonal | Lê os registros de PR gravados | Coerente: cada dia normalizado pela própria DC |
+| Taxonomia de perdas | DC do registro do dia × AC **atual** da usina | Risco residual: depois de uma troca de inversor, a razão DC/AC de dias antigos mistura DC da época com AC atual. A AC tem vigência própria só na evidência DQ-003, que este serviço ainda não usa |
+| Motores `AnomalyEngine` e `DataQualityEngine` com `installed_power_kwp` | Sem chamador em produção (só testes) | Sem efeito; o fluxo de anomalias em uso não depende de potência |
+| Produção esperada | DC atual, para frente | Correto |
+| Backtesting INT-014 | kWh por irradiação da observação climática diária, sem DC | Uma ampliação aparece como erro maior no ciclo da mudança: honesto, não recalculado |
+| Relatórios e snapshots | Gravados | Não são reescritos |
+
+Risco residual: não há histórico temporal de DC. Corrigir uma potência digitada
+errada vale para os dias novos; dias já calculados mantêm a DC com que foram
+calculados (sem DC da usina, nada é recalculado: falha fechada) (a correção não se propaga ao passado sem reprocessamento deliberado,
+removendo o registro do dia).

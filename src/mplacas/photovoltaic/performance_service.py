@@ -45,12 +45,13 @@ async def calculate_and_persist_daily_performance(
     plant = await session.get(Plant, plant_id)
     if plant is None:
         return PerformanceComputationSummary(0, 0, 0, 1, "plant not found")
+    # Fail-closed como antes: sem DC válida da usina nada é calculado, nem
+    # recalculado (os outros consumidores também tratariam a usina como sem DC).
     if (plant.installed_power_kwp is None
         or not is_nonnegative_finite(plant.installed_power_kwp)
         or plant.installed_power_kwp <= 0
     ):
         return PerformanceComputationSummary(0, 0, 0, 1, "plant DC capacity unavailable")
-
     solar_results = (
         await session.scalars(
             select(DailySolarModelResultRecord).where(
@@ -67,6 +68,27 @@ async def calculate_and_persist_daily_performance(
     solar = solar_results[0]
     if not is_nonnegative_finite(solar.poa_irradiation_kwh_m2) or solar.poa_irradiation_kwh_m2 <= 0:
         return PerformanceComputationSummary(0, 0, 0, 1, "POA irradiation is zero")
+
+    existing = await session.scalar(
+        select(DailyPvPerformanceRecord).where(
+            DailyPvPerformanceRecord.plant_id == plant_id,
+            DailyPvPerformanceRecord.observation_date == observation_date,
+            DailyPvPerformanceRecord.solar_model_version == solar.model_version,
+            DailyPvPerformanceRecord.performance_model_version
+            == PERFORMANCE_MODEL_VERSION,
+        )
+    )
+    # INT-002 (histórico de potência): um dia já calculado mantém a potência DC
+    # da época. Recalcular (energia consolidada depois, POA corrigido) atualiza
+    # energia, disponibilidade e PR, mas sobre a DC gravada no dia, nunca sobre a
+    # atual: uma ampliação posterior não reescreve o PR do passado.
+    dc_capacity_kwp = (
+        existing.dc_capacity_kwp
+        if existing is not None
+        and is_nonnegative_finite(existing.dc_capacity_kwp)
+        and existing.dc_capacity_kwp > 0
+        else plant.installed_power_kwp
+    )
 
     device_rows = (
         await session.execute(
@@ -119,7 +141,7 @@ async def calculate_and_persist_daily_performance(
         DailyPerformanceInput(
             plant_id=str(plant_id),
             observation_date=observation_date,
-            plant_dc_capacity_kwp=plant.installed_power_kwp,
+            plant_dc_capacity_kwp=dc_capacity_kwp,
             poa_irradiation_kwh_m2=solar.poa_irradiation_kwh_m2,
             temperature_adjusted_poa_equivalent_kwh_m2=(
                 solar.temperature_adjusted_poa_equivalent_kwh_m2
@@ -136,7 +158,7 @@ async def calculate_and_persist_daily_performance(
         "uncertainty_percent": None,
         "uncertainty_nature": UNCERTAINTY_NATURE,
         "measured_energy_kwh": result.measured_energy_kwh,
-        "dc_capacity_kwp": plant.installed_power_kwp,
+        "dc_capacity_kwp": dc_capacity_kwp,
         "poa_irradiation_kwh_m2": solar.poa_irradiation_kwh_m2,
         "final_yield_kwh_per_kwp": result.final_yield_kwh_per_kwp,
         "reference_yield_hours": result.reference_yield_hours,
@@ -158,15 +180,6 @@ async def calculate_and_persist_daily_performance(
             "availability_basis": AVAILABILITY_NATURE,
         },
     }
-    existing = await session.scalar(
-        select(DailyPvPerformanceRecord).where(
-            DailyPvPerformanceRecord.plant_id == plant_id,
-            DailyPvPerformanceRecord.observation_date == observation_date,
-            DailyPvPerformanceRecord.solar_model_version == solar.model_version,
-            DailyPvPerformanceRecord.performance_model_version
-            == PERFORMANCE_MODEL_VERSION,
-        )
-    )
     if existing is None:
         session.add(
             DailyPvPerformanceRecord(
