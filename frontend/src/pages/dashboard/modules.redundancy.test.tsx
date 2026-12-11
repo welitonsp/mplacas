@@ -39,6 +39,11 @@ function installApiMock() {
     fetchPendingBills: vi.fn(async () => jsonResponse({ count: 0, items: [] })),
     fetchPlantNow: vi.fn(async () => jsonResponse({ detail: 'plant_now_unavailable' }, 404)),
     fetchPlantSetup: vi.fn(async () => jsonResponse(plantSetupCompletePayload)),
+    // ADR-103: a aba Técnica carrega a seção INT-014 sob demanda; sem este mock a
+    // renderização quebrava conforme o tempo do carregamento (falha intermitente).
+    fetchBacktest: vi.fn(async () =>
+      jsonResponse({ plant_id: 'p', model_version: 'INT_014_V1', cycles_evaluated: 0, series: [] }),
+    ),
     uploadBillPdf: vi.fn(async () => jsonResponse({})),
     confirmBill: vi.fn(async () => jsonResponse({})),
     rejectBill: vi.fn(async () => jsonResponse({})),
