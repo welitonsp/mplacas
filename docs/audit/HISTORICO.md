@@ -9,3 +9,4 @@
 11/12/2026 (11h30): #357 mesclado (`8560d52`), CI da main aprovado. MPL-002 concluído: proteção da `main` criada pelo dono e conferida pela API.
 
 11/12/2026 (tarde): DQ-004 — relatórios novos passam a gravar a linhagem das entradas (#359); construtor do relatório lê cada ciclo uma vez.
+11/12/2026 (tarde): #359 mesclado (`0e1ca4c`). DQ-005: varredura de consumidores de energia diária; conflito de datas de operação passa a ignorar leituras inválidas (#360).

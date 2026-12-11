@@ -27,5 +27,5 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | DQ-002 | Parcial; inventário de 10 entradas feito (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB (#357) |
 | DQ-003 | Entrega incremental #349; revalidar |
 | DQ-004 | Parcial avançado; relatórios novos gravam a linhagem das entradas (#359, `DQ_004_V1`). Resta: snapshots anteriores sem linhagem (imutáveis por decisão), exportações sem o bloco |
-| DQ-005 | Aberto; cobertura transversal |
+| DQ-005 | Parcial avançado; varredura de todos os consumidores de energia diária feita, única exceção corrigida no #360. Sem SQL textual sobre energia diária em `src/`. Resta a calibração por capacidade histórica (DQ-003) |
 | INT-014 | Prioridade histórica; status não confirmado |
