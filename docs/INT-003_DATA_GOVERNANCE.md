@@ -275,3 +275,21 @@ se aplica. DC (módulos) e AC (inversor) nunca são tratados como a mesma
 grandeza; a DC só limita a ordem de grandeza plausível. Sem evidência
 cadastrada, continua não existindo teto físico (calibração condicionada a dado
 comprovado). Sobreposição de períodos continua 409.
+
+## Incremento DQ-002 — auditoria do cadastro de usina e inversor (11/12/2026)
+
+Varredura dos caminhos que gravam a configuração técnica: `PATCH
+/plants/{id}/technical-configuration` (tela Minha usina), criação de usina
+confirmada a partir do app da marca e preenchimento automático (`autofill`).
+
+| Verificação | Resultado |
+|---|---|
+| NaN, ±infinito, negativos, zero, excesso de casas (API) | Já rejeitados pelos esquemas (`gt=0`, `max_digits`, `decimal_places`; Pydantic recusa não finitos). Conferido com testes de borda |
+| Unidades | API em kWp (DC) e kW (AC), nomes de campo explícitos; parser das marcas recebe a unidade fixa de cada fonte (W na Growatt, kW na OpenAPI) |
+| **Parser das marcas** | **Defeito corrigido.** Lia só o primeiro trecho numérico: `"5.5e3"` kW virava 5,5; `"1.234,5"` virava 1,234; `"1e400"` virava 1. Agora lê o número inteiro (com expoente) e devolve `None` para formato ambíguo (milhar, dois números) |
+| **Data de comissionamento** | **Defeito corrigido.** A tela bloqueava mês futuro, a API não. Define o regime da Lei 14.300 (art. 27) e os meses do investidor: agora `422 commissioned_on_in_future`, comparado ao dia local da usina, antes de qualquer alteração |
+| AC × DC na usina e no inversor | **Sem limite, por decisão.** A potência nominal AC do inversor pode legitimamente superar a DC (inversor comprado para ampliação). A regra `MAX_AC_OVER_DC` do #364 continua só na evidência de saída máxima, que não pode exceder o que as placas entregam. Inversor folgado só deixa de atribuir perda por corte |
+| Duplicidade | `devices` único por (`provider`, `serial_number`); payload rejeita `device_id` repetido |
+| Isolamento | Escrita exige ADMIN; inversor buscado com `plant_id` da usina; testes de outro inquilino e de inversor alheio já existentes |
+| Persistência | `CHECK (> 0)` em usina e inversor. Risco residual: no PostgreSQL `'NaN'::numeric > 0` é verdadeiro; todos os caminhos de escrita barram NaN na aplicação. Endurecer exigiria DDL em produção sem necessidade atual |
+| Registros existentes | Regras novas valem só na gravação; nada é reprocessado |

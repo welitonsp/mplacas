@@ -297,6 +297,27 @@ def test_foreign_device_rejects_entire_technical_update(
     assert asyncio.run(_audit_events(factory)) == []
 
 
+def test_future_commissioning_date_is_rejected_and_leaves_plant_untouched(
+    tenancy_setup, client: TestClient
+) -> None:
+    """DQ-002: o regime legal (Lei 14.300, art. 27) e o painel do investidor
+    partem desta data; a tela já impede o futuro, a API passa a impedir também."""
+    factory, _, _, token_a_admin, _, _ = tenancy_setup
+    response = client.patch(
+        f"/plants/{PLANT_A}/technical-configuration",
+        headers={"Authorization": f"Bearer {token_a_admin}"},
+        json={"dc_capacity_kwp": "20.000", "commissioned_on": "2999-01-01"},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": "commissioned_on_in_future"}
+
+    plant = asyncio.run(_reload_plant(factory, PLANT_A))
+    assert plant is not None
+    assert plant.installed_power_kwp is None
+    assert plant.commissioned_on is None
+    assert asyncio.run(_audit_events(factory)) == []
+
+
 def test_technical_configuration_is_tenant_and_role_scoped(
     tenancy_setup, client: TestClient
 ) -> None:

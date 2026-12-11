@@ -25,7 +25,15 @@ from mplacas.plants.schemas import (
     PlantLocationUpdateRequest,
     PlantTechnicalConfigurationUpdateRequest,
 )
-from mplacas.plants.service import DeviceNotFoundError, PlantNotFoundError, PlantService
+from mplacas.plants.service import (
+    CommissioningDateInFutureError,
+    DeviceNotFoundError,
+    PlantNotFoundError,
+    PlantService,
+    plant_local_today,
+)
+
+TODAY = date(2026, 12, 11)
 
 ORG_A = uuid.UUID("00000000-0000-0000-0000-00000000a001")
 ORG_B = uuid.UUID("00000000-0000-0000-0000-00000000b001")
@@ -122,7 +130,7 @@ async def test_update_technical_configuration_applies_only_fields_sent(session):
         {"array_tilt_degrees": "12.50", "module_technology": "THIN_FILM"}
     )
 
-    await service.update_technical_configuration(plant, payload)
+    await service.update_technical_configuration(plant, payload, today=TODAY)
     view = await service.technical_configuration(plant)
 
     assert view.array_tilt_degrees == Decimal("12.50")
@@ -144,7 +152,7 @@ async def test_update_technical_configuration_maps_dc_capacity_and_devices(sessi
         }
     )
 
-    await service.update_technical_configuration(plant, payload)
+    await service.update_technical_configuration(plant, payload, today=TODAY)
     view = await service.technical_configuration(plant)
 
     assert plant.installed_power_kwp == Decimal("6.600")
@@ -163,11 +171,38 @@ async def test_update_technical_configuration_rejects_device_from_other_plant(se
     )
 
     with pytest.raises(DeviceNotFoundError):
-        await service.update_technical_configuration(plant, payload)
+        await service.update_technical_configuration(plant, payload, today=TODAY)
 
     foreign_device = await session.get(Device, DEVICE_B1)
     assert foreign_device is not None
     assert foreign_device.dc_capacity_kwp is None
+
+
+async def test_update_technical_configuration_rejects_future_commissioning(session):
+    service = PlantService(session)
+    plant = await service.get(PLANT_A2)
+    payload = PlantTechnicalConfigurationUpdateRequest.model_validate(
+        {"array_tilt_degrees": "30.00", "commissioned_on": "2026-12-12"}
+    )
+
+    with pytest.raises(CommissioningDateInFutureError):
+        await service.update_technical_configuration(plant, payload, today=TODAY)
+
+    # Rejected before any mutation: nothing else from the payload applied.
+    assert plant.array_tilt_degrees != Decimal("30.00")
+    assert plant.commissioned_on is None
+
+
+async def test_update_technical_configuration_accepts_commissioning_today(session):
+    service = PlantService(session)
+    plant = await service.get(PLANT_A2)
+    payload = PlantTechnicalConfigurationUpdateRequest.model_validate(
+        {"commissioned_on": "2026-12-11"}
+    )
+
+    await service.update_technical_configuration(plant, payload, today=TODAY)
+
+    assert plant.commissioned_on == date(2026, 12, 11)
 
 
 async def test_update_financial_configuration_can_clear_a_field(session):
@@ -239,3 +274,13 @@ async def test_setup_status_counts_confirmed_and_pending_bills(session):
     done = {item.key.value: item.done for item in status.items}
     assert done["CONFIRMED_BILL"] is True
     assert done["DC_CAPACITY"] is False
+
+
+def test_plant_local_today_uses_plant_timezone_with_safe_fallback():
+    from datetime import UTC, datetime
+
+    instant = datetime(2026, 12, 12, 1, 30, tzinfo=UTC)  # 22h30 do dia 11 em Brasília
+    assert plant_local_today("America/Sao_Paulo", now=instant) == date(2026, 12, 11)
+    assert plant_local_today("Asia/Tokyo", now=instant) == date(2026, 12, 12)
+    assert plant_local_today("Not/AZone", now=instant) == date(2026, 12, 11)
+    assert plant_local_today(None, now=instant) == date(2026, 12, 11)

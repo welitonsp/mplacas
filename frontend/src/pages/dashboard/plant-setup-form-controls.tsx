@@ -27,7 +27,17 @@ export function toInput(value: string | null): string {
 export async function saveErrorMessage(response: Response): Promise<string> {
   if (response.status === 403) return 'Seu perfil não tem permissão para alterar os dados da usina.'
   if (response.status === 404) return 'Usina não encontrada.'
-  if (response.status === 422) return 'Algum valor está fora do permitido. Revise os campos e tente de novo.'
+  if (response.status === 422) {
+    // Códigos de regra de negócio vêm como texto em `detail`; erros de esquema
+    // vêm como lista e ficam na mensagem genérica.
+    const detail = await response
+      .clone()
+      .json()
+      .then((body: unknown) => (body as { detail?: unknown } | null)?.detail)
+      .catch(() => undefined)
+    if (detail === 'commissioned_on_in_future') return 'O mês de ligação não pode estar no futuro.'
+    return 'Algum valor está fora do permitido. Revise os campos e tente de novo.'
+  }
   return 'Não foi possível salvar agora. Tente novamente.'
 }
 
