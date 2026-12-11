@@ -13,3 +13,4 @@
 11/12/2026 (13h): #360 mesclado (`4d3e100`). Autorização de continuidade do dono. INT-014: levantamento mostrou que o MPlacas não grava previsões; backtesting por simulação retrospectiva dos métodos existentes (ADR-082, ADR-079) e conciliação do modelo de fatura (ADR-078); injeção e consumo indisponíveis. Backend no #361.
 11/12/2026 (14h): #361 mesclado (`4ec596f`); interface do INT-014 no #362 (rascunho, aguardando política visual). DQ-004: linhagem nas exportações PDF/Excel/CSV (#363).
 11/12/2026 (14h): #363 mesclado (`333ecf7`). Regressão visual do #362 confirmou que só as duas capturas da aba Técnica mudam. DQ-003: validação de unidade e consistência da evidência de potência AC (#364).
+11/12/2026 (15h): #364 mesclado (`0f23eb4`); CI da main aprovado. Deploy do backend homologado; disparo negado ao agente pelo controle de permissões (ação manual do dono). Consolidação final do checklist registrada.
