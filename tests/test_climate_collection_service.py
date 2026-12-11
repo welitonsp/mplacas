@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -11,6 +12,7 @@ from mplacas.climate.collection_service import (
 )
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.climate.models import DailyClimateObservation
+from mplacas.data_quality import DataQualityError
 from mplacas.db.base import Base
 from mplacas.db.models import Plant
 from mplacas.photovoltaic.db_models import DailySolarModelResultRecord
@@ -217,3 +219,51 @@ async def test_requires_plant_coordinates_before_collection() -> None:
             )
 
     await engine.dispose()
+
+@pytest.mark.asyncio
+async def test_climate_source_identity_is_shared_by_persistence_and_projection() -> None:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            plant = Plant(
+                name="Synthetic canonical source",
+                latitude=Decimal("-17.744000"),
+                longitude=Decimal("-48.625000"),
+                array_tilt_degrees=Decimal("20"),
+                array_azimuth_degrees=Decimal("0"),
+                module_technology="MONOCRYSTALLINE_SILICON",
+            )
+            session.add(plant)
+            await session.commit()
+            padded = tuple(replace(obs, source=" SYNTHETIC_WEATHER ") for obs in _observations())
+            for observations in (padded, _observations()):
+                result = await collect_and_persist_daily_climate(
+                    session, plant_id=plant.id, provider=FakeClimateProvider(observations),
+                    start_date=date(2026, 7, 12), end_date=date(2026, 7, 13),
+                )
+                await session.commit()
+            assert result.persistence.unchanged == 2
+            assert result.solar_projection.unchanged == 2
+            climate = (await session.scalars(select(DailyClimateObservationRecord))).all()
+            solar = (await session.scalars(select(DailySolarModelResultRecord))).all()
+            assert len(climate) == len(solar) == 2
+            assert {row.source for row in climate} == {"SYNTHETIC_WEATHER"}
+            assert {row.climate_source for row in solar} == {"SYNTHETIC_WEATHER"}
+
+            bad = (_observations()[0], replace(_observations()[1],
+                                               precipitation_mm=Decimal("100000000")))
+            with pytest.raises(DataQualityError, match="ABOVE_MAXIMUM"):
+                await collect_and_persist_daily_climate(
+                    session, plant_id=plant.id, provider=FakeClimateProvider(bad),
+                    start_date=date(2026, 7, 12), end_date=date(2026, 7, 13),
+                )
+            assert not session.new
+            assert not session.dirty
+            assert await session.scalar(
+                select(func.count()).select_from(DailyClimateObservationRecord)
+            ) == 2
+    finally:
+        await engine.dispose()
