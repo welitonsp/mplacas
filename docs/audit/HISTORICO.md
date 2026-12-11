@@ -10,3 +10,4 @@
 
 11/12/2026 (tarde): DQ-004 — relatórios novos passam a gravar a linhagem das entradas (#359); construtor do relatório lê cada ciclo uma vez.
 11/12/2026 (tarde): #359 mesclado (`0e1ca4c`). DQ-005: varredura de consumidores de energia diária; conflito de datas de operação passa a ignorar leituras inválidas (#360).
+11/12/2026 (13h): #360 mesclado (`4d3e100`). Autorização de continuidade do dono. INT-014: levantamento mostrou que o MPlacas não grava previsões; backtesting por simulação retrospectiva dos métodos existentes (ADR-082, ADR-079) e conciliação do modelo de fatura (ADR-078); injeção e consumo indisponíveis. Backend no #361.
