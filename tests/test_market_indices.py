@@ -55,6 +55,10 @@ def test_parse_bcb_payload() -> None:
         [{"data": "01/09/2026", "valor": "48.69"}],  # fora da faixa mensal plausível
         [{"data": "01/13/2026", "valor": "1.0"}],  # mês 13
         [{"data": "1/09/26", "valor": "1.0"}],  # ano de 2 dígitos
+        [{"data": "01/09/2026", "valor": "NaN"}],  # DQ-002: não finito
+        [{"data": "01/09/2026", "valor": "sNaN"}],
+        [{"data": "01/09/2026", "valor": "Infinity"}],
+        [{"data": "01/09/2026", "valor": "-Infinity"}],
     ],
 )
 def test_parse_bcb_payload_rejects_malformed(payload) -> None:
@@ -203,3 +207,23 @@ async def test_concurrent_insert_falls_back_to_what_is_stored(session) -> None:
         today=date(2026, 10, 19),
     )
     assert rates == {"2026-09": Decimal("1.07")}  # sem 500: lê o que ficou no banco
+
+
+async def test_non_finite_bank_value_degrades_to_stored_rates(session) -> None:
+    """DQ-002: a NaN from the real HTTP client path reaches the service as
+    BcbSgsError, so the user request degrades instead of failing."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[{"data": "01/09/2026", "valor": "NaN"}])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        rates = await monthly_rates(
+            session,
+            "CDI",
+            start_month="2026-09",
+            end_month="2026-09",
+            client=BcbSgsClient(client=http),
+            today=date(2026, 10, 19),
+        )
+    assert rates == {}
+    assert (await session.scalars(select(MarketIndexMonthlyRecord))).all() == []

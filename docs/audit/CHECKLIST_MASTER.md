@@ -1,22 +1,22 @@
 # Checklist mestre — 11/12/2026
 
-Legenda: histórico = informado em auditoria anterior, não revalidado nesta revisão; parcial = evidência de entrega incremental.
+Legenda: histórico = informado em auditoria anterior, não revalidado; parcial = evidência de entrega incremental; **revalidado 11/12** = código e testes presentes na main `f7926ca` e passando (145 testes focados + CI da main), sem prova operacional além da indicada. Escopo original dos itens MPL não foi recuperado; a revalidação confere o que o título descreve.
 
 | ID | Objeto recuperado | Status |
 |---|---|---|
-| MPL-001 | Deployment 502/503 | Concluído histórico; revalidar |
-| MPL-002 | Proteção administrativa main | Pendente histórico |
-| MPL-003 | Rate limiting | Concluído histórico; revalidar |
-| MPL-004 | Cache | Concluído histórico; revalidar |
-| MPL-005 | Refresh token e cookies | Concluído histórico; revalidar |
-| MPL-006 | Sessões | Concluído histórico; revalidar |
-| MPL-007 | Argon2 | Concluído histórico; revalidar |
-| MPL-008 | Saturação autenticação | Concluído histórico; revalidar |
-| MPL-009 | Modularização | Concluído histórico; revalidar |
-| MPL-010 | Cobertura de testes | Concluído histórico; revalidar |
-| MPL-011 | Regressão visual | Concluído histórico; revalidar |
-| MPL-012 | Cold start | Concluído histórico; revalidar |
-| MPL-013 | Segurança dependências | Concluído histórico; revalidar |
+| MPL-001 | Deployment 502/503 | Revalidado 11/12 — smokes do deploy frontend (`/api/health` 200 JSON, refresh pelo proxy) aprovados; `docs/RUNBOOK_MPL_001_PROXY.md` |
+| MPL-002 | Proteção administrativa main | **Pendente — confirmado 11/12**: `main` sem proteção e sem rulesets (API GitHub). Requer decisão do dono |
+| MPL-003 | Rate limiting | Revalidado 11/12 — limite de login por IP com lockout (`auth/session_service.py:435`; `test_auth_sessions.py:106`, `test_auth_cookie_session.py:708,741`) |
+| MPL-004 | Cache | Não revalidado — escopo original não recuperado. Existem cache de ciclo por fingerprint (`intelligence/cycle_service.py`) e `Cache-Control: no-store` em relatórios (`reports/router.py:112`) |
+| MPL-005 | Refresh token e cookies | Revalidado 11/12 — refresh só por cookie HttpOnly (`auth/router.py:260-278`); produção responde 401 ao refresh sem cookie |
+| MPL-006 | Sessões | Revalidado 11/12 — `sid` da família no access token (`core/jwt.py:84,150`) |
+| MPL-007 | Argon2 | Revalidado 11/12 — Argon2 (`auth/password.py:9`) |
+| MPL-008 | Saturação autenticação | Revalidado 11/12 — `BoundedSemaphore(4)` (`auth/password.py:20`); 503 retentável testado (`test_auth_cookie_session.py:1018`) |
+| MPL-009 | Modularização | Revalidado 11/12 — `test_cloud_jobs_modules.py`, `contract-module-boundaries.test.ts` |
+| MPL-010 | Cobertura de testes | Revalidado 11/12 — gate `scripts/check_risk_coverage.py` no CI (`ci.yml:87`), job `quality` verde |
+| MPL-011 | Regressão visual | Revalidado 11/12 — workflow `visual-regression` verde nos PRs #354, #327, #356 |
+| MPL-012 | Cold start | Revalidado 11/12 — aquecimento da API testado (`test_frontend_auth_contract.py:172`) |
+| MPL-013 | Segurança dependências | Revalidado 11/12 — `npm audit` 0 (job frontend) e `pip-audit` sem vulnerabilidade conhecida |
 
 | INT/DQ | Status |
 |---|---|
@@ -24,7 +24,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado nesta rev
 | INT-002 | Parcial; #348 |
 | INT-003 | Parcial; #349–352 |
 | DQ-001 | Entrega incremental #349; revalidar |
-| DQ-002 | Parcial; inventário transversal |
+| DQ-002 | Parcial; inventário de 10 entradas feito (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB (#357) |
 | DQ-003 | Entrega incremental #349; revalidar |
 | DQ-004 | Parcial; linhagem integral de relatórios |
 | DQ-005 | Aberto; cobertura transversal |
