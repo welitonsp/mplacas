@@ -618,6 +618,38 @@ def test_capacity_evidence_requires_admin_and_rejects_overlap(tenancy_setup, cli
     assert len(rows.json()) == 1
 
 
+def test_capacity_evidence_inconsistent_with_declared_rating_is_422(
+    tenancy_setup, client
+) -> None:
+    """DQ-003: a value that contradicts the device rating (or looks like W)
+    is refused with a machine-readable code, and nothing is stored."""
+    factory, _, _, admin, read, _ = tenancy_setup
+    device = asyncio.run(_devices(factory))[0]
+
+    async def declare_rating() -> None:
+        from mplacas.db.models import Device
+
+        async with factory() as session:
+            row = await session.get(Device, device.id)
+            assert row is not None
+            row.ac_capacity_kw = Decimal("3")
+            row.dc_capacity_kwp = Decimal("3.3")
+            await session.commit()
+
+    asyncio.run(declare_rating())
+    url = f"/plants/{PLANT_A}/devices/{device.id}/capacity-evidence"
+    headers = {"Authorization": f"Bearer {admin}"}
+    base = {"valid_from": "2026-07-01", "valid_until": "2026-08-01", "evidence_ref": "Datasheet"}
+
+    over = client.post(url, headers=headers, json={**base, "max_ac_output_kw": "3500"})
+    assert over.status_code == 422
+    assert over.json()["detail"] == "capacity_exceeds_device_ac_rating"
+    ok = client.post(url, headers=headers, json={**base, "max_ac_output_kw": "3.2"})
+    assert ok.status_code == 201
+    rows = client.get(url, headers={"Authorization": f"Bearer {read}"}).json()
+    assert [Decimal(row["max_ac_output_kw"]) for row in rows] == [Decimal("3.2")]
+
+
 def test_quality_api_is_scoped_and_bounded(tenancy_setup, client) -> None:
     factory, _, _, _, read, foreign_admin = tenancy_setup
     device = asyncio.run(_devices(factory))[0]

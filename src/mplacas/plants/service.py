@@ -20,7 +20,11 @@ from mplacas.billing.db_models import BillStatus, UtilityBillRecord
 from mplacas.core.authorization import PlantScope
 from mplacas.db.models import DailyEnergy, Device, DeviceCapacityEvidence, Plant
 from mplacas.db.quality import usable_measurement_predicates
-from mplacas.db.capacity_evidence import record_capacity_evidence
+from mplacas.db.capacity_evidence import (
+    CapacityEvidenceInconsistentError,
+    capacity_consistency_issue,
+    record_capacity_evidence,
+)
 from mplacas.organizations.db_models import OrganizationRecord
 from mplacas.plants import autofill
 from mplacas.plants.schemas import (
@@ -176,6 +180,15 @@ class PlantService:
         )
         if device is None:
             raise DeviceNotFoundError(device_id)
+        issue = capacity_consistency_issue(
+            payload.max_ac_output_kw,
+            device_ac_kw=device.ac_capacity_kw,
+            device_dc_kwp=device.dc_capacity_kwp,
+            plant_ac_kw=plant.ac_capacity_kw,
+            plant_dc_kwp=plant.installed_power_kwp,
+        )
+        if issue is not None:
+            raise CapacityEvidenceInconsistentError(issue)
         row = await record_capacity_evidence(
             self._session, device_id=device.id, timezone=plant.timezone,
             valid_from=payload.valid_from, valid_until=payload.valid_until,

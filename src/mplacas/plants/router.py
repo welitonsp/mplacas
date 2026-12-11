@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from mplacas.audit.repository import AuditEventRepository
 from mplacas.core.tenancy import AdminPlantPath, ReadPlantPath, ReadPrincipal
 from mplacas.db.models import Plant
+from mplacas.db.capacity_evidence import CapacityEvidenceInconsistentError
 from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_principal_context
 from mplacas.plants.schemas import (
@@ -382,6 +383,10 @@ async def add_device_capacity_evidence(
             result = await service.add_capacity_evidence(plant, device_id, payload)
         except (PlantNotFoundError, DeviceNotFoundError):
             raise HTTPException(status_code=404, detail="device not found") from None
+        except CapacityEvidenceInconsistentError as exc:
+            # DQ-003: the value contradicts a rating already declared for the
+            # device or plant (or looks like W/DC). Machine-readable code.
+            raise HTTPException(status_code=422, detail=exc.code) from None
         except ValueError:
             raise HTTPException(
                 status_code=409, detail="invalid or overlapping capacity evidence"

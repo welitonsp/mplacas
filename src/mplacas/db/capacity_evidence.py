@@ -32,6 +32,48 @@ def physical_daily_limit(
     )
 
 
+# Inverters may deliver slightly above nameplate AC (cos φ, temperature);
+# beyond this margin the evidence contradicts the device's own rating.
+AC_NAMEPLATE_MARGIN = Decimal("1.10")
+# A DC/AC ratio below 0.5 does not happen in practice; an AC maximum above
+# twice the installed DC almost always means watts typed as kW, or DC and AC
+# swapped. Rejected rather than guessed.
+MAX_AC_OVER_DC = Decimal("2")
+
+
+class CapacityEvidenceInconsistentError(ValueError):
+    """Evidence contradicts a capacity the plant or device already declares."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def capacity_consistency_issue(
+    max_ac_output_kw: Decimal,
+    *,
+    device_ac_kw: Decimal | None,
+    device_dc_kwp: Decimal | None,
+    plant_ac_kw: Decimal | None,
+    plant_dc_kwp: Decimal | None,
+) -> str | None:
+    """DQ-003: check a proven AC maximum against declared ratings.
+
+    Only declared values are used; a missing rating is not inferred, it just
+    means that check does not apply. DC (module) and AC (inverter) are never
+    compared as if they were the same quantity: DC only bounds the plausible
+    unit/order of magnitude.
+    """
+    if device_ac_kw is not None and max_ac_output_kw > device_ac_kw * AC_NAMEPLATE_MARGIN:
+        return "capacity_exceeds_device_ac_rating"
+    if plant_ac_kw is not None and max_ac_output_kw > plant_ac_kw * AC_NAMEPLATE_MARGIN:
+        return "capacity_exceeds_plant_ac_rating"
+    reference_dc = device_dc_kwp if device_dc_kwp is not None else plant_dc_kwp
+    if reference_dc is not None and max_ac_output_kw > reference_dc * MAX_AC_OVER_DC:
+        return "capacity_implausible_for_installed_dc"
+    return None
+
+
 async def record_capacity_evidence(
     session: AsyncSession, *, device_id: uuid.UUID, timezone: str,
     valid_from: date, valid_until: date, max_ac_output_kw: Decimal, evidence_ref: str,

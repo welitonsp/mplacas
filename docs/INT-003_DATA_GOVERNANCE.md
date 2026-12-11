@@ -256,3 +256,22 @@ bloco). Para relatórios novos, o CSV ganha linhas a mais: quem o processa fora
 do sistema deve filtrar pela coluna `section`, como já era o contrato. Valores
 de ausência ("(sem ciclo anterior)", "(indisponível)", "(nenhuma)") são texto de
 apresentação, não dados gravados.
+
+## Incremento DQ-003 — consistência da potência AC comprovada (11/12/2026)
+
+O cadastro de evidência (`POST /plants/{id}/devices/{device}/capacity-evidence`,
+ADMIN) passa a recusar com 422 e código legível o valor que contradiz uma
+potência já declarada, sem inferir nenhuma:
+
+- `capacity_exceeds_device_ac_rating`: acima de 110% da potência AC nominal do
+  próprio inversor;
+- `capacity_exceeds_plant_ac_rating`: acima de 110% da potência AC da usina;
+- `capacity_implausible_for_installed_dc`: acima de 2 × a potência DC instalada
+  (do inversor, ou da usina se o inversor não a declara) — quase sempre watts
+  digitados como kW, ou DC e AC trocados.
+
+Potência ausente não é inventada: a checagem correspondente simplesmente não
+se aplica. DC (módulos) e AC (inversor) nunca são tratados como a mesma
+grandeza; a DC só limita a ordem de grandeza plausível. Sem evidência
+cadastrada, continua não existindo teto físico (calibração condicionada a dado
+comprovado). Sobreposição de períodos continua 409.

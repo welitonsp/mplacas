@@ -63,3 +63,31 @@ async def test_capacity_evidence_only_governs_verified_dates() -> None:
             assert len((await session.scalars(select(DailyEnergy))).all()) == 4
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("max_ac", "ratings", "issue"),
+    [
+        # nothing declared: no check applies, nothing is inferred
+        ("5000", {}, None),
+        # within 10% of the device's own AC rating
+        ("5.5", {"device_ac_kw": Decimal("5")}, None),
+        ("5.51", {"device_ac_kw": Decimal("5")}, "capacity_exceeds_device_ac_rating"),
+        ("8.9", {"plant_ac_kw": Decimal("8")}, "capacity_exceeds_plant_ac_rating"),
+        # 5000 typed as watts on a 6 kWp plant
+        ("5000", {"plant_dc_kwp": Decimal("6")}, "capacity_implausible_for_installed_dc"),
+        # oversized inverter (DC/AC 0.6) is still accepted
+        ("10", {"plant_dc_kwp": Decimal("6")}, None),
+        # the device DC wins over the plant DC when both exist
+        ("10", {"device_dc_kwp": Decimal("4"), "plant_dc_kwp": Decimal("20")},
+         "capacity_implausible_for_installed_dc"),
+    ],
+)
+def test_capacity_consistency_uses_only_declared_ratings(max_ac, ratings, issue) -> None:
+    from mplacas.db.capacity_evidence import capacity_consistency_issue
+
+    arguments = {
+        "device_ac_kw": None, "device_dc_kwp": None, "plant_ac_kw": None, "plant_dc_kwp": None,
+        **ratings,
+    }
+    assert capacity_consistency_issue(Decimal(max_ac), **arguments) == issue
