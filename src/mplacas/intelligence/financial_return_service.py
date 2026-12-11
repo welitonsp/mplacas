@@ -28,7 +28,6 @@ from mplacas.db.models import Plant
 from mplacas.intelligence.investor_service import commissioning_month, effective_cycle_savings
 from mplacas.reports.snapshot import MonthlyReportSnapshotRepository
 
-_SAVINGS_METRIC_KEY = "estimated_savings_brl"
 _MINIMUM_CYCLES_FOR_PAYBACK = 6
 
 
@@ -86,13 +85,13 @@ def _accumulate_savings(
     snapshots: tuple,
     commissioned_month: str | None = None,
 ) -> tuple[Decimal, int, str | None]:
-    """Sum ``estimated_savings_brl`` across ``snapshots``.
+    """Sum ``estimated_savings_brl`` over the cycle that counts for each month.
 
-    Snapshots without the metric (materialized before it was projected) or
-    with an empty value are skipped entirely — they neither sum nor count,
-    by design (ADR-067). Returns the accumulated total, the count of
-    snapshots that contributed, and the reference month of the most recent
-    snapshot overall (regardless of whether it contributed), used as the
+    One cycle per month (``effective_cycle_savings``: the latest rebilling
+    wins, whatever its value). Cycles without a usable value (metric absent,
+    empty, unreadable or non-finite) neither sum nor count (ADR-067). Returns
+    the accumulated total, the number of MONTHS that contributed, and the most
+    recent month among all winning cycles (with or without value), used as the
     upper bound for ``cycles_expected``.
 
     Snapshots do mês da ligação (ou anteriores) ficam fora de tudo, pela regra

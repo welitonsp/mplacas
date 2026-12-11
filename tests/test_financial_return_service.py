@@ -664,9 +664,11 @@ def test_rebilled_month_counts_once_with_the_latest_cycle(
     factory = tenancy_setup
     org_a, org_b = asyncio.run(_seed(factory, investment_amount_brl=Decimal("1000.00")))
     token_a_read, _ = _tokens(org_a, org_b)
+    # Refaturamento inserido ANTES do original: vale a data de criação, não a
+    # ordem de inserção.
     for month, value, created in (
-        ("2024-02", "100.00", datetime(2024, 3, 5, tzinfo=UTC)),
         ("2024-02", "120.00", datetime(2024, 3, 20, tzinfo=UTC)),  # refaturamento
+        ("2024-02", "100.00", datetime(2024, 3, 5, tzinfo=UTC)),
         ("2024-03", "100.00", datetime(2024, 4, 5, tzinfo=UTC)),
     ):
         asyncio.run(
