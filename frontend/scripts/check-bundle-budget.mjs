@@ -185,25 +185,6 @@ const BUDGETS = [
   // react-router). Se um deles estourar, é para discutir, não para subir o teto.
   // Medido em 2026-11-11 (build limpo da main).
   {
-    // Núcleo do react-router. O Rollup nomeia os dois chunks compartilhados com
-    // o nome do primeiro módulo de cada um (`components` vem de
-    // `react-router/.../lib/components.js`, `lib` de `.../dom/lib.js`) — NÃO
-    // são código do projeto, apesar do nome. Nome instável por natureza: um
-    // upgrade do react-router pode renomeá-los ou fundi-los. Se isso
-    // acontecer, o `match` deixa de achar arquivo e a linha vira AUSENTE (falha
-    // de propósito, ver topo): reajuste o regex olhando o `dist/assets/`.
-    // O regex exige o hash de exatamente 8 caracteres do Vite, para não casar
-    // um `lib-foo-<hash>.js` qualquer. Um chunk do projeto que o Rollup venha
-    // a nomear `lib`/`components` cairia aqui e estouraria este teto — o
-    // aviso de estouro lista os arquivos, e aí se separa. Não fixei os nomes
-    // com `manualChunks`: medido, isso adiciona 1 requisição e +0,3 kB na
-    // primeira carga da landing e +2,3 kB gzip no total (ver commit).
-    // medido: 10,59 (components) + 3,44 (lib) = 14,02 kB
-    name: 'react-router (components-* + lib-*)',
-    match: /^(components|lib)-[A-Za-z0-9_-]{8}\.js$/,
-    limitKb: 14.75,
-  },
-  {
     // Casca do dashboard (cabeçalho, navegação, seletor de usina), carregada
     // por toda rota autenticada. medido: 4,40 kB
     name: 'DashboardLayout',
@@ -211,37 +192,31 @@ const BUDGETS = [
     limitKb: 4.75,
   },
   {
-    // Roteador do app (`App.tsx`) com os providers de Auth/Me e o
-    // `ProtectedRoute`; baixado em toda visita logo após o entry. Cresce a
-    // cada rota nova. medido: 3,18 kB
+    // Camada de app carregada em TODA visita logo após o entry: o roteador do
+    // app (`App.tsx`, providers de Auth/Me, `ProtectedRoute`), o núcleo do
+    // react-router e o cliente HTTP + sessão (`lib/api.ts`, `auth.ts`,
+    // `session.ts`, `env.ts`). `main.tsx` importa `App` dinamicamente, e `App`
+    // importa os outros dois estaticamente — os três sempre descem juntos.
     //
-    // Teto revisado de 3,5 para 4,0 kB em 2026-11-25 (ADR-102, sessão que
-    // sobrevive ao recarregar): o empacotador pôs aqui o transporte da sessão
-    // (`lib/session.ts` — refresh pelo cookie, Web Locks entre abas, repetição
-    // em 401, logout) e as telas "Conectando…"/"Tentar de novo" do
-    // `ProtectedRoute`. Medido: 3,28 kB antes → 3,71 kB depois (+0,43 kB);
-    // 3,74 kB após a revisão do 8f125df (o transporte foi para o chunk `api`,
-    // entrou o `openSession` no login); 3,77 kB com o aviso entre abas
-    // (revisão do 8eb5128). Folga de ~0,23 kB.
-    name: 'App (rotas + providers)',
-    match: /^App-.*\.js$/,
-    limitKb: 4.0,
-  },
-  {
-    // Cliente HTTP, sessão (`auth.ts`) e `env.ts`. Cresce a cada endpoint
-    // novo. medido: 2,77 kB
+    // Até 2026-12-11 eram três linhas (react-router 14,75 + App 4,0 + api
+    // 3,7 kB). A partir do vite 8.4 (rolldown 1.3+, PR #354), a otimização
+    // `avoidRedundantChunkLoads` do rolldown passou a fundir os três num único
+    // `App-<hash>.js`, justamente por serem sempre carregados juntos: o total
+    // caiu 3,1 kB gzip e a carga inicial perdeu 5 requisições (91,40 → 88,96 kB,
+    // 7 → 2 arquivos). Forçar a separação antiga com `codeSplitting.groups`
+    // foi medido e rejeitado: arrastava o núcleo do React (2,8 kB) do vendor
+    // para o chunk do react-router e custava +2 kB e +5 requisições. Decisão
+    // do dono em 2026-12-11: fundir as três linhas, com teto = soma exata dos
+    // três tetos anteriores (14,75 + 4,0 + 3,7 = 22,45 kB), sem aumento.
     //
-    // Teto revisado de 3,0 para 3,4 kB em 2026-11-25 (ADR-102): com o
-    // `InvitePage` também importando `lib/session.ts` (`openSession`), o
-    // empacotador moveu o transporte da sessão para este chunk; somam-se a
-    // época da sessão e o logout com espera limitada pelo lock (revisão do
-    // 8f125df). Medido: 2,79 kB antes da ADR-102 → 3,11 kB (+0,32 kB).
-    // Revisado de 3,4 para 3,7 kB na revisão do 8eb5128: aviso de troca de
-    // sessão entre abas (BroadcastChannel + alternativa por `storage`) e o
-    // segundo logout depois do lock. Medido: 3,43 kB (+0,32 kB).
-    name: 'api (cliente HTTP + sessão)',
-    match: /^api-.*\.js$/,
-    limitKb: 3.7,
+    // O `match` cobre as DUAS topologias — o `App` fundido ou os chunks
+    // separados de antes (`components-`/`lib-` com hash de 8 caracteres do
+    // react-router, e `api-`) — para que a soma meça o mesmo conjunto mesmo
+    // se um upgrade futuro do empacotador voltar a separá-los.
+    // medido em 2026-12-11: 20,96 kB (um arquivo, `App-*.js`).
+    name: 'App + react-router + api (camada de app)',
+    match: /^(?:App-.*|(?:components|lib)-[A-Za-z0-9_-]{8}|api-.*)\.js$/,
+    limitKb: 22.45,
   },
   {
     // Texto do veredito "placas × distribuidora" e o leitor do histórico
