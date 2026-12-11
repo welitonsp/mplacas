@@ -32,6 +32,10 @@ import { InstallationForm } from './PlantInstallationForm'
 const CapacityEvidenceSection = lazy(() =>
   import('./CapacityEvidenceSection').then((module) => ({ default: module.CapacityEvidenceSection })),
 )
+// Datas de operação (INT-002): também sob demanda, pelo mesmo motivo.
+const OperatingPeriodSection = lazy(() =>
+  import('./OperatingPeriodSection').then((module) => ({ default: module.OperatingPeriodSection })),
+)
 import {
   INPUT_CLASS, PRIMARY_BUTTON, SECONDARY_BUTTON, type Feedback,
   differs, toInput, saveErrorMessage, Field, FeedbackLine,
@@ -505,6 +509,16 @@ export function PlantSetupPage() {
             }
           >
             <CapacityEvidenceSection setup={data} />
+          </Suspense>
+          <Suspense
+            fallback={
+              <div
+                className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]"
+                aria-hidden="true"
+              />
+            }
+          >
+            <OperatingPeriodSection setup={data} />
           </Suspense>
           <LocationForm key={`location-${profileVersion}`} setup={data} onSaved={setup.refetch} />
           <InvestmentForm setup={data} onSaved={setup.refetch} />
