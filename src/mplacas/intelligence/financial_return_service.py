@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.core.authorization import PlantScope, UNRESTRICTED_PLANT_SCOPE
 from mplacas.db.models import Plant
-from mplacas.intelligence.investor_service import commissioning_month, counts_in_savings
+from mplacas.intelligence.investor_service import commissioning_month, effective_cycle_savings
 from mplacas.reports.snapshot import MonthlyReportSnapshotRepository
 
 _SAVINGS_METRIC_KEY = "estimated_savings_brl"
@@ -101,22 +101,15 @@ def _accumulate_savings(
     accumulated = Decimal("0")
     counted = 0
     latest_reference_month: str | None = None
-    for snapshot in snapshots:
-        report = snapshot.report
-        if not counts_in_savings(report.reference_month, commissioned_month):
+    # Regra única com o painel do investidor e o histórico: um ciclo por mês
+    # (refaturamento mais recente vence) e valor ilegível fora da conta
+    # (INT-AUD-2026-12, F-01/F-09).
+    for cycle in effective_cycle_savings(snapshots, commissioned_month):
+        if latest_reference_month is None or cycle.reference_month > latest_reference_month:
+            latest_reference_month = cycle.reference_month
+        if cycle.value is None:
             continue
-        if (
-            latest_reference_month is None
-            or report.reference_month > latest_reference_month
-        ):
-            latest_reference_month = report.reference_month
-        metric = next(
-            (item for item in report.metrics if item.key == _SAVINGS_METRIC_KEY),
-            None,
-        )
-        if metric is None or metric.value == "":
-            continue
-        accumulated += Decimal(metric.value)
+        accumulated += cycle.value
         counted += 1
     return accumulated, counted, latest_reference_month
 

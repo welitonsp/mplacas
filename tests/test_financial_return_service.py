@@ -134,6 +134,7 @@ async def _add_snapshot(
     reference_month: str,
     savings_value: str | None,
     include_savings_metric: bool = True,
+    created_at=None,
 ) -> None:
     bill_id = uuid.uuid4()
     payload_json = _snapshot_payload_json(
@@ -154,6 +155,7 @@ async def _add_snapshot(
                 calculation_version="0.9.0",
                 payload_json=payload_json,
                 payload_sha256=payload_sha256,
+                **({"created_at": created_at} if created_at is not None else {}),
             )
         )
         await session.commit()
@@ -641,3 +643,92 @@ def test_net_gain_just_below_zero_is_normalized_to_zero(
     ).json()
     assert body["net_gain_percent"] == "0.0"
     assert body["investment_recovered"] is False
+
+
+def _roi(client: TestClient, token: str) -> dict:
+    response = client.get(
+        "/energy/financial-return/latest",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"plant_id": str(PLANT_A)},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_rebilled_month_counts_once_with_the_latest_cycle(
+    tenancy_setup, client: TestClient
+) -> None:
+    """INT-AUD-2026-12 F-01: refaturamento não soma o mesmo mês duas vezes."""
+    from datetime import UTC, datetime
+
+    factory = tenancy_setup
+    org_a, org_b = asyncio.run(_seed(factory, investment_amount_brl=Decimal("1000.00")))
+    token_a_read, _ = _tokens(org_a, org_b)
+    for month, value, created in (
+        ("2024-02", "100.00", datetime(2024, 3, 5, tzinfo=UTC)),
+        ("2024-02", "120.00", datetime(2024, 3, 20, tzinfo=UTC)),  # refaturamento
+        ("2024-03", "100.00", datetime(2024, 4, 5, tzinfo=UTC)),
+    ):
+        asyncio.run(
+            _add_snapshot(
+                factory,
+                plant_id=PLANT_A,
+                reference_month=month,
+                savings_value=value,
+                created_at=created,
+            )
+        )
+
+    body = _roi(client, token_a_read)
+
+    assert body["accumulated_savings_brl"] == "220.00"
+    assert body["cycles_counted"] == 2
+
+
+def test_rebilled_month_without_savings_never_keeps_the_superseded_value(
+    tenancy_setup, client: TestClient
+) -> None:
+    from datetime import UTC, datetime
+
+    factory = tenancy_setup
+    org_a, org_b = asyncio.run(_seed(factory, investment_amount_brl=Decimal("1000.00")))
+    token_a_read, _ = _tokens(org_a, org_b)
+    for month, value, created in (
+        ("2024-02", "100.00", datetime(2024, 3, 5, tzinfo=UTC)),
+        ("2024-02", None, datetime(2024, 3, 20, tzinfo=UTC)),  # refeita sem economia
+        ("2024-03", "100.00", datetime(2024, 4, 5, tzinfo=UTC)),
+    ):
+        asyncio.run(
+            _add_snapshot(
+                factory,
+                plant_id=PLANT_A,
+                reference_month=month,
+                savings_value=value,
+                created_at=created,
+            )
+        )
+
+    body = _roi(client, token_a_read)
+
+    assert body["accumulated_savings_brl"] == "100.00"
+    assert body["cycles_counted"] == 1
+
+
+@pytest.mark.parametrize("raw", ["abc", "NaN", "Infinity"])
+def test_unreadable_savings_is_left_out_instead_of_failing(
+    tenancy_setup, client: TestClient, raw: str
+) -> None:
+    """F-09: snapshot com valor ilegível fica fora da conta, sem erro 500."""
+    factory = tenancy_setup
+    org_a, org_b = asyncio.run(_seed(factory, investment_amount_brl=Decimal("1000.00")))
+    token_a_read, _ = _tokens(org_a, org_b)
+    for month, value in (("2024-02", raw), ("2024-03", "100.00")):
+        asyncio.run(
+            _add_snapshot(factory, plant_id=PLANT_A, reference_month=month, savings_value=value)
+        )
+
+    body = _roi(client, token_a_read)
+
+    assert body["accumulated_savings_brl"] == "100.00"
+    assert body["cycles_counted"] == 1
+
