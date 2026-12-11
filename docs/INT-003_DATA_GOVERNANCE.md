@@ -219,3 +219,19 @@ Limites: snapshots anteriores não têm linhagem e não são regravados
 o valor de uma leitura antiga exige que ela ainda exista no banco ou em
 `daily_energy_versions`. Exportações CSV/PDF/XLSX não mostram o bloco. Sem
 DDL, migration, backfill ou mudança de dados em produção.
+
+## Incremento DQ-005 — varredura de consumidores de energia diária (11/12/2026)
+
+Varredura estática de todo módulo que referencia `DailyEnergy`: os
+provedores (NEPViewer, Growatt) só produzem leituras; pipeline e runtime só
+repassam resultados; retenção e exclusão controlada (ADR-101) apagam linhas
+sem calcular. Todo consumidor que **calcula** com energia diária já passa
+pelas regras canônicas (`data_quality`, matriz por equipamento/dia ou
+`db/quality.py`), com uma exceção, corrigida aqui: a checagem de conflito ao
+editar datas de operação contava qualquer leitura não UNAVAILABLE, inclusive
+valores inválidos (negativo, NaN, acima do limite). Agora só leituras
+utilizáveis contradizem um período proposto (`usable_measurement_predicates`,
+sem as datas de vigência, que são o objeto da edição).
+
+Busca adicional por SQL textual (`text(...)`) sobre energia diária: nenhuma
+ocorrência em `src/`. A calibração por capacidade histórica segue pendente (DQ-003).

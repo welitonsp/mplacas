@@ -18,7 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.db_models import BillStatus, UtilityBillRecord
 from mplacas.core.authorization import PlantScope
-from mplacas.db.models import DailyEnergy, DataStatus, Device, DeviceCapacityEvidence, Plant
+from mplacas.db.models import DailyEnergy, Device, DeviceCapacityEvidence, Plant
+from mplacas.db.quality import usable_measurement_predicates
 from mplacas.db.capacity_evidence import record_capacity_evidence
 from mplacas.organizations.db_models import OrganizationRecord
 from mplacas.plants import autofill
@@ -133,7 +134,11 @@ class PlantService:
             raise DeviceNotFoundError(device_id)
         earliest, latest = (await self._session.execute(
             select(func.min(DailyEnergy.production_date), func.max(DailyEnergy.production_date))
-            .where(DailyEnergy.device_id == device_id, DailyEnergy.status != DataStatus.UNAVAILABLE)
+            # DQ-005: only usable readings can contradict a proposed period;
+            # an invalid numeric (negative, NaN, overflow) is not evidence of
+            # operation. The current dates are what is being edited, so they
+            # are not applied here.
+            .where(DailyEnergy.device_id == device_id, *usable_measurement_predicates())
         )).one()
         if (payload.active_from is not None and earliest is not None
             and earliest < payload.active_from) or (

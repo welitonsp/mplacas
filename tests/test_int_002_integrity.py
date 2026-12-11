@@ -244,3 +244,53 @@ async def test_operating_period_write_scoped_and_does_not_rewrite_readings() -> 
             assert (await service.device_operating_periods(plant.id)) == [updated]
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("energy", "status", "blocks"),
+    [
+        (Decimal("-1"), DataStatus.CONSOLIDATED, False),  # invalid numeric
+        (Decimal("8"), DataStatus.UNAVAILABLE, False),
+        (Decimal("8"), DataStatus.PROVISIONAL, True),
+        (Decimal("8"), DataStatus.INCOMPLETE, True),
+        (Decimal("8"), DataStatus.CONSOLIDATED, True),
+    ],
+)
+async def test_only_usable_readings_contradict_an_operating_period(
+    energy: Decimal, status: DataStatus, blocks: bool
+) -> None:
+    """DQ-005: an invalid reading is not evidence the device was operating."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            plant = Plant(name="DQ005 period")
+            session.add(plant)
+            await session.flush()
+            device = Device(plant_id=plant.id, serial_number="DQ005-PERIOD")
+            session.add(device)
+            await session.flush()
+            day = date(2026, 1, 10)
+            session.add(
+                DailyEnergy(
+                    device_id=device.id, production_date=day, energy_kwh=energy, status=status
+                )
+            )
+            await session.flush()
+            proposal = DeviceOperatingPeriodUpdate(
+                active_from=day + timedelta(days=1), retired_on=None
+            )
+            service = PlantService(session)
+            if blocks:
+                with pytest.raises(ValueError, match="contradicts"):
+                    await service.update_device_operating_period(plant.id, device.id, proposal)
+            else:
+                updated = await service.update_device_operating_period(
+                    plant.id, device.id, proposal
+                )
+                assert updated.active_from == day + timedelta(days=1)
+    finally:
+        await engine.dispose()
