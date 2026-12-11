@@ -65,6 +65,7 @@ class CycleInputs:
     irradiation: tuple[tuple[date, Decimal], ...]
     full_tariff: Decimal | None
     operating_periods: tuple[DeviceOperatingPeriod, ...] = ()
+    irradiation_sources: tuple[tuple[date, tuple[str, ...]], ...] = ()
 
 
 def _usable_energy_by_day(
@@ -108,14 +109,15 @@ def _consolidated_energy_by_day(
     }
 
 
-async def _irradiation_by_day(
+async def _irradiation_evidence_by_day(
     session: AsyncSession, *, plant_id: uuid.UUID, start: date, end: date
-) -> dict[date, Decimal]:
+) -> tuple[dict[date, Decimal], dict[date, tuple[str, ...]]]:
     records = (
         await session.execute(
             select(
                 DailyClimateObservationRecord.observation_date,
                 DailyClimateObservationRecord.irradiation_kwh_m2,
+                DailyClimateObservationRecord.source,
             ).where(
                 DailyClimateObservationRecord.plant_id == plant_id,
                 DailyClimateObservationRecord.observation_date >= start,
@@ -125,15 +127,31 @@ async def _irradiation_by_day(
         )
     ).all()
     result: dict[date, Decimal] = {}
+    sources: dict[date, set[str]] = {}
     for record in records:
         if record.irradiation_kwh_m2 is not None and is_nonnegative_finite(
             record.irradiation_kwh_m2
         ):
-            # Mais de uma fonte no mesmo dia: fica a maior (nenhuma é inventada).
-            current = result.get(record.observation_date)
+            # Preserve the existing maximum-value rule and every tied source.
+            # Never attribute the selected value to a lower-valued observation.
+            day = record.observation_date
+            current = result.get(day)
             value = Decimal(record.irradiation_kwh_m2)
-            result[record.observation_date] = value if current is None else max(current, value)
-    return result
+            if current is None or value > current:
+                result[day] = value
+                sources[day] = {record.source}
+            elif value == current:
+                sources[day].add(record.source)
+    return result, {day: tuple(sorted(names)) for day, names in sources.items()}
+
+
+async def _irradiation_by_day(
+    session: AsyncSession, *, plant_id: uuid.UUID, start: date, end: date
+) -> dict[date, Decimal]:
+    values, _ = await _irradiation_evidence_by_day(
+        session, plant_id=plant_id, start=start, end=end
+    )
+    return values
 
 
 class EnergyCycleNotFoundError(LookupError):
@@ -236,7 +254,7 @@ async def load_cycle_inputs(
             .order_by(Device.id, DailyEnergy.production_date)
         )
     ).all()
-    irradiation = await _irradiation_by_day(
+    irradiation, irradiation_sources = await _irradiation_evidence_by_day(
         session, plant_id=confirmed_bill.plant_id, start=window_start, end=window_end
     )
     tariff_class, _ = resolve_tariff_class(bill.tariff_class)
@@ -269,6 +287,7 @@ async def load_cycle_inputs(
             if production_date is not None and energy is not None and status is not None
         ),
         irradiation=tuple(sorted(irradiation.items())),
+        irradiation_sources=tuple(sorted(irradiation_sources.items())),
         full_tariff=tariff,
     )
 

@@ -182,3 +182,15 @@ idempotência da fonte e rejeição do lote antes de escrita. Sem DDL, backfill,
 reprocessamento histórico, dependências novas ou mudança nos pins de produção.
 A linhagem de todas as transformações e a cobertura transversal continuam
 pendentes. Não confundir este incremento com conclusão integral dos DQ.
+
+## Incremento complementar — DQ-004 (origem da irradiação no ciclo)
+
+O ciclo passa a transportar, junto ao valor selecionado de irradiação, as
+fontes que sustentam esse valor, ordenadas deterministicamente. A regra
+numérica existente (maior valor válido) não muda. Empates preservam todas as
+fontes vencedoras; observações inferiores não contaminam a atribuição.
+A identidade integra o fingerprint já existente (sem SELECT adicional),
+invalida cache quando a evidência muda mesmo com valor igual, e mantém hit
+quando uma fonte não selecionada aparece. Teste sintético de empate, troca
+de fonte e valor inferior. Sem alterar cálculo, snapshots, schema, pins ou
+contratos de API. Não é ainda linhagem persistida completa dos relatórios.
