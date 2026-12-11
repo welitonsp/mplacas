@@ -200,10 +200,26 @@ def test_without_meter_register_falls_back_to_scee_injection_line() -> None:
 @pytest.mark.parametrize("value", ["NaN", "sNaN", "Infinity", "-Infinity"])
 @pytest.mark.parametrize(
     "field",
-    ["imported_kwh", "total_amount_brl", "generation_cycle_kwh", "tariff_with_taxes_brl_kwh"],
+    [
+        "imported_kwh",
+        "total_amount_brl",
+        "generation_cycle_kwh",
+        "tariff_with_taxes_brl_kwh",
+        "flag_tariff_brl_kwh",
+        "generation_share_percent",
+        "non_energy_credits_brl",
+    ],
 )
 def test_bill_rejects_non_finite_values(field: str, value: str) -> None:
     """DQ-002: NaN/Infinity must fail as ValueError, never pass or escape as InvalidOperation."""
     invalid = replace(make_bill(), **{field: Decimal(value)})
     with pytest.raises(ValueError, match="finite"):
+        invalid.validate()
+
+
+def test_non_finite_check_runs_before_other_rules() -> None:
+    """A NaN must not surface as InvalidOperation from a later comparison,
+    even when another rule would also fail."""
+    invalid = replace(make_bill(), billed_days=31, imported_kwh=Decimal("NaN"))
+    with pytest.raises(ValueError, match="finite: imported_kwh"):
         invalid.validate()
