@@ -217,9 +217,9 @@ def test_cloud_jobs_exposes_collect_climate_command() -> None:
     assert args.handler.__name__ == "_handle_collect_climate"
 
 
-# Release hold: remove these pins and their contract together only after the
-# authorized schema-first promotion. CI must always test the candidate.
-_STABLE_PRODUCTION_REF = "b12bcba2cc896b8d35204f7d5f86041054b1a213"
+# Production runtime is explicitly promoted after schema and API validation.
+# Keep the workflow pins and this contract in sync; candidate CI stays on HEAD.
+_STABLE_PRODUCTION_REF = "ed322d7ef0848a291e4b3996908840e59d677d2f"
 _PINNED_PRODUCTION_WORKFLOWS = {
     "backfill.yml", "climate-history.yml", "import-tariffs.yml",
     "operational-jobs.yml", "meter-readings.yml", "provider-accounts.yml",
@@ -227,7 +227,7 @@ _PINNED_PRODUCTION_WORKFLOWS = {
 }
 
 
-def test_production_database_workflows_are_pinned_during_schema_rollout() -> None:
+def test_production_database_workflows_pin_promoted_release() -> None:
     workflows = ROOT / ".github" / "workflows"
     direct_production = {
         path.name for path in workflows.glob("*.yml")

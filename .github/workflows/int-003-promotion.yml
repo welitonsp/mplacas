@@ -1,0 +1,50 @@
+name: INT-003 production promotion check
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/int-003-promotion.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: int-003-promotion-check
+  cancel-in-progress: false
+
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify promoted API and first-party proxy without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --silent --show-error --connect-timeout 15 --max-time 100 \
+            https://mplacas-api.onrender.com/health -o "$tmp/health.json"
+          curl --fail --silent --show-error --connect-timeout 15 --max-time 100 \
+            https://mplacas-api.onrender.com/ready -o "$tmp/ready.json"
+          curl --fail --silent --show-error --connect-timeout 15 --max-time 100 \
+            https://mplacas-frontend.pages.dev/api/health -o "$tmp/proxy.json"
+          python - "$tmp" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          directory = pathlib.Path(sys.argv[1])
+          health = json.loads((directory / "health.json").read_text())
+          proxy = json.loads((directory / "proxy.json").read_text())
+          ready = json.loads((directory / "ready.json").read_text())
+          for response in (health, proxy):
+              assert response.get("status") == "ok"
+              assert response.get("service") == "mplacas"
+          assert health == proxy, "proxy/backend health mismatch"
+          assert ready.get("status") == "ready"
+          assert ready.get("environment") == "production"
+          for field in ("configuration_valid", "database_ready", "production_auth_ready"):
+              assert ready.get(field) is True, field
+          print("Production API health, database readiness and first-party proxy: approved")
+          PY
