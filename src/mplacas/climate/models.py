@@ -27,6 +27,11 @@ class DailyClimateObservation:
                 require_decimal(value, field)
         if self.irradiation_kwh_m2 is not None and self.irradiation_kwh_m2 < 0:
             raise ValueError("irradiation cannot be negative")
+        if self.irradiation_kwh_m2 is not None:
+            # NUMERIC(10, 3): reject overflow before persistence, not a physical ceiling.
+            require_decimal(
+                self.irradiation_kwh_m2, "irradiation", maximum=Decimal("9999999.999")
+            )
         if (
             self.cloud_cover_percent is not None
             and not Decimal("0") <= self.cloud_cover_percent <= Decimal("100")
@@ -34,6 +39,11 @@ class DailyClimateObservation:
             raise ValueError("cloud cover must be between 0 and 100 percent")
         if self.precipitation_mm is not None and self.precipitation_mm < 0:
             raise ValueError("precipitation cannot be negative")
+        if self.precipitation_mm is not None:
+            # NUMERIC(10, 2).
+            require_decimal(
+                self.precipitation_mm, "precipitation", maximum=Decimal("99999999.99")
+            )
         if (
             self.temperature_mean_c is not None
             and not Decimal("-90") <= self.temperature_mean_c <= Decimal("60")

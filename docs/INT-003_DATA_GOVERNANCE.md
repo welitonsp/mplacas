@@ -171,3 +171,14 @@ manter/repor o SHA estável, sem downgrade destrutivo automático.
   não disparar backfill, coleta duplicada ou purge para simular sucesso.
 - DQ-002/004/005: permanecem pendências complementares documentadas; a
   promoção não equivale a encerramento integral da auditoria.
+
+## Incremento complementar — DQ-002/DQ-004 (ingestão climática)
+
+Validar os limites de armazenamento NUMERIC antes de gravar irradiação e
+precipitação, com código ABOVE_MAXIMUM; não são limites físicos. A identidade
+da fonte é normalizada uma única vez na entrada da coleta e compartilhada
+pela persistência e projeção solar. Testes sintéticos cobrem os limites,
+idempotência da fonte e rejeição do lote antes de escrita. Sem DDL, backfill,
+reprocessamento histórico, dependências novas ou mudança nos pins de produção.
+A linhagem de todas as transformações e a cobertura transversal continuam
+pendentes. Não confundir este incremento com conclusão integral dos DQ.

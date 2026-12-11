@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.climate.provider import ClimateProvider
 from mplacas.climate.repository import ClimateObservationRepository, ClimateUpsertSummary
+from mplacas.data_quality import require_source
 from mplacas.db.models import Plant
 from mplacas.photovoltaic.service import (
     SolarProjectionSummary,
@@ -68,6 +69,12 @@ async def collect_and_persist_daily_climate(
             raise ClimateCollectionError(
                 "provider returned an observation outside the requested interval"
             )
+
+    # Both persistence and projection must use the same canonical source identity.
+    observations = tuple(
+        replace(observation, source=require_source(observation.source))
+        for observation in observations
+    )
 
     persistence = await ClimateObservationRepository(session).upsert_many(
         plant_id=plant_id,

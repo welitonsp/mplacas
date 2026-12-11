@@ -262,3 +262,20 @@ async def test_operating_periods_keep_devices_seen_before_requested_window() -> 
             assert not result.fully_consolidated
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("field", "maximum", "overflow"),
+    [
+        ("irradiation_kwh_m2", "9999999.999", "10000000"),
+        ("precipitation_mm", "99999999.99", "100000000"),
+    ],
+)
+def test_climate_storage_bounds(field: str, maximum: str, overflow: str) -> None:
+    values = {"irradiation_kwh_m2": Decimal("5"), "precipitation_mm": Decimal("0")}
+    values[field] = Decimal(maximum)
+    DailyClimateObservation(date(2026, 1, 1), **values).validate()
+    values[field] = Decimal(overflow)
+    with pytest.raises(DataQualityError) as exc:
+        DailyClimateObservation(date(2026, 1, 1), **values).validate()
+    assert exc.value.code == QualityCode.ABOVE_MAXIMUM
