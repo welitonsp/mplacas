@@ -29,8 +29,15 @@ async def run_collection(
     logger: logging.Logger,
     run_solar_collection: Callable[..., Awaitable[Any]],
     _record_provider_outcome: Callable[..., Awaitable[None]],
+    _missing_collection_days: Callable[..., Awaitable[list[date]]] | None = None,
 ) -> None:
     """Coleta a produção diária de cada usina com conexão ativa (ADR-091).
+
+    Antes do dia alvo, recupera os dias recentes em que a usina ficou sem
+    nenhuma leitura (rodada atrasada ou descartada pelo agendador), via
+    ``_missing_collection_days``. Só coleta: não roda análise nem alerta para
+    esses dias. Falha num dia recuperado não derruba o job (o dia segue
+    faltando e a próxima rodada tenta de novo); falha no dia alvo, sim.
 
     Cada usina usa a própria conta do fabricante, decifrada só para a coleta
     dela; uma usina que falha não interrompe as outras, e o job termina com
@@ -86,6 +93,32 @@ async def run_collection(
                     )
                     continue  # desligada ou trocada durante o job
                 credentials = ProviderAccountService(session, box).open(record)
+                catch_up = (
+                    await _missing_collection_days(session, plant_id, before=resolved_date)
+                    if _missing_collection_days is not None
+                    else []
+                )
+            for missing_day in catch_up:
+                try:
+                    await run_solar_collection(
+                        target_date=missing_day,
+                        plant_id=plant_id,
+                        credentials=credentials,
+                        provider=brand,
+                    )
+                    logger.info(
+                        "cloud_job_collection_catch_up_completed",
+                        extra={"plant_id": str(plant_id), "target_date": missing_day.isoformat()},
+                    )
+                except Exception as exc:  # noqa: BLE001 - dia recuperado é melhor esforço
+                    logger.warning(
+                        "cloud_job_collection_catch_up_failed",
+                        extra={
+                            "plant_id": str(plant_id),
+                            "target_date": missing_day.isoformat(),
+                            "error_code": type(exc).__name__,
+                        },
+                    )
             result = await run_solar_collection(
                 target_date=resolved_date,
                 plant_id=plant_id,

@@ -417,3 +417,99 @@ async def test_each_brand_records_its_own_provider_and_source(monkeypatch) -> No
             (str(PLANT_B), "GROWATT", "GROWATT_CLASSIC"),
         ]
     )
+
+
+# --- Recuperação de dias sem coleta (rodada atrasada/descartada pelo agendador) ---
+
+
+async def _plant_days(factory, plant_id: uuid.UUID) -> set[date]:
+    async with factory() as session:
+        return set(
+            await session.scalars(
+                select(DailyEnergyRow.production_date)
+                .join(Device, Device.id == DailyEnergyRow.device_id)
+                .where(Device.plant_id == plant_id)
+                .distinct()
+            )
+        )
+
+
+class FailsBeforeProvider(AccountProvider):
+    """Falha para dias anteriores a ``ok_from`` (ex.: fabricante sem histórico)."""
+
+    def __init__(self, serials: list[str], ok_from: date) -> None:
+        super().__init__(serials)
+        self._ok_from = ok_from
+
+    async def get_daily_energy(
+        self, serial_number: str, start: date, end: date, *, expect_complete: bool = False
+    ) -> list[DailyEnergy]:
+        if start < self._ok_from:
+            raise ProviderUnavailableError("sem histórico")
+        return await super().get_daily_energy(serial_number, start, end)
+
+
+async def test_daily_collection_recovers_days_skipped_by_the_scheduler(monkeypatch) -> None:
+    """30/11/2026: a rodada atrasou além da meia-noite e o dia nunca foi coletado."""
+    from datetime import timedelta
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    seen: list[str] = []
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, seen)
+    first = DAY - timedelta(days=3)
+    await cloud_jobs.run_collection(target_date=first.isoformat(), now=NOW)
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    assert await _plant_days(factory, PLANT_A) == {first + timedelta(days=n) for n in range(4)}
+
+
+async def test_catch_up_never_invents_days_before_the_first_reading(monkeypatch) -> None:
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    seen: list[str] = []
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, seen)
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    assert await _plant_days(factory, PLANT_A) == {DAY}
+    assert seen == ["casa@example.com"]
+
+
+async def test_catch_up_is_bounded_to_the_recent_window(monkeypatch) -> None:
+    from datetime import timedelta
+
+    from mplacas.collection.catch_up import CATCH_UP_DAYS
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    seen: list[str] = []
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, seen)
+    old = DAY - timedelta(days=CATCH_UP_DAYS + 5)
+    await cloud_jobs.run_collection(target_date=old.isoformat(), now=NOW)
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    days = await _plant_days(factory, PLANT_A)
+    assert min(day for day in days if day != old) == DAY - timedelta(days=CATCH_UP_DAYS)
+    assert len(days) == 1 + CATCH_UP_DAYS + 1
+
+
+async def test_failed_catch_up_day_does_not_fail_the_target_day(monkeypatch) -> None:
+    from datetime import timedelta
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    seen: list[str] = []
+    provider = FailsBeforeProvider(["SN-A1"], ok_from=DAY - timedelta(days=2))
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, seen)
+    await cloud_jobs.run_collection(target_date=(DAY - timedelta(days=4)).isoformat(), now=NOW)
+    _patch(monkeypatch, factory, {"casa@example.com": provider}, seen)
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    days = await _plant_days(factory, PLANT_A)
+    assert DAY in days
+    assert DAY - timedelta(days=3) not in days  # falhou; a próxima rodada tenta de novo
+    assert {DAY - timedelta(days=2), DAY - timedelta(days=1)} <= days

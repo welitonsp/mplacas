@@ -43,6 +43,7 @@ from mplacas.climate.open_meteo import OpenMeteoHistoricalProvider
 from mplacas.collection.drain import drain_collection_queue
 from mplacas.reports.drain import drain_report_exports
 from mplacas.collection.job import run_solar_collection
+from mplacas.collection.catch_up import missing_collection_days
 from mplacas.core.config import get_settings
 from mplacas.db.repositories.plant import PlantRepository
 from mplacas.db.session import SessionFactory
@@ -309,6 +310,7 @@ async def run_collection(
         logger=logger,
         run_solar_collection=run_solar_collection,
         _record_provider_outcome=_record_provider_outcome,
+        _missing_collection_days=missing_collection_days,
     )
 
 
