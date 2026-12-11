@@ -19,7 +19,8 @@
 | [#360](https://github.com/welitonsp/mplacas/pull/360) | DQ-005 conflito de datas de operação só com leituras utilizáveis; 1923 passed, 14 skipped local | 4d3e1001228f96f0182904325e5b54f711c80be4 |
 | [#361](https://github.com/welitonsp/mplacas/pull/361) | INT-014 backend do backtesting; 1944 passed, 14 skipped local; gate de cobertura aprovado; reviewer APROVADO COM RESSALVAS, ressalvas atendidas | 4ec596f56d90e84d8f29b740d7ae5fc9c86cf9a5 |
 | [#362](https://github.com/welitonsp/mplacas/pull/362) | INT-014 interface (rascunho); aguarda política de aprovação visual | — |
-| [#363](https://github.com/welitonsp/mplacas/pull/363) | DQ-004 linhagem nas exportações; 1949 passed, 14 skipped local | registrar após merge |
+| [#363](https://github.com/welitonsp/mplacas/pull/363) | DQ-004 linhagem nas exportações; reviewer APROVADO COM RESSALVAS, atendidas | 333ecf7417eedbb9b9c580a331c86b6ee6241dbf |
+| [#364](https://github.com/welitonsp/mplacas/pull/364) | DQ-003 consistência da potência AC comprovada; 1952 passed, 14 skipped local | registrar após merge |
 
 #349 reportou 1852 testes, 14 skipped, 5 warnings, cobertura 88%, Mypy 266 arquivos e PostgreSQL isolado aprovado. Métricas históricas, não gates atuais. #350 reportou schema 0058, backup/restore e Render ed322d7 live, oito pins atualizados; primeiro ciclo agendado ainda a observar. Não houve revalidação operacional nesta revisão.
 
