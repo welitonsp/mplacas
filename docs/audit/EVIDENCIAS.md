@@ -75,3 +75,19 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | INT-014 | `GET /energy/backtest/latest` responde 401 sem credencial (rota inexistente responde 404); presente em `/openapi.json` |
 | Logs | Nenhum log de aplicação warning/error e nenhuma resposta 5xx desde o deploy |
 | Pins | Oito workflows de produção e o contrato avançados de `ed322d7` para `9cf21cd` |
+
+## MPL-004 — auditoria de cache (11/12/2026)
+
+Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MPL-004 — complete cache invalidation", 10/12/2026), invalidação do cache do painel executivo por impressão digital das entradas completas do ciclo atual e do anterior, com oito casos de regressão.
+
+| Verificação | Resultado |
+|---|---|
+| Entradas da impressão digital | `CycleInputs`: fatura, leituras (energia e status), irradiação e origem, tarifa efetiva, períodos de operação. Entradas posteriores ao #335: linhagem DQ-004 reutiliza a mesma impressão digital; evidência DQ-003 atua na gravação das leituras, não no cálculo do painel |
+| Memória | LRU em processo, 128 entradas |
+| Concorrência | Sem `await` entre consulta e gravação do cache; processo único no Render |
+| Isolamento | Chave inclui usina e fatura; faturas lidas com escopo de autorização antes do cache |
+| Desatualização | Impressão digital recalculada a cada requisição (custa leituras, evita dado velho) |
+| HTTP | **Endurecido:** respostas sem `Cache-Control` passam a sair com `no-store` (antes só relatórios, backtesting, clientes e provedores). Risco anterior baixo (requisições com `Authorization`, sem validadores) |
+| Navegador | Só preferências em `localStorage` (usina selecionada, período, tema, sinal de sessão); nenhum dado da API; usina selecionada apagada ao sair |
+| Serviços pagos | Nenhum (sem Redis) |
+

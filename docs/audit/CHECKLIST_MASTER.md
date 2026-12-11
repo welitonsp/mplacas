@@ -7,7 +7,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | MPL-001 | Deployment 502/503 | Revalidado 11/12 — smokes do deploy frontend (`/api/health` 200 JSON, refresh pelo proxy) aprovados; `docs/RUNBOOK_MPL_001_PROXY.md` |
 | MPL-002 | Proteção administrativa main | **Concluído 11/12/2026** — proteção da `main` criada pelo dono e conferida pela API: 9 checks obrigatórios (quality, frontend, postgres-integration, container, shell-lint, secret-scan, codeql, dependency-lock-drift, visual-regression; GitHub Actions), vale para administradores, sem push forçado nem exclusão, sem exigência de aprovação (mantenedor único). Gratuito (repositório público) |
 | MPL-003 | Rate limiting | Revalidado 11/12 — limite de login por IP com lockout (`auth/session_service.py:435`; `test_auth_sessions.py:106`, `test_auth_cookie_session.py:708,741`) |
-| MPL-004 | Cache | Não revalidado — escopo original não recuperado. Existem cache de ciclo por fingerprint (`intelligence/cycle_service.py`) e `Cache-Control: no-store` em relatórios (`reports/router.py:112`) |
+| MPL-004 | Cache | Escopo recuperado em 11/12/2026: invalidação completa do cache do painel (#335, `295f5a5`, 10/12). Revalidado contra a main: impressão digital cobre todas as entradas do ciclo e do histórico; evidência DQ-003 é aplicada na gravação (fora do cache); LRU limitado a 128; autorização antes do cache. Endurecimento: `Cache-Control: no-store` padrão em toda a API (PR MPL-004) |
 | MPL-005 | Refresh token e cookies | Revalidado 11/12 — refresh só por cookie HttpOnly (`auth/router.py:260-278`); produção responde 401 ao refresh sem cookie |
 | MPL-006 | Sessões | Revalidado 11/12 — `sid` da família no access token (`core/jwt.py:84,150`) |
 | MPL-007 | Argon2 | Revalidado 11/12 — Argon2 (`auth/password.py:9`) |
@@ -43,7 +43,7 @@ do dono; **Pendente**. Nada que esteja só na main é dado como concluído opera
 | MPL-001 Deployment 502/503 | Concluído | histórico | Smokes do deploy frontend 11/12 (`/api/health` 200 JSON, refresh pelo proxy); `/ready` de produção com `database_ready: true` |
 | MPL-002 Proteção da main | Concluído | regra criada pelo dono; #358 (`d4a5564`) | API `branches/main/protection`: 9 checks obrigatórios, `enforce_admins`, sem push forçado; PR #358 bloqueado até o CI passar |
 | MPL-003, 005–013 | Concluído | histórico | Código e testes revalidados (145 testes focados, CI da main); ver linhas acima |
-| MPL-004 Cache | Pendente | — | Escopo original não recuperado; não declarar concluído sem definição |
+| MPL-004 Cache | Implementado, aguardando deploy | #335 (`295f5a5`) + PR MPL-004 | Escopo recuperado; revalidado; `no-store` padrão. Navegador guarda só preferências, nenhum dado da API |
 | INT-001 Lista de 22 achados | Bloqueado | — | Só INT-A01/A02/A03/A10/A15 localizados; exige o relatório original ou autorização de nova auditoria identificada como nova |
 | INT-002 Integridade energética | Parcial | #348 e incrementos (`docs/INT_002_ENERGY_INTEGRITY.md`) | Em produção desde `ed322d7`. Restam reativações múltiplas, mudança histórica de potência e tela de datas de operação |
 | INT-003 / DQ-001 | Parcial | #349 | Contrato `INT_003_V1` e leitura de completude; não revalidado nesta sessão |
