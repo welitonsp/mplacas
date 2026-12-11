@@ -98,6 +98,63 @@ test("qualquer falha que não seja diferença de captura reprova mesmo com rótu
   }
 });
 
+// Mensagem real do CI (#362, run 48846849713), com o registro de chamadas.
+const realWithCallLog = `Error: expect(page).toHaveScreenshot(expected) failed
+
+  Expected an image 1440px by 1794px, received 1440px by 4220px. 121753 pixels (ratio 0.03 of all image pixels) are different.
+
+  Snapshot: painel-tecnico.png
+
+Call log:
+  - Expect "soft toHaveScreenshot(painel-tecnico.png)" with timeout 15000ms
+    - verifying given screenshot expectation
+  - taking page screenshot
+  - Expected an image 1440px by 1794px, received 1440px by 1978px.
+  - waiting 100ms before taking screenshot
+  - captured a stable screenshot
+  - Expected an image 1440px by 1794px, received 1440px by 4220px. 121753 pixels (ratio 0.03 of all image pixels) are different.
+`;
+
+test("diferença real com registro de chamadas é aprovável", () => {
+  const r = report([["painel-tecnico", "unexpected", [realWithCallLog]]]);
+  assert.equal(decide(r, true, "failure").pass, true);
+  assert.equal(decide(r, false, "failure").pass, false);
+  const colored = realWithCallLog.replace(
+    "121753 pixels",
+    "\u001b[31m121753\u001b[39m pixels",
+  );
+  const rc = report([["painel-tecnico", "unexpected", [colored]]]);
+  assert.equal(decide(rc, true, "failure").pass, true);
+});
+
+test("tempo esgotado ou instabilidade no resumo não são aprováveis", () => {
+  const timeout = `Error: expect(page).toHaveScreenshot(expected) failed\n\n  Timeout 15000ms exceeded.\n\n  121753 pixels (ratio 0.03 of all image pixels) are different.\n\nCall log:\n  - x`;
+  const unstable = `Error: expect(page).toHaveScreenshot(expected) failed\n\n  Failed to take two consecutive stable screenshots.\n  121753 pixels (ratio 0.03 of all image pixels) are different.\n\nCall log:\n  - x`;
+  for (const message of [timeout, unstable]) {
+    assert.equal(
+      decide(report([["painel", "unexpected", [message]]]), true, "failure")
+        .pass,
+      false,
+    );
+  }
+});
+
+test("marcadores de tempo esgotado e matcher fora do início não são aprováveis", () => {
+  const diff = "121753 pixels (ratio 0.03 of all image pixels) are different.";
+  const messages = [
+    `Error: expect(page).toHaveScreenshot(expected) failed\n\nTimeout: 15000ms\n  ${diff}`,
+    `Error: expect(page).toHaveScreenshot(expected) failed\n\n  Test timeout of 30000ms exceeded.\n  ${diff}`,
+    `Error: expect(locator).toHaveText(expected) failed\n\nReceived: "toHaveScreenshot ${diff}"`,
+  ];
+  for (const message of messages) {
+    assert.equal(
+      decide(report([["painel", "unexpected", [message]]]), true, "failure")
+        .pass,
+      false,
+    );
+  }
+});
+
 test("captura que não estabilizou não é diferença aprovável", () => {
   const unstable = `Error: expect(page).toHaveScreenshot(expected) failed\n\n  Timeout 5000ms exceeded.\n  - ${mismatch}`;
   assert.equal(

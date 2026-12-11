@@ -56,9 +56,10 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 
 | Verificação | Resultado |
 |---|---|
-| Decisão | `frontend/scripts/visual-decision.mjs`: 12 testes `node --test` (sem diferença, diferença sem/com rótulo, falha mista, captura instável, erro fora dos testes, pulo diferente da referência, contagem divergente, comparação falha sem teste identificado, relatório ausente, código de saída da linha de comando) |
+| Decisão | `frontend/scripts/visual-decision.mjs`: 15 testes `node --test` (sem diferença, diferença sem/com rótulo, falha mista, captura instável, erro fora dos testes, pulo diferente da referência, contagem divergente, comparação falha sem teste identificado, relatório ausente, código de saída da linha de comando) |
 | Contrato | `tests/test_visual_regression_contract.py`: 3 testes (gatilhos, job obrigatório nunca pulado, aprovação só no evento `labeled` do próprio rótulo e para o commit comparado, remoção do rótulo com escrita só no job dedicado) |
 | Relatório | JSON do Playwright 1.65 gerado e lido de ponta a ponta em execução local sem navegador |
 | Revisão independente | 1ª rodada REPROVADA (falha fora dos testes passava; rótulo antigo valia em reabertura/outro rótulo); corrigido e revisado de novo |
 | Clone raso | segundo pai do merge lido por `git cat-file` (verificado; `HEAD^2` falha em clone raso) |
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
+| CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
