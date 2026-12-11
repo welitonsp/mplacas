@@ -10,7 +10,7 @@
 
 3. DQ-003: tela de cadastro da potência AC comprovada em Minha usina.
 4. DQ-002: publicar a correção do cadastro (parser das marcas e data de comissionamento) no próximo deploy do backend.
-5. INT-002: reativações múltiplas, mudança histórica de potência, tela de datas de operação.
+5. INT-002: tela de datas de operação. Reativações múltiplas auditadas e adiadas até o primeiro caso real; histórico de potência protegido no PR diário (ver INT_002_ENERGY_INTEGRITY.md).
 6. INT-014: não há método de previsão de injeção nem de consumo; criar um é decisão de produto, não backtesting.
 7. Se um check obrigatório da proteção da main for renomeado ou removido, atualizar a regra junto.
 

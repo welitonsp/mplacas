@@ -35,6 +35,11 @@ class PerformanceComputationSummary:
     skip_reason: str | None = None
 
 
+HISTORICAL_CAPACITY_PRESERVED = (
+    "plant DC capacity changed since this day was calculated; historical record preserved"
+)
+
+
 async def calculate_and_persist_daily_performance(
     session: AsyncSession,
     *,
@@ -181,6 +186,12 @@ async def calculate_and_persist_daily_performance(
         return PerformanceComputationSummary(1, 0, 0, 0)
     if all(getattr(existing, name) == value for name, value in values.items()):
         return PerformanceComputationSummary(0, 0, 1, 0)
+    if existing.dc_capacity_kwp != plant.installed_power_kwp:
+        # INT-002 (histórico de potência): o dia foi calculado com a potência DC
+        # da época. Recalcular com a atual reescreveria o passado depois de uma
+        # ampliação (ou troca de inversor). O registro histórico é preservado;
+        # corrigir um valor digitado errado exige reprocessamento deliberado.
+        return PerformanceComputationSummary(0, 0, 0, 1, HISTORICAL_CAPACITY_PRESERVED)
     for name, value in values.items():
         setattr(existing, name, value)
     await session.flush()
