@@ -324,15 +324,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build container
         run: docker build -t "$IMAGE_NAME" .
-      # Atestado de procedência só existe de graça em repositório público.
-      - name: Materialize image for provenance
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
-        run: docker save --output mplacas-image.tar "$IMAGE_NAME"
-      - name: Attest container build provenance
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: mplacas-image.tar
       - name: Generate container SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -348,6 +339,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Scan container image
+        id: container_scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}
@@ -357,7 +349,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
       - name: Upload container vulnerability report
-        if: always()
+        if: ${{ !cancelled() && steps.container_scan.outcome != 'skipped' && steps.container_scan.outcome != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-results
@@ -428,6 +420,48 @@ jobs:
             exit 1
           fi
           curl -fsS http://127.0.0.1:8080/ready
+      # Atestado de procedência só existe de graça em repositório público.
+      - name: Materialize image for provenance
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
+        run: docker save --output mplacas-image.tar "$IMAGE_NAME"
+      - name: Attest container build provenance (attempt 1)
+        id: attest_1
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: mplacas-image.tar
+      - name: Wait before provenance retry 2
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private && steps.attest_1.outcome == 'failure' }}
+        run: sleep 15
+      - name: Attest container build provenance (attempt 2)
+        id: attest_2
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private && steps.attest_1.outcome == 'failure' }}
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: mplacas-image.tar
+      - name: Wait before provenance retry 3
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private && steps.attest_2.outcome == 'failure' }}
+        run: sleep 30
+      - name: Attest container build provenance (attempt 3)
+        id: attest_3
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private && steps.attest_2.outcome == 'failure' }}
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: mplacas-image.tar
+      - name: Require successful container provenance
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+        env:
+          ATTEST_1: ${{ steps.attest_1.outcome }}
+          ATTEST_2: ${{ steps.attest_2.outcome }}
+          ATTEST_3: ${{ steps.attest_3.outcome }}
+        run: |
+          if [[ "$ATTEST_1" != success && "$ATTEST_2" != success && "$ATTEST_3" != success ]]; then
+            echo "::error::Required container provenance was not generated"
+            exit 1
+          fi
       - name: Stop container
         if: always()
         run: docker rm --force "$CONTAINER_NAME" || true
