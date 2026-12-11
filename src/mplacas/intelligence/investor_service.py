@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import enum
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -30,7 +31,8 @@ from mplacas.intelligence.investor_metrics import (
 )
 from mplacas.market.bcb import BcbSgsClient
 from mplacas.market.service import last_closed_month, monthly_rates
-from mplacas.reports.snapshot import MonthlyReportSnapshotRepository
+from mplacas.reports.contract import MonthlyEnergyReport
+from mplacas.reports.snapshot import MonthlyReportSnapshot, MonthlyReportSnapshotRepository
 
 _SAVINGS_METRIC_KEY = "estimated_savings_brl"
 # Abaixo disto a média mensal ainda não cobre as estações do ano.
@@ -113,6 +115,45 @@ def counts_in_savings(reference_month: str, commissioned_month: str | None) -> b
     return commissioned_month is None or reference_month > commissioned_month
 
 
+@dataclass(frozen=True, slots=True)
+class CycleSavings:
+    """Economia do ciclo que VALE para o mês, tal como gravada (nada recalculado)."""
+
+    reference_month: str
+    value: Decimal | None  # None: indisponível, vazia ou ilegível; nunca vira zero
+    report: MonthlyEnergyReport  # relatório do snapshot vencedor
+
+
+def effective_cycle_savings(
+    snapshots: Sequence[MonthlyReportSnapshot], commissioned_month: str | None
+) -> list[CycleSavings]:
+    """Regra única do "ciclo que vale por mês" (INT-AUD-2026-12, F-01/F-09).
+
+    ``snapshots`` em ordem de mês e, dentro do mês, de criação
+    (``list_for_plant``). Num refaturamento vence o ciclo mais recente, seja
+    qual for o valor dele: se a fatura refeita não tem economia, o mês fica sem
+    economia (nunca vale a da fatura superada). Mês da ligação e anteriores
+    ficam fora (``counts_in_savings``). Valor ilegível ou não finito é ``None``.
+    Usada pelo ROI e pelo painel do investidor, a mesma do histórico mensal.
+    """
+    by_month: dict[str, CycleSavings] = {}
+    for snapshot in snapshots:
+        report = snapshot.report
+        if not counts_in_savings(report.reference_month, commissioned_month):
+            continue
+        metric = next((m for m in report.metrics if m.key == _SAVINGS_METRIC_KEY), None)
+        value: Decimal | None = None
+        if metric is not None and metric.value != "":
+            try:
+                value = Decimal(metric.value)
+            except InvalidOperation:
+                value = None
+            if value is not None and not value.is_finite():
+                value = None
+        by_month[report.reference_month] = CycleSavings(report.reference_month, value, report)
+    return [by_month[month] for month in sorted(by_month)]
+
+
 async def get_investor_panel(
     session: AsyncSession,
     *,
@@ -136,22 +177,14 @@ async def get_investor_panel(
     savings: dict[str, Decimal] = {}
     versions: set[str] = set()
     bill_tariff_cycles = 0
-    for snapshot in snapshots:
-        report = snapshot.report
-        # Mês da ligação (e anteriores) fora de tudo, inclusive versões e avisos:
-        # a regra única do painel (ADR-079).
-        if not counts_in_savings(report.reference_month, commissioned_month):
+    # Um ciclo por mês (o refaturamento mais recente vence, F-01); mês da
+    # ligação e anteriores fora de tudo, inclusive versões e avisos (ADR-079).
+    for cycle in effective_cycle_savings(snapshots, commissioned_month):
+        report = cycle.report
+        value = cycle.value
+        if value is None:
             continue
-        metric = next((m for m in report.metrics if m.key == _SAVINGS_METRIC_KEY), None)
-        if metric is None or metric.value == "":
-            continue
-        try:
-            value = Decimal(metric.value)
-        except InvalidOperation:
-            continue  # snapshot com valor ilegível não entra na conta
-        if not value.is_finite():
-            continue
-        savings[report.reference_month] = value
+        savings[cycle.reference_month] = value
         versions.add(report.calculation_version)
         # Ciclo 0.4.0+ calculado sem a tarifa cheia (vigência não cadastrada,
         # ADR-080): a economia é um piso, então a estimativa fica marcada.
