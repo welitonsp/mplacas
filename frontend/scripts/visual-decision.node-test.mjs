@@ -139,6 +139,22 @@ test("tempo esgotado ou instabilidade no resumo não são aprováveis", () => {
   }
 });
 
+test("marcadores de tempo esgotado e matcher fora do início não são aprováveis", () => {
+  const diff = "121753 pixels (ratio 0.03 of all image pixels) are different.";
+  const messages = [
+    `Error: expect(page).toHaveScreenshot(expected) failed\n\nTimeout: 15000ms\n  ${diff}`,
+    `Error: expect(page).toHaveScreenshot(expected) failed\n\n  Test timeout of 30000ms exceeded.\n  ${diff}`,
+    `Error: expect(locator).toHaveText(expected) failed\n\nReceived: "toHaveScreenshot ${diff}"`,
+  ];
+  for (const message of messages) {
+    assert.equal(
+      decide(report([["painel", "unexpected", [message]]]), true, "failure")
+        .pass,
+      false,
+    );
+  }
+});
+
 test("captura que não estabilizou não é diferença aprovável", () => {
   const unstable = `Error: expect(page).toHaveScreenshot(expected) failed\n\n  Timeout 5000ms exceeded.\n  - ${mismatch}`;
   assert.equal(

@@ -16,13 +16,13 @@ import { pathToFileURL } from "node:url";
 // Mensagens do Playwright 1.65 para comparação concluída com diferença. Um erro
 // que só cite toHaveScreenshot (ex.: tela instável até o tempo esgotar) NÃO é
 // diferença medida e não é aprovável.
-const SCREENSHOT_MATCHER = /toHaveScreenshot/;
+const SCREENSHOT_MATCHER = /^\s*Error: expect\(page\)\.toHaveScreenshot\(/;
 const MEASURED_DIFFERENCE = [
   /\d+ pixels \(ratio [\d.]+ of all image pixels\) are different/,
   /Expected an image \d+px by \d+px, received \d+px by \d+px/,
 ];
 const NOT_A_DIFFERENCE =
-  /Timeout \d+ms exceeded|timed out|consecutive stable screenshots|Target .*closed|net::ERR/i;
+  /Timeout \d+ms exceeded|Timeout: \d+ms|test timeout|timed out|consecutive stable screenshots|Target .*closed|net::ERR/i;
 
 // Só o resumo do erro (antes de "Call log:") decide. O registro de chamadas de
 // uma comparação concluída normal cita "with timeout 15000ms" e as tentativas
@@ -36,14 +36,22 @@ function errorSummary(rawMessage) {
   return cut === -1 ? message : message.slice(0, cut);
 }
 
-function* skippedTests(suite, file = suite.file ?? suite.title) {
+function* skippedTests(suite, file = suite.file ?? suite.title, path = []) {
   for (const spec of suite.specs ?? []) {
     for (const test of spec.tests ?? []) {
-      if (test.status === "skipped")
-        yield `${test.projectName || "sem projeto"} | ${file} | ${spec.title}`;
+      if (test.status === "skipped") {
+        yield [
+          test.projectName || "sem projeto",
+          file,
+          ...path,
+          spec.title,
+        ].join(" | ");
+      }
     }
   }
-  for (const child of suite.suites ?? []) yield* skippedTests(child, file);
+  for (const child of suite.suites ?? []) {
+    yield* skippedTests(child, file, [...path, child.title]);
+  }
 }
 
 function skippedIds(report) {
