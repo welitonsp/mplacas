@@ -449,6 +449,15 @@ test.describe('captura das telas', () => {
         await expect(page.getByRole('heading', { name: 'Último dia contra o esperado' })).toBeVisible({ timeout: 15_000 })
       }
 
+      if (modulo.nome === 'minha-usina') {
+        // Potência AC comprovada (DQ-003) carrega sob demanda e lê o histórico
+        // do inversor: sem esperar, a captura móvel do #371 saiu com o
+        // esqueleto vazio no lugar da seção.
+        await expect(page.getByText('Documento: Datasheet do inversor e parecer de acesso')).toBeVisible({
+          timeout: 15_000,
+        })
+      }
+
       expect(await textosPequenos(page), `texto abaixo de 12 px em ${modulo.nome}`).toEqual([])
       expect(await controlesPequenos(page), `controle abaixo de 44 px em ${modulo.nome}`).toEqual([])
       expect((await tamanhosDeLetra(page)).length, `tamanhos de letra em ${modulo.nome}`).toBeLessThanOrEqual(7)
