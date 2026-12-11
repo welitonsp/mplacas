@@ -26,7 +26,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
-from mplacas.intelligence.cycle_service import CycleInputs
+from mplacas.intelligence.cycle_service import CycleEnergyReading, CycleInputs
 from mplacas.intelligence.integrity import (
     assess_device_day,
     expected_devices,
@@ -40,6 +40,7 @@ BACKTEST_MODEL_VERSION = "INT_014_V1"
 # Fewer periods than this make error statistics too noisy to read a tendency.
 MINIMUM_VALID_PERIODS = 3
 # |bias| below this share of the actual total is reported as balanced.
+# Both thresholds are reading aids, not significance tests (ADR-103).
 BALANCED_BIAS_PERCENT = Decimal("2")
 # A cycle enters the production statistics only when at least this share of
 # its days has both a prediction and a fully consolidated measurement.
@@ -182,28 +183,39 @@ def complete_daily_production(inputs: CycleInputs) -> dict[date, Decimal]:
     Canonical INT-002/INT-003 rules: the device-day matrix decides
     completeness; duplicates, invalid values, UNAVAILABLE and out-of-roster
     readings never count; partial days are left out instead of being summed.
+    Readings are grouped by day once, so the cost is linear in the readings.
     """
     first = first_observed_days(inputs.readings)
-    days = sorted({reading.production_date for reading in inputs.readings})
+    by_day: dict[date, list[CycleEnergyReading]] = {}
+    for reading in inputs.readings:
+        by_day.setdefault(reading.production_date, []).append(reading)
     result: dict[date, Decimal] = {}
-    for day in days:
-        matrix = assess_device_day(inputs.readings, first, day, inputs.operating_periods)
+    for day in sorted(by_day):
+        rows = by_day[day]
+        matrix = assess_device_day(rows, first, day, inputs.operating_periods)
         if not matrix.fully_consolidated:
             continue
         roster = expected_devices(first, day, inputs.operating_periods)
-        usable = usable_day_readings(inputs.readings, day=day, roster=roster)
+        usable = usable_day_readings(rows, day=day, roster=roster)
         result[day] = sum((reading.energy_kwh for reading in usable), Decimal("0"))
     return result
 
 
 def simulate_cycle_production(inputs: CycleInputs) -> BacktestPeriod:
-    """Replay the ADR-082 estimator on one closed billing cycle.
+    """Replay a causal variant of the ADR-082 estimator on one closed cycle.
 
     For each cycle day: prediction = that day's irradiation × the median
     kWh/(kWh/m²) of fully consolidated days in the previous
     ``PRODUCTION_REFERENCE_DAYS`` days (never the day itself or later). The
     irradiation is the observed value for the day: this validates the
     production model given the weather, not a weather forecast.
+
+    Differences from the production estimator, on purpose: ADR-082 only fills
+    days without a reading and takes its yield from measured days around the
+    cycle (before *and after*); here every measured day is predicted and the
+    yield is causal (earlier days only), so the error measured is the causal
+    yield's, not the production estimate's. ADR-082's meter floor is not
+    replayed (it needs the cycle's own bill).
     """
     bill = inputs.confirmed_bill.bill
     measured = complete_daily_production(inputs)
@@ -263,20 +275,30 @@ class RealizedSaving:
 
 
 def simulate_savings(realized: tuple[RealizedSaving, ...]) -> tuple[BacktestPeriod, ...]:
-    """Replay the investor panel projection (ADR-079) one cycle ahead.
+    """Replay the starting average of the investor panel projection (ADR-079).
 
-    The panel projects future monthly savings from the average of the realized
-    savings of the last ``SAVINGS_REFERENCE_MONTHS`` months. Here, the
-    prediction for cycle *t* is that average over cycles strictly before *t*,
-    within 12 months of the most recent one. The one-month tariff growth the
-    panel would add (<1%) is omitted and documented. The commissioning month
-    never counts, as in the panel.
+    The panel starts its projection from the average realized monthly savings
+    of the 12 months ending at the last realized month. Here, the prediction
+    for cycle *t* is that average over months strictly before *t* (a month
+    with two reports counts once, the later one wins, as in the panel's
+    per-month map), within 12 months of the latest of them. Omitted on
+    purpose and documented: the one-month tariff growth (<1%) and, for GD II
+    plants, the panel's normalisation of each month to the reference year's
+    Fio B share. Realized values come from each month's latest report
+    revision, which may have been recalculated after *t*.
+    The commissioning month never counts, as in the panel.
     """
     ordered = sorted(realized, key=lambda item: item.reference_month)
     periods: list[BacktestPeriod] = []
-    history: list[RealizedSaving] = []
+    by_month: dict[str, RealizedSaving] = {}
     for item in ordered:
-        usable_history = [h for h in history if h.counts and h.value is not None]
+        by_month[item.reference_month] = item
+    for item in ordered:
+        usable_history = [
+            h
+            for month, h in sorted(by_month.items())
+            if month < item.reference_month and h.counts and h.value is not None
+        ]
         prediction: Decimal | None = None
         window: list[RealizedSaving] = []
         if usable_history:
@@ -309,5 +331,4 @@ def simulate_savings(realized: tuple[RealizedSaving, ...]) -> tuple[BacktestPeri
                 lineage_inputs_sha256=item.lineage_inputs_sha256,
             )
         )
-        history.append(item)
     return tuple(periods)

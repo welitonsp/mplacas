@@ -513,3 +513,98 @@ def test_route_is_tenant_scoped_read_only_and_not_cached(monkeypatch) -> None:
     assert body["series"][1]["unavailable_reason"] == "NO_FORECAST_METHOD"
     assert foreign.status_code == 404
     assert anonymous.status_code == 401
+
+
+def test_a_device_first_seen_later_does_not_change_earlier_days() -> None:
+    """Roster look-ahead: a device that only appears in the future must not
+    make an earlier day partial (nor complete)."""
+    day = date(2026, 3, 1)
+    base = [CycleEnergyReading(DEVICE_A, day, Decimal("10"), DataStatus.CONSOLIDATED)]
+    later = [
+        CycleEnergyReading(
+            DEVICE_B, day + timedelta(days=5), Decimal("7"), DataStatus.CONSOLIDATED
+        ),
+        CycleEnergyReading(
+            DEVICE_A, day + timedelta(days=5), Decimal("9"), DataStatus.CONSOLIDATED
+        ),
+    ]
+    alone = _inputs(cycle_start=day, cycle_end=day, readings=base, irradiation={})
+    with_future = _inputs(cycle_start=day, cycle_end=day, readings=base + later, irradiation={})
+
+    assert complete_daily_production(alone)[day] == Decimal("10")
+    assert complete_daily_production(with_future)[day] == Decimal("10")
+
+
+def test_a_month_with_two_reports_never_predicts_itself() -> None:
+    realized = (
+        _saving("2025-02", "100"),
+        _saving("2025-03", "200"),
+        _saving("2025-03", "260"),  # second bill of the same month: later one wins
+        _saving("2025-04", "150"),
+    )
+
+    periods = simulate_savings(realized)
+
+    march = [p for p in periods if p.reference_month == "2025-03"]
+    assert [p.predicted for p in march] == [Decimal("100.00"), Decimal("100.00")]
+    april = next(p for p in periods if p.reference_month == "2025-04")
+    assert april.predicted == Decimal("180.00")  # (100 + 260) / 2, March counted once
+    assert april.reference_count == 2
+
+
+def test_bill_without_a_modeled_value_is_excluded_not_zero() -> None:
+    from mplacas.intelligence.backtest_service import _assemble
+
+    target = date(2026, 3, 1)
+    readings, irradiation = _daily(target - timedelta(days=30), 31)
+    cycle = _inputs(
+        cycle_start=target, cycle_end=target, readings=readings, irradiation=irradiation
+    )
+    no_import = replace(
+        cycle,
+        confirmed_bill=replace(
+            cycle.confirmed_bill,
+            bill=replace(cycle.confirmed_bill.bill, imported_kwh=Decimal("0")),
+        ),
+    )
+
+    backtest = _assemble(uuid.uuid4(), (no_import,), ())
+
+    bill_series = next(s for s in backtest.series if s.key == "bill_amount_brl")
+    assert bill_series.periods[0].included is False
+    assert bill_series.periods[0].exclusion_reason is ExclusionReason.NO_PREDICTION
+    assert bill_series.periods[0].error is None
+    assert bill_series.metrics is not None and bill_series.metrics.valid_periods == 0
+
+
+async def test_a_yield_drop_shows_up_as_overestimation_end_to_end(session: AsyncSession) -> None:
+    plant, _ = await _plant(session)
+    device = await session.scalar(select(Device).where(Device.plant_id == plant.id))
+    assert device is not None
+    # From 2026-04-01 on, the plant yields 20% less (dirt, shading...).
+    rows = (
+        await session.scalars(
+            select(DailyEnergy).where(
+                DailyEnergy.device_id == device.id,
+                DailyEnergy.production_date >= date(2026, 4, 1),
+            )
+        )
+    ).all()
+    for row in rows:
+        row.energy_kwh = (row.energy_kwh * Decimal("0.8")).quantize(Decimal("0.001"))
+    await session.commit()
+
+    backtest = await get_plant_backtest(session, plant_id=plant.id)
+
+    production = next(s for s in backtest.series if s.key == "production_kwh")
+    april = next(p for p in production.periods if p.reference_month == "2026-04")
+    may = next(p for p in production.periods if p.reference_month == "2026-05")
+    # April still leans on March's yield; by May the 30-day window caught up.
+    assert april.error is not None and april.error > 0
+    assert april.error_percent is not None and april.error_percent > Decimal("5")
+    assert may.error == Decimal("0.000")
+    assert production.metrics is not None and production.metrics.mae is not None
+    assert production.metrics.mae > 0
+
+    bill_model = next(s for s in backtest.series if s.key == "bill_amount_brl")
+    assert all(p.included and p.predicted is not None for p in bill_model.periods)

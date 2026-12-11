@@ -37,10 +37,10 @@ Endpoint de leitura `GET /energy/backtest/latest?plant_id=…` (escopo `ReadPlan
 
 | Série | Natureza | Método | Real comparado |
 |---|---|---|---|
-| `production_kwh` | Simulação retrospectiva | ADR-082: irradiação observada do dia × mediana kWh/(kWh/m²) dos dias **anteriores** (até 30) totalmente consolidados; mínimo 5 dias | Produção medida pelo inversor (dias totalmente consolidados) |
+| `production_kwh` | Simulação retrospectiva | Variante **causal** do ADR-082: irradiação observada do dia × mediana kWh/(kWh/m²) dos dias **anteriores** (até 30) totalmente consolidados; mínimo 5 dias | Produção medida pelo inversor (dias totalmente consolidados) |
 | `injected_kwh` | Indisponível | — (`NO_FORECAST_METHOD`) | — |
 | `consumption_kwh` | Indisponível | — (`NO_FORECAST_METHOD`) | — |
-| `savings_brl` | Simulação retrospectiva | ADR-079: média da economia realizada dos ciclos **anteriores**, janela de 12 meses a partir do mais recente | Economia apurada no relatório imutável (última revisão) |
+| `savings_brl` | Simulação retrospectiva | Média de partida da projeção do ADR-079, sobre os meses **estritamente anteriores** (12 meses até o mais recente deles) | Economia apurada no relatório imutável (última revisão) |
 | `bill_amount_brl` | Conciliação de modelo (não é previsão) | ADR-078: fatura modelada com as medições do ciclo | Valor faturado |
 
 ### Regras de tempo (sem informação futura)
@@ -48,8 +48,23 @@ Endpoint de leitura `GET /energy/backtest/latest?plant_id=…` (escopo `ReadPlan
 - Produção: a previsão do dia *d* só lê dias em `[d − 30, d)`. O próprio dia e os
   posteriores nunca entram. A irradiação usada é a **observada** no dia: a série
   valida o modelo de produção dado o clima, não uma previsão do tempo.
-- Economia: a previsão do ciclo *t* só lê ciclos estritamente anteriores. O
-  acréscimo tarifário de um mês que o painel aplicaria (<1%) é omitido.
+- Economia: a previsão do ciclo *t* só lê meses estritamente anteriores. Um mês
+  com dois relatórios conta uma vez (vale o último, como no mapa por mês do
+  painel) e nunca prevê a si mesmo.
+
+### Diferenças deliberadas em relação aos métodos originais
+
+- Produção (ADR-082): o estimador original só preenche dias **sem** leitura e
+  tira o rendimento dos dias medidos em volta do ciclo, antes e depois. Aqui
+  todo dia medido é previsto e o rendimento é causal (só dias anteriores),
+  para não usar o futuro. O erro medido é o desse rendimento causal, que tende
+  a ser pior que o da estimativa real. O piso pelo medidor (item 2 do ADR-082)
+  não é repetido, porque depende da fatura do próprio ciclo.
+- Economia (ADR-079): é repetida só a média de partida. Ficam de fora o
+  acréscimo tarifário de um mês (<1%) e, nas usinas GD II, a normalização de
+  cada mês à parcela do Fio B do ano de referência. O valor realizado vem da
+  revisão mais recente de cada relatório, que pode ter sido recalculada depois
+  do ciclo *t*: o histórico é o de hoje, não exatamente o que se sabia na época.
 - O mês da ligação nunca conta (regra única do ADR-079).
 
 ### Qualidade e cobertura
@@ -69,7 +84,11 @@ Erro = previsto − real (positivo = superestima). Sobre os períodos incluídos
 MAE; RMSE; MAPE só com real ≠ 0 (os de real zero são contados e excluídos, nunca
 divididos); WAPE = Σ|erro| ÷ Σ|real|; viés médio e viés % = Σerro ÷ Σ|real|.
 Tendência: `INSUFFICIENT_DATA` com menos de 3 períodos válidos; `BALANCED` com
-|viés %| < 2; senão `OVERESTIMATES` ou `UNDERESTIMATES`.
+|viés %| < 2; senão `OVERESTIMATES` ou `UNDERESTIMATES`. Os dois limiares são
+auxílio de leitura, não teste de significância estatística: com poucos ciclos, a
+tendência é indicativa. O MAPE fica instável quando o real é muito pequeno (ciclo
+quase todo sem leitura); por isso o WAPE vem ao lado e a cobertura de dias aparece
+em cada período.
 
 ### Metodologia contrafactual da economia (ADR-078)
 
@@ -92,5 +111,13 @@ mesmo motor, e o real é marcado `ESTIMATED`.
   validação estatística independente e ADR próprio.
 - Injeção e consumo continuam sem previsão. Criar um método para eles é decisão
   de produto, não backtesting.
-- Custo: até 24 ciclos por requisição, uma janela de entradas por ciclo; sem
-  cache, sem tabela, sem migration.
+- Custo: até 24 ciclos por requisição, uma janela de entradas por ciclo (duas
+  consultas cada); o agrupamento por dia é linear nas leituras; o cálculo puro
+  roda fora do event loop (`asyncio.to_thread`), então uma requisição longa não
+  trava as outras usinas. Sem cache, tabela ou migration. Risco aceito: não há
+  limite de frequência específico neste endpoint; uma conta autenticada que o
+  chamasse em laço consumiria CPU do plano gratuito. Se isso aparecer nos logs,
+  a mitigação é um cache curto por usina ou limite de frequência.
+- Linhagem: a série de economia traz o digest DQ-004 do relatório de cada ciclo.
+  Produção e fatura são recalculadas das entradas atuais e são rastreáveis pelo
+  `bill_id`.

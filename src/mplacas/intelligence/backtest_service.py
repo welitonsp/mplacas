@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -22,7 +23,11 @@ from mplacas.intelligence.backtest import (
     simulate_cycle_production,
     simulate_savings,
 )
-from mplacas.intelligence.cycle_service import analyze_cycle_inputs, load_cycle_inputs
+from mplacas.intelligence.cycle_service import (
+    CycleInputs,
+    analyze_cycle_inputs,
+    load_cycle_inputs,
+)
 from mplacas.intelligence.investor_service import commissioning_month, counts_in_savings
 from mplacas.reports.snapshot import MonthlyReportSnapshotRepository
 
@@ -98,23 +103,7 @@ async def get_plant_backtest(
         plant_id=plant_id
     )
     recent = bills[-MAX_CYCLES:]
-    production: list[BacktestPeriod] = []
-    bill_model: list[BacktestPeriod] = []
-    for confirmed in recent:
-        inputs = await load_cycle_inputs(session, confirmed_bill=confirmed)
-        production.append(simulate_cycle_production(inputs))
-        modeled = analyze_cycle_inputs(inputs).intelligence.modeled_bill_brl
-        billed = confirmed.bill.total_amount_brl
-        bill_model.append(
-            BacktestPeriod(
-                reference_month=confirmed.bill.reference_month,
-                bill_id=confirmed.id,
-                predicted=modeled,
-                actual=billed,
-                included=modeled is not None,
-                exclusion_reason=None if modeled is not None else ExclusionReason.NO_PREDICTION,
-            )
-        )
+    inputs = tuple([await load_cycle_inputs(session, confirmed_bill=bill) for bill in recent])
 
     commissioned = commissioning_month(plant.commissioned_on)
     snapshots = await MonthlyReportSnapshotRepository(
@@ -132,11 +121,39 @@ async def get_plant_backtest(
             ),
             counts=counts_in_savings(snapshot.report.reference_month, commissioned),
             lineage_inputs_sha256=(
-                None if snapshot.report.lineage is None else snapshot.report.lineage.inputs_sha256
+                None
+                if snapshot.report.lineage is None
+                else snapshot.report.lineage.inputs_sha256
             ),
         )
         for snapshot in snapshots
     )
+    # All reads are done; the rest is pure CPU. Run it off the event loop so
+    # one plant's backtest never stalls other requests (ADR-103, custo).
+    return await asyncio.to_thread(_assemble, plant_id, inputs, realized)
+
+
+def _assemble(
+    plant_id: uuid.UUID,
+    inputs: tuple[CycleInputs, ...],
+    realized: tuple[RealizedSaving, ...],
+) -> PlantBacktest:
+    production: list[BacktestPeriod] = []
+    bill_model: list[BacktestPeriod] = []
+    for cycle in inputs:
+        confirmed = cycle.confirmed_bill
+        production.append(simulate_cycle_production(cycle))
+        modeled = analyze_cycle_inputs(cycle).intelligence.modeled_bill_brl
+        bill_model.append(
+            BacktestPeriod(
+                reference_month=confirmed.bill.reference_month,
+                bill_id=confirmed.id,
+                predicted=modeled,
+                actual=confirmed.bill.total_amount_brl,
+                included=modeled is not None,
+                exclusion_reason=None if modeled is not None else ExclusionReason.NO_PREDICTION,
+            )
+        )
     savings = simulate_savings(realized)[-MAX_CYCLES:]
 
     production_periods = tuple(production)
@@ -144,7 +161,7 @@ async def get_plant_backtest(
     return PlantBacktest(
         plant_id=plant_id,
         model_version=BACKTEST_MODEL_VERSION,
-        cycles_evaluated=len(recent),
+        cycles_evaluated=len(inputs),
         series=(
             BacktestSeries(
                 key="production_kwh",
