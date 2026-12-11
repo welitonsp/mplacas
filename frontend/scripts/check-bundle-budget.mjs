@@ -133,6 +133,18 @@ const BUDGETS = [
     limitKb: 8,
   },
   {
+    // "Precisão das estimativas" (INT-014, ADR-103), sob demanda pela aba
+    // Técnica, com a própria leitura e parser. Entrou em 2026-12-11 com 3,50 kB
+    // (quase todo texto explicativo); teto = medido + ~20%, o piso da folga das
+    // rotas. Não altera outro teto. Efeito colateral medido: `Bullet` e
+    // `Sparkline`, agora usados por dois chunks, viraram compartilhados
+    // (coletora); saíram de Visão Geral (−0,45 kB) e da comparação com o
+    // esperado (−0,77 kB). Carga da Visão Geral: +0,36 kB e +1 requisição.
+    name: 'BacktestSection',
+    match: /^BacktestSection-.*\.js$/,
+    limitKb: 4.25,
+  },
+  {
     name: 'LoginPage',
     match: /^LoginPage-.*\.js$/,
     limitKb: 5,

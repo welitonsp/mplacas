@@ -15,9 +15,10 @@ vi.mock('../../env', () => ({
 }))
 
 // `TechnicalPage` (e, transitivamente, `PlantProvider`/`AuthProvider` usados
-// por `renderModule`) só depende de 4 exports de `../../lib/api`: os dois
-// recursos do módulo (`fetchPhotovoltaicSummary`, e — desde ADR-074, Decisão
-// 5 — `fetchDeviceDailyStatus`), `fetchPlants` (`PlantContext`) e
+// por `renderModule`) só depende de 5 exports de `../../lib/api`: os recursos
+// do módulo (`fetchPhotovoltaicSummary`, desde ADR-074, Decisão 5
+// `fetchDeviceDailyStatus`, e desde o ADR-103 `fetchBacktest`, lido pela seção
+// "Precisão das estimativas" em chunk próprio), `fetchPlants` (`PlantContext`) e
 // `configureApi` (`AuthContext`, chamado incondicionalmente a cada render).
 // Nenhum outro fetcher de `../../lib/api` é importado por este módulo — se
 // algum teste abaixo os disparasse, o mock (que não os declara) já provaria
@@ -26,7 +27,10 @@ interface ApiMockOverrides {
   fetchPhotovoltaicSummary?: (plantId: string) => Promise<Response>
   fetchDeviceDailyStatus?: (plantId: string) => Promise<Response>
   fetchPlants?: () => Promise<unknown[]>
+  fetchBacktest?: (plantId: string) => Promise<Response>
 }
+
+const emptyBacktestPayload = { plant_id: 'p', model_version: 'INT_014_V1', cycles_evaluated: 0, series: [] }
 
 function installApiMock(overrides: ApiMockOverrides = {}) {
   vi.doMock('../../lib/api', () => ({
@@ -35,6 +39,7 @@ function installApiMock(overrides: ApiMockOverrides = {}) {
     fetchDeviceDailyStatus:
       overrides.fetchDeviceDailyStatus ?? vi.fn(async () => jsonResponse(deviceDailyStatusPayload)),
     fetchPlants: overrides.fetchPlants ?? vi.fn(async () => [singlePlant]),
+    fetchBacktest: overrides.fetchBacktest ?? vi.fn(async () => jsonResponse(emptyBacktestPayload)),
     configureApi: vi.fn(),
   }))
 }
@@ -46,7 +51,7 @@ async function renderTechnicalPage() {
 }
 
 describe('TechnicalPage — módulo Técnico (ADR-072, Etapa 2)', () => {
-  it('dispara exatamente 2 requisições de dados — /photovoltaic/summary e /devices/daily-status (ADR-074, Decisão 5)', async () => {
+  it('dispara /photovoltaic/summary e /devices/daily-status uma vez cada (ADR-074, Decisão 5; a precisão das estimativas, ADR-103, é testada abaixo)', async () => {
     vi.resetModules()
     const fetchPhotovoltaicSummaryMock = vi.fn(async () => jsonResponse(photovoltaicSummaryPayload))
     const fetchDeviceDailyStatusMock = vi.fn(async () => jsonResponse(deviceDailyStatusPayload))
@@ -268,5 +273,16 @@ describe('TechnicalPage — módulo Técnico (ADR-072, Etapa 2)', () => {
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
     }
+  })
+
+  it('carrega a precisão das estimativas (ADR-103) uma vez, para a usina selecionada', async () => {
+    vi.resetModules()
+    const fetchBacktestMock = vi.fn(async () => jsonResponse(emptyBacktestPayload))
+    installApiMock({ fetchBacktest: fetchBacktestMock })
+    await renderTechnicalPage()
+
+    expect(await screen.findByRole('heading', { name: 'Precisão das estimativas' })).toBeInTheDocument()
+    expect(fetchBacktestMock).toHaveBeenCalledTimes(1)
+    expect(fetchBacktestMock).toHaveBeenCalledWith(singlePlant.id)
   })
 })
