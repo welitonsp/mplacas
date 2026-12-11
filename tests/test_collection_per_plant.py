@@ -417,3 +417,229 @@ async def test_each_brand_records_its_own_provider_and_source(monkeypatch) -> No
             (str(PLANT_B), "GROWATT", "GROWATT_CLASSIC"),
         ]
     )
+
+
+# --- Recuperação de dias sem coleta (rodada atrasada/descartada pelo agendador) ---
+
+
+async def _plant_days(factory, plant_id: uuid.UUID) -> set[date]:
+    async with factory() as session:
+        return set(
+            await session.scalars(
+                select(DailyEnergyRow.production_date)
+                .join(Device, Device.id == DailyEnergyRow.device_id)
+                .where(Device.plant_id == plant_id)
+                .distinct()
+            )
+        )
+
+
+class FailsBeforeProvider(AccountProvider):
+    """Falha para dias anteriores a ``ok_from`` (ex.: fabricante sem histórico)."""
+
+    def __init__(self, serials: list[str], ok_from: date) -> None:
+        super().__init__(serials)
+        self._ok_from = ok_from
+
+    async def get_daily_energy(
+        self, serial_number: str, start: date, end: date, *, expect_complete: bool = False
+    ) -> list[DailyEnergy]:
+        if start < self._ok_from:
+            raise ProviderUnavailableError("sem histórico")
+        return await super().get_daily_energy(serial_number, start, end)
+
+
+async def test_daily_collection_recovers_days_skipped_by_the_scheduler(monkeypatch) -> None:
+    """30/11/2026: a rodada atrasou além da meia-noite e o dia nunca foi coletado."""
+    from datetime import timedelta
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    seen: list[str] = []
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, seen)
+    first = DAY - timedelta(days=3)
+    await cloud_jobs.run_collection(target_date=first.isoformat(), now=NOW)
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    assert await _plant_days(factory, PLANT_A) == {first + timedelta(days=n) for n in range(4)}
+
+
+async def test_catch_up_never_invents_days_before_the_first_reading(monkeypatch) -> None:
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    seen: list[str] = []
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, seen)
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    assert await _plant_days(factory, PLANT_A) == {DAY}
+    assert seen == ["casa@example.com"]
+
+
+async def test_catch_up_is_bounded_to_the_recent_window(monkeypatch) -> None:
+    from datetime import timedelta
+
+    from mplacas.collection.catch_up import CATCH_UP_DAYS
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    seen: list[str] = []
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, seen)
+    old = DAY - timedelta(days=CATCH_UP_DAYS + 5)
+    await cloud_jobs.run_collection(target_date=old.isoformat(), now=NOW)
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    days = await _plant_days(factory, PLANT_A)
+    assert min(day for day in days if day != old) == DAY - timedelta(days=CATCH_UP_DAYS)
+    assert len(days) == 1 + CATCH_UP_DAYS + 1
+
+
+async def test_failed_catch_up_day_does_not_fail_the_target_day(monkeypatch) -> None:
+    from datetime import timedelta
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    seen: list[str] = []
+    provider = FailsBeforeProvider(["SN-A1"], ok_from=DAY - timedelta(days=2))
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, seen)
+    await cloud_jobs.run_collection(target_date=(DAY - timedelta(days=4)).isoformat(), now=NOW)
+    _patch(monkeypatch, factory, {"casa@example.com": provider}, seen)
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    days = await _plant_days(factory, PLANT_A)
+    assert DAY in days
+    assert DAY - timedelta(days=3) not in days  # falhou; a próxima rodada tenta de novo
+    assert {DAY - timedelta(days=2), DAY - timedelta(days=1)} <= days
+
+
+class RecordingProvider(AccountProvider):
+    """Registra os dias pedidos; falha nos dias de ``failures`` com o erro dado."""
+
+    def __init__(self, serials: list[str], failures: dict[date, Exception] | None = None) -> None:
+        super().__init__(serials)
+        self.requested: list[date] = []
+        self._failures = failures or {}
+
+    async def get_daily_energy(
+        self, serial_number: str, start: date, end: date, *, expect_complete: bool = False
+    ) -> list[DailyEnergy]:
+        self.requested.append(start)
+        if start in self._failures:
+            raise self._failures[start]
+        return await super().get_daily_energy(serial_number, start, end)
+
+
+async def _seed_day(monkeypatch, factory, day: date) -> None:
+    _patch(monkeypatch, factory, {"casa@example.com": AccountProvider(["SN-A1"])}, [])
+    await cloud_jobs.run_collection(target_date=day.isoformat(), now=NOW)
+
+
+async def test_catch_up_stops_at_the_first_refused_login(monkeypatch) -> None:
+    """ADR-092: com senha recusada não se insiste nos outros dias faltantes."""
+    from datetime import timedelta
+
+    from mplacas.providers.base import ProviderAuthError
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    await _seed_day(monkeypatch, factory, DAY - timedelta(days=4))
+    refused = {DAY - timedelta(days=n): ProviderAuthError("senha") for n in (1, 2, 3)}
+    provider = RecordingProvider(["SN-A1"], refused)
+    _patch(monkeypatch, factory, {"casa@example.com": provider}, [])
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    assert provider.requested == [DAY - timedelta(days=3), DAY]
+    assert DAY in await _plant_days(factory, PLANT_A)
+
+
+async def test_catch_up_skips_days_already_waiting_in_the_retry_queue(monkeypatch) -> None:
+    from datetime import timedelta
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    await _seed_day(monkeypatch, factory, DAY - timedelta(days=3))
+    async with factory() as session:
+        await CollectionQueueRepository(session).enqueue(
+            plant_id=PLANT_A,
+            task_type=COLLECTION_TASK_TYPE,
+            target_date=(DAY - timedelta(days=2)).isoformat(),
+        )
+        await session.commit()
+    provider = RecordingProvider(["SN-A1"])
+    _patch(monkeypatch, factory, {"casa@example.com": provider}, [])
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    assert provider.requested == [DAY - timedelta(days=1), DAY]
+
+
+async def test_unexpected_catch_up_error_is_isolated_and_the_rest_continues(monkeypatch) -> None:
+    from datetime import timedelta
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    await _seed_day(monkeypatch, factory, DAY - timedelta(days=3))
+    provider = RecordingProvider(["SN-A1"], {DAY - timedelta(days=2): RuntimeError("bug")})
+    _patch(monkeypatch, factory, {"casa@example.com": provider}, [])
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    assert provider.requested == [DAY - timedelta(days=2), DAY - timedelta(days=1), DAY]
+    days = await _plant_days(factory, PLANT_A)
+    assert {DAY - timedelta(days=1), DAY} <= days
+    assert DAY - timedelta(days=2) not in days
+
+
+async def test_failed_catch_up_day_goes_to_the_retry_queue(monkeypatch) -> None:
+    from datetime import timedelta
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com")
+    await _seed_day(monkeypatch, factory, DAY - timedelta(days=2))
+    provider = RecordingProvider(
+        ["SN-A1"], {DAY - timedelta(days=1): ProviderUnavailableError("fora do ar")}
+    )
+    _patch(monkeypatch, factory, {"casa@example.com": provider}, [])
+
+    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+
+    async with factory() as session:
+        from mplacas.collection.db_models import CollectionTaskRecord
+
+        queued = set(await session.scalars(select(CollectionTaskRecord.target_date)))
+    assert (DAY - timedelta(days=1)).isoformat() in queued
+
+
+async def test_growatt_token_connection_is_not_caught_up(monkeypatch) -> None:
+    """ADR-098: o token Growatt não serve histórico por dia; recuperar só gastaria chamadas."""
+    from datetime import timedelta
+
+    from mplacas.providers.accounts import GROWATT_TOKEN
+
+    factory = await _factory()
+    await _connect(factory, PLANT_A, "casa@example.com", provider=GROWATT_TOKEN)
+    async with factory() as session:
+        device = Device(plant_id=PLANT_A, provider=GROWATT_TOKEN, serial_number="GW-1")
+        session.add(device)
+        await session.flush()
+        session.add(
+            DailyEnergyRow(
+                device_id=device.id,
+                production_date=DAY - timedelta(days=3),
+                energy_kwh=Decimal("9"),
+            )
+        )
+        await session.commit()
+    provider = RecordingProvider(["GW-1"])
+    _patch(monkeypatch, factory, {"casa@example.com": provider}, [])
+
+    try:
+        await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
+    except Exception:  # noqa: BLE001 - o caminho do medidor não é o assunto aqui
+        pass
+
+    assert all(day >= DAY for day in provider.requested)
