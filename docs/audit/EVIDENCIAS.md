@@ -17,7 +17,10 @@
 | [#358](https://github.com/welitonsp/mplacas/pull/358) | Mesclado (MPL-002, docs) | d4a5564e34fd98c191d50ecee90c1763a7e1ab70 |
 | [#359](https://github.com/welitonsp/mplacas/pull/359) | DQ-004 linhagem do relatório; 1918 passed, 14 skipped local; gate de cobertura aprovado; reviewer APROVADO COM RESSALVAS, ressalvas importantes atendidas | 0e1ca4cdf90265a5e952f2633bf1de124763f6c3 |
 | [#360](https://github.com/welitonsp/mplacas/pull/360) | DQ-005 conflito de datas de operação só com leituras utilizáveis; 1923 passed, 14 skipped local | 4d3e1001228f96f0182904325e5b54f711c80be4 |
-| [#361](https://github.com/welitonsp/mplacas/pull/361) | INT-014 backend do backtesting; 1944 passed, 14 skipped local; gate de cobertura aprovado; reviewer APROVADO COM RESSALVAS, ressalvas atendidas | registrar após merge |
+| [#361](https://github.com/welitonsp/mplacas/pull/361) | INT-014 backend do backtesting; 1944 passed, 14 skipped local; gate de cobertura aprovado; reviewer APROVADO COM RESSALVAS, ressalvas atendidas | 4ec596f56d90e84d8f29b740d7ae5fc9c86cf9a5 |
+| [#362](https://github.com/welitonsp/mplacas/pull/362) | INT-014 interface (rascunho); aguarda política de aprovação visual | — |
+| [#363](https://github.com/welitonsp/mplacas/pull/363) | DQ-004 linhagem nas exportações; reviewer APROVADO COM RESSALVAS, atendidas | 333ecf7417eedbb9b9c580a331c86b6ee6241dbf |
+| [#364](https://github.com/welitonsp/mplacas/pull/364) | DQ-003 consistência da potência AC comprovada; 1952 passed, 14 skipped local | 0f23eb4bb5264714dd07d6205bfbe49a13c33db3 |
 
 #349 reportou 1852 testes, 14 skipped, 5 warnings, cobertura 88%, Mypy 266 arquivos e PostgreSQL isolado aprovado. Métricas históricas, não gates atuais. #350 reportou schema 0058, backup/restore e Render ed322d7 live, oito pins atualizados; primeiro ciclo agendado ainda a observar. Não houve revalidação operacional nesta revisão.
 
@@ -37,3 +40,25 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 ## MPL-002 — proteção da main (11/12/2026)
 
 `GET /repos/welitonsp/mplacas/branches/main/protection`: `enforce_admins=true`, `allow_force_pushes=false`, `allow_deletions=false`, `required_pull_request_reviews=null`, `strict=false`, checks obrigatórios do app GitHub Actions (15368): quality, frontend, postgres-integration, container, shell-lint, secret-scan, codeql, dependency-lock-drift, visual-regression. Ficaram de fora, por não rodarem em todo PR ou por não serem gate de correção: `tarifas` (só com mudança no importador ANEEL), `CodeQL` (app de code scanning, nem sempre presente) e `captura-visual` (só gera imagens; falha com queda de rede do runner). A regra foi criada pelo dono na interface do GitHub; a API desta sessão não tem permissão de escrita em configurações. Nenhum workflow faz push direto na `main`.
+
+## Homologação para deploy do backend (11/12/2026)
+
+| Verificação | Resultado |
+|---|---|
+| main | `0f23eb4`; [CI](https://github.com/welitonsp/mplacas/actions/runs/48833871690) e [Security](https://github.com/welitonsp/mplacas/actions/runs/48833871615) aprovados, inclusive o job `container` (imagem com cryptography 51.0.1 e uvloop 0.24.0, inicialização contra PostgreSQL) |
+| Migrations | `git diff ed322d7 0f23eb4 -- migrations` vazio: nenhuma DDL pendente; head 0058 já aplicado em produção (#350) |
+| Inicialização | `CMD python -m mplacas.server`; sem `alembic upgrade` na partida nem `preDeployCommand` |
+| Produção antes do deploy | `/ready`: `status ready`, `database_ready true`, `configuration_valid true`, `production_auth_ready true` |
+| Render | `mplacas-api` (`srv-db6ntsgn74is7389mlp0`): plano `free`, `autoDeployTrigger off`, live `ed322d7` (`dep-dcdjt50u01pc73an5sd0`) |
+| Disparo do deploy | Negado ao agente pelo controle de permissões da sessão; não contornado. Ação manual do dono |
+
+## MPL-011 — política de mudança visual intencional (11/12/2026)
+
+| Verificação | Resultado |
+|---|---|
+| Decisão | `frontend/scripts/visual-decision.mjs`: 12 testes `node --test` (sem diferença, diferença sem/com rótulo, falha mista, captura instável, erro fora dos testes, pulo diferente da referência, contagem divergente, comparação falha sem teste identificado, relatório ausente, código de saída da linha de comando) |
+| Contrato | `tests/test_visual_regression_contract.py`: 3 testes (gatilhos, job obrigatório nunca pulado, aprovação só no evento `labeled` do próprio rótulo e para o commit comparado, remoção do rótulo com escrita só no job dedicado) |
+| Relatório | JSON do Playwright 1.65 gerado e lido de ponta a ponta em execução local sem navegador |
+| Revisão independente | 1ª rodada REPROVADA (falha fora dos testes passava; rótulo antigo valia em reabertura/outro rótulo); corrigido e revisado de novo |
+| Clone raso | segundo pai do merge lido por `git cat-file` (verificado; `HEAD^2` falha em clone raso) |
+| CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |

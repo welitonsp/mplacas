@@ -2,11 +2,40 @@ name: Visual regression
 
 on:
   pull_request:
+    # labeled/unlabeled rerun the comparison when the maintainer approves or
+    # withdraws a deliberate visual change (MPL-011 policy). The job never
+    # skips: a skipped required check would count as passing.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
 
 jobs:
+  # Hygiene: a new push (or reopening, which can follow pushes made while the
+  # PR was closed) leaves the label visible but meaningless, because approval
+  # is only honoured on the `labeled` event for the exact commit (see
+  # "Visual decision"). Remove it so the PR does not look approved. On fork PRs
+  # the token is read-only and the label stays; it still approves nothing.
+  reset-visual-approval:
+    if: >-
+      (github.event.action == 'synchronize' || github.event.action == 'reopened') &&
+      contains(github.event.pull_request.labels.*.name, 'visual-change-approved')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Remove stale visual approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # 404 means an earlier run already removed it.
+          gh api -X DELETE "repos/$REPO/issues/$NUMBER/labels/visual-change-approved" \
+            || gh api "repos/$REPO/issues/$NUMBER/labels" --jq '.[].name' \
+            | { ! grep -qx visual-change-approved; }
+
   visual-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -44,25 +73,58 @@ jobs:
       - name: Generate reference snapshots from base only
         working-directory: frontend
         run: |
-          rm -rf dist e2e/.baseline e2e/capturas
+          rm -rf dist e2e/.baseline e2e/capturas e2e/base-report.json
           cp -a ../visual-base/frontend/dist dist
-          npm run capturar -- --update-snapshots=all
+          PLAYWRIGHT_JSON_OUTPUT_NAME=e2e/base-report.json \
+            npm run capturar -- --update-snapshots=all --reporter=line,json
           test "$(find e2e/.baseline -type f -name '*.png' | wc -l)" -eq 16
           mv e2e/capturas e2e/base-capturas
       - name: Build candidate
         working-directory: frontend
         run: npm run build
       - name: Compare candidate to base without updating snapshots
+        id: compare
+        continue-on-error: true
         working-directory: frontend
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e/.output/visual-report.json
+        run: npm run capturar -- --update-snapshots=none --reporter=line,json
+      - name: Require every candidate capture
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: test "$(find e2e/capturas -type f -name '*.png' | wc -l)" -eq 16
+      # Only the maintainer applies `visual-change-approved`, after looking at
+      # the evidence of an earlier run. Approval counts only on the event that
+      # applies that label, and only if the commit compared here is the PR head
+      # carried by that event: a label left on the PR approves nothing on any
+      # later push, reopen or other label change. It approves measured pixel
+      # or size differences only; every other failure still fails.
+      - name: Visual decision
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        env:
+          LABELED_APPROVAL: >-
+            ${{ github.event.action == 'labeled' &&
+            github.event.label.name == 'visual-change-approved' }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          COMPARE_OUTCOME: ${{ steps.compare.outcome }}
         run: |
-          npm run capturar -- --update-snapshots=none
-          test "$(find e2e/capturas -type f -name '*.png' | wc -l)" -eq 16
+          # The checkout is the merge commit; its second parent is the PR head.
+          # cat-file reads the raw parents, which a shallow clone still keeps.
+          compared_head="$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)"
+          approved=false
+          if [ "$LABELED_APPROVAL" = true ] && [ "$compared_head" = "$EVENT_HEAD_SHA" ]; then
+            approved=true
+          fi
+          echo "commit comparado: $compared_head; aprovação: $approved"
+          node scripts/visual-decision.mjs e2e/.output/visual-report.json "$approved" "$COMPARE_OUTCOME" e2e/base-report.json
       - name: Upload visual evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: visual-regression-evidence
           path: |
+            frontend/e2e/base-report.json
             frontend/e2e/base-capturas
             frontend/e2e/capturas
             frontend/e2e/.output

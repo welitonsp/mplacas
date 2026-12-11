@@ -14,7 +14,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | MPL-008 | Saturação autenticação | Revalidado 11/12 — `BoundedSemaphore(4)` (`auth/password.py:20`); 503 retentável testado (`test_auth_cookie_session.py:1018`) |
 | MPL-009 | Modularização | Revalidado 11/12 — `test_cloud_jobs_modules.py`, `contract-module-boundaries.test.ts` |
 | MPL-010 | Cobertura de testes | Revalidado 11/12 — gate `scripts/check_risk_coverage.py` no CI (`ci.yml:87`), job `quality` verde |
-| MPL-011 | Regressão visual | Revalidado 11/12 — workflow `visual-regression` verde nos PRs #354, #327, #356 |
+| MPL-011 | Regressão visual | Revalidado 11/12 — workflow `visual-regression` verde nos PRs #354, #327, #356. Política de mudança intencional aprovada pelo dono (rótulo `visual-change-approved`, só pelo dono, vale só no evento de aplicação e para o commit visto, aprova só diferença medida) |
 | MPL-012 | Cold start | Revalidado 11/12 — aquecimento da API testado (`test_frontend_auth_contract.py:172`) |
 | MPL-013 | Segurança dependências | Revalidado 11/12 — `npm audit` 0 (job frontend) e `pip-audit` sem vulnerabilidade conhecida |
 
@@ -25,7 +25,32 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | INT-003 | Parcial; #349–352 |
 | DQ-001 | Entrega incremental #349; revalidar |
 | DQ-002 | Parcial; inventário de 10 entradas feito (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB (#357) |
-| DQ-003 | Entrega incremental #349; revalidar |
-| DQ-004 | Parcial avançado; relatórios novos gravam a linhagem das entradas (#359, `DQ_004_V1`). Resta: snapshots anteriores sem linhagem (imutáveis por decisão), exportações sem o bloco |
+| DQ-003 | Parcial: cadastro administrativo por API com validação de unidade e consistência (#364); calibração só com evidência comprovada (o banco de produção não foi consultado para confirmar se há alguma). Tela de cadastro a construir (política MPL-011 implementada) |
+| DQ-004 | Concluído no código: relatórios novos gravam a linhagem (#359) e as exportações PDF/Excel/CSV a exibem (#363). Snapshots anteriores seguem sem linhagem por imutabilidade (decisão). Operacional pendente: deploy do backend |
 | DQ-005 | Parcial avançado; varredura de todos os consumidores de energia diária feita, única exceção corrigida no #360. Sem SQL textual sobre energia diária em `src/`. Resta a calibração por capacidade histórica (DQ-003) |
-| INT-014 | Parcial: backend `GET /energy/backtest/latest` (#361, ADR-103, `INT_014_V1`). Interface pronta em branch, bloqueada pela política de aprovação de mudança visual (MPL-011) |
+| INT-014 | Parcial: backend `GET /energy/backtest/latest` (#361, ADR-103, `INT_014_V1`). Interface pronta em #362, aguardando o dono aprovar as capturas pela política MPL-011 |
+
+
+## Consolidação final — 11/12/2026 (main `0f23eb4`)
+
+Classificação: **Concluído** = código na main, testes e CI aprovados e já em produção;
+**Concluído no código** = na main com CI aprovado, mas ainda não publicado no backend
+(produção roda `ed322d7`); **Parcial**; **Bloqueado** = depende de decisão ou acesso
+do dono; **Pendente**. Nada que esteja só na main é dado como concluído operacionalmente.
+
+| Item | Classificação | Entrega | Evidência objetiva |
+|---|---|---|---|
+| MPL-001 Deployment 502/503 | Concluído | histórico | Smokes do deploy frontend 11/12 (`/api/health` 200 JSON, refresh pelo proxy); `/ready` de produção com `database_ready: true` |
+| MPL-002 Proteção da main | Concluído | regra criada pelo dono; #358 (`d4a5564`) | API `branches/main/protection`: 9 checks obrigatórios, `enforce_admins`, sem push forçado; PR #358 bloqueado até o CI passar |
+| MPL-003, 005–013 | Concluído | histórico | Código e testes revalidados (145 testes focados, CI da main); ver linhas acima |
+| MPL-004 Cache | Pendente | — | Escopo original não recuperado; não declarar concluído sem definição |
+| INT-001 Lista de 22 achados | Bloqueado | — | Só INT-A01/A02/A03/A10/A15 localizados; exige o relatório original ou autorização de nova auditoria identificada como nova |
+| INT-002 Integridade energética | Parcial | #348 e incrementos (`docs/INT_002_ENERGY_INTEGRITY.md`) | Em produção desde `ed322d7`. Restam reativações múltiplas, mudança histórica de potência e tela de datas de operação |
+| INT-003 / DQ-001 | Parcial | #349 | Contrato `INT_003_V1` e leitura de completude; não revalidado nesta sessão |
+| DQ-002 Inventário de entradas | Parcial | #357 (`8560d52`) | Inventário de 10 entradas (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB; cadastro de usina/inversor não auditado. Aguarda deploy |
+| DQ-003 Capacidade AC | Parcial | #364 (`0f23eb4`) | Cadastro ADMIN por API com validação de unidade/consistência (422 com código); tela bloqueada pela política visual; produção não consultada sobre evidências existentes. Aguarda deploy |
+| DQ-004 Linhagem | Concluído no código | #359 (`0e1ca4c`), #363 (`333ecf7`) | Relatórios novos gravam `DQ_004_V1`; PDF/Excel/CSV exibem; antigos byte a byte iguais. Aguarda deploy |
+| DQ-005 Cobertura transversal | Concluído no código | #360 (`4d3e100`) | Varredura de todos os consumidores; única exceção corrigida; sem SQL textual sobre energia. Calibração depende de dados do DQ-003. Aguarda deploy |
+| INT-014 Backtesting | Parcial | backend #361 (`4ec596f`); interface #362 (rascunho) | `GET /energy/backtest/latest` com 21 testes e ADR-103; injeção/consumo indisponíveis por não haver método (não inventado); interface bloqueada pela política visual. Aguarda deploy |
+| Dependências (#354, #327, #331) | Concluído no código | #354 (`7ca50dd`, frontend publicado), #327 (`3930071`) | Frontend em produção; cryptography 51.0.1 e uvloop aguardam deploy do backend |
+| Deploy do backend | Bloqueado | — | Homologado (CI/segurança verdes, sem migration pendente, `/ready` ok, plano free); disparo pela sessão negado pelo controle de permissões. Ação manual do dono |

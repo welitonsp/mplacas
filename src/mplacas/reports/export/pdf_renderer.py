@@ -38,6 +38,7 @@ from mplacas.reports.contract import (
     ReportDiagnostic,
     ReportMetric,
 )
+from mplacas.reports.lineage_codec import lineage_rows
 from mplacas.reports.export import theme
 from mplacas.reports.export.pdf_style import (
     _PAGE_WIDTH as _PAGE_WIDTH,
@@ -651,6 +652,41 @@ def _audit_block(report: MonthlyEnergyReport, styles: dict[str, ParagraphStyle])
                 for label, value in metadata
             ],
             widths=(_CONTENT_WIDTH * 0.36, _CONTENT_WIDTH * 0.64),
+            styles=styles,
+        ),
+        *_lineage_block(report, styles),
+    ]
+
+
+def _digest_text(value: str) -> str:
+    # A 64-char SHA-256 has no break point; split it in two halves for the
+    # table cell. The full value is unchanged in the CSV and XLSX exports.
+    if len(value) == 64 and all(char in "0123456789abcdef" for char in value):
+        return f"{value[:32]}\n{value[32:]}"
+    return value
+
+
+def _lineage_block(
+    report: MonthlyEnergyReport, styles: dict[str, ParagraphStyle]
+) -> list[Flowable]:
+    """DQ-004: which inputs produced this report. Absent for older reports."""
+    if report.lineage is None:
+        return []
+    return [
+        Spacer(1, 3 * mm),
+        Paragraph(
+            "Linhagem das entradas: identifica os dados exatos que geraram este relatório. "
+            "O digest muda se qualquer leitura, irradiação ou tarifa usada mudar.",
+            styles["caption"],
+        ),
+        Spacer(1, 2 * mm),
+        _data_table(
+            ("Linhagem", "Valor"),
+            [
+                [_cell(label, styles, strong=True), _cell(_digest_text(value), styles)]
+                for _, label, value in lineage_rows(report.lineage)
+            ],
+            widths=(_CONTENT_WIDTH * 0.46, _CONTENT_WIDTH * 0.54),
             styles=styles,
         ),
     ]

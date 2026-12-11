@@ -235,3 +235,43 @@ sem as datas de vigência, que são o objeto da edição).
 
 Busca adicional por SQL textual (`text(...)`) sobre energia diária: nenhuma
 ocorrência em `src/`. A calibração por capacidade histórica segue pendente (DQ-003).
+
+## Incremento DQ-004 — linhagem nas exportações (11/12/2026)
+
+As três exportações do relatório mensal mostram o bloco de linhagem quando o
+relatório o tem, a partir de uma única lista de linhas (chave estável, rótulo,
+valor gravado):
+
+- CSV: linhas da seção `lineage` (natureza `LINEAGE`), sempre depois de tudo o
+  que a exportação já trazia; chaves como `inputs_sha256`,
+  `current_cycle.reading_source.<FONTE>`.
+- Excel: bloco "Linhagem das entradas (DQ-004)" na aba Metadados (coluna A a
+  chave, B o valor inteiro e copiável, C o rótulo em português).
+- PDF: tabela "Linhagem" no Anexo de auditoria; o digest de 64 caracteres
+  aparece em duas metades na célula, sem alterar o valor.
+
+Relatórios gravados antes do DQ-004 não têm linhagem e exportam exatamente como
+antes (teste: o CSV antigo é prefixo byte a byte do novo; Excel e PDF sem o
+bloco). Para relatórios novos, o CSV ganha linhas a mais: quem o processa fora
+do sistema deve filtrar pela coluna `section`, como já era o contrato. Valores
+de ausência ("(sem ciclo anterior)", "(indisponível)", "(nenhuma)") são texto de
+apresentação, não dados gravados.
+
+## Incremento DQ-003 — consistência da potência AC comprovada (11/12/2026)
+
+O cadastro de evidência (`POST /plants/{id}/devices/{device}/capacity-evidence`,
+ADMIN) passa a recusar com 422 e código legível o valor que contradiz uma
+potência já declarada, sem inferir nenhuma:
+
+- `capacity_exceeds_device_ac_rating`: acima de 110% da potência AC nominal do
+  próprio inversor;
+- `capacity_exceeds_plant_ac_rating`: acima de 110% da potência AC da usina;
+- `capacity_implausible_for_installed_dc`: acima de 2 × a potência DC instalada
+  (do inversor, ou da usina se o inversor não a declara) — quase sempre watts
+  digitados como kW, ou DC e AC trocados.
+
+Potência ausente não é inventada: a checagem correspondente simplesmente não
+se aplica. DC (módulos) e AC (inversor) nunca são tratados como a mesma
+grandeza; a DC só limita a ordem de grandeza plausível. Sem evidência
+cadastrada, continua não existindo teto físico (calibração condicionada a dado
+comprovado). Sobreposição de períodos continua 409.
