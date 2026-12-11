@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from typing import Protocol
 
 from mplacas.reports.contract import MonthlyEnergyReport, ReportMetric
-from mplacas.reports.lineage_codec import serialize_lineage
+from mplacas.reports.lineage_codec import lineage_rows, serialize_lineage
 from mplacas.reports.report_projection import ENGINE_SOURCE
 
 
@@ -228,6 +228,23 @@ def monthly_report_to_csv(report: MonthlyEnergyReport) -> str:
                     ENGINE_SOURCE,
                     trend_reference,
                     trend_diagnostic.recommended_action,
+                ]
+            )
+    # DQ-004: always last and only when present, so an export of a report
+    # written before lineage existed is byte-identical to before.
+    if report.lineage is not None:
+        for key, label, value in lineage_rows(report.lineage):
+            writer.writerow(
+                [
+                    "lineage",
+                    key,
+                    label,
+                    value,
+                    "",
+                    "LINEAGE",
+                    "MPLACAS_REPORT",
+                    report.reference_month,
+                    "",
                 ]
             )
     return "\ufeff" + output.getvalue()
