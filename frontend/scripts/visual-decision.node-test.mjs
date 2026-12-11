@@ -5,7 +5,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { decide } from "./visual-decision.mjs";
+import { decide as decideWithBase } from "./visual-decision.mjs";
+
+// Referência padrão: mesmo harness, nenhum teste pulado.
+const NO_SKIPS = { suites: [] };
+const decide = (report, approved, outcome, base = NO_SKIPS) =>
+  decideWithBase(report, approved, outcome, base);
 
 function report(tests, extra = {}) {
   const failed = tests.filter(([, status]) => status === "unexpected").length;
@@ -141,6 +146,34 @@ test("teste pulado, nenhum teste ou contagem divergente reprova", () => {
   assert.equal(decide({ suites: [] }, true, "success").pass, false);
 });
 
+function withSkip(r, project = "desktop") {
+  const copy = structuredClone(r);
+  copy.suites.push({
+    title: "overflow.spec.ts",
+    file: "overflow.spec.ts",
+    specs: [
+      {
+        title: "sem rolagem lateral",
+        tests: [{ projectName: project, status: "skipped", results: [] }],
+      },
+    ],
+  });
+  copy.stats.skipped += 1;
+  return copy;
+}
+
+test("pulo igual ao da referência é aceito; pulo diferente reprova", () => {
+  const base = withSkip({ suites: [], stats: { skipped: 0 } });
+  assert.equal(decide(withSkip(clean()), false, "success", base).pass, true);
+  assert.equal(decide(withSkip(clean()), false, "success").pass, false);
+  assert.equal(
+    decide(withSkip(clean(), "mobile"), true, "success", base).pass,
+    false,
+  );
+  assert.equal(decide(clean(), false, "success", base).pass, false);
+  assert.equal(decide(withSkip(clean()), true, "success", null).pass, false);
+});
+
 test("comparação que falhou sem falha de teste identificada reprova", () => {
   assert.equal(decide(clean(), true, "failure").pass, false);
   assert.equal(decide(clean(), true).pass, false);
@@ -161,9 +194,12 @@ test("a linha de comando devolve o código de saída da decisão", () => {
     file,
     JSON.stringify(report([["painel", "unexpected", [mismatch]]])),
   );
+  const base = join(dir, "referência.json");
+  writeFileSync(base, JSON.stringify(NO_SKIPS));
   const run = (...args) =>
     spawnSync(process.execPath, [script, ...args], { encoding: "utf8" }).status;
-  assert.equal(run(file, "false", "failure"), 1);
-  assert.equal(run(file, "true", "failure"), 0);
-  assert.equal(run(join(dir, "ausente.json"), "true", "success"), 1);
+  assert.equal(run(file, "false", "failure", base), 1);
+  assert.equal(run(file, "true", "failure", base), 0);
+  assert.equal(run(join(dir, "ausente.json"), "true", "success", base), 1);
+  assert.equal(run(file, "true", "failure"), 1);
 });

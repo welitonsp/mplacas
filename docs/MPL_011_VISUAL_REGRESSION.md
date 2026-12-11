@@ -34,7 +34,9 @@ do artefato `visual-regression-evidence` e aplica no PR o rótulo
 3. **O rótulo só aprova diferença medida de pixels ou de tamanho.** A comparação
    roda sempre; a decisão (`frontend/scripts/visual-decision.mjs`) lê o relatório
    JSON do Playwright e reprova, com ou sem rótulo: erro fora dos testes, teste
-   pulado, nenhum teste, contagem divergente, comparação com falha não
+   pulado além dos que a referência pulou (o harness pula alguns de propósito,
+   como o de rolagem lateral no desktop; referência e candidato rodam o mesmo
+   harness, então o conjunto de pulados tem de ser idêntico), nenhum teste, contagem divergente, comparação com falha não
    identificada, tempo esgotado, captura instável, outra asserção, relatório
    ausente ou menos de 16 capturas.
 4. O job obrigatório nunca é pulado, porque check obrigatório pulado conta como

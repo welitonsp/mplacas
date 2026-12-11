@@ -7,7 +7,7 @@
 // pequeno, erro de página, captura faltando), o check reprova com ou sem
 // rótulo. Sem rótulo, qualquer falha reprova, como antes.
 //
-// Uso: node scripts/visual-decision.mjs <relatorio.json> <approved: true|false> <outcome do passo compare>
+// Uso: node scripts/visual-decision.mjs <relatorio.json> <approved: true|false> <outcome do passo compare> <relatorio-referencia.json>
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -22,6 +22,28 @@ const MEASURED_DIFFERENCE = [
   /Expected an image \d+px by \d+px, received \d+px by \d+px/,
 ];
 const NOT_A_DIFFERENCE = /Timeout|timed out|Target .*closed|net::ERR/i;
+
+function* skippedTests(suite, file = suite.file ?? suite.title) {
+  for (const spec of suite.specs ?? []) {
+    for (const test of spec.tests ?? []) {
+      if (test.status === "skipped")
+        yield `${test.projectName || "sem projeto"} | ${file} | ${spec.title}`;
+    }
+  }
+  for (const child of suite.suites ?? []) yield* skippedTests(child, file);
+}
+
+function skippedIds(report) {
+  return report.suites.flatMap((suite) => [...skippedTests(suite)]).sort();
+}
+
+function isValidReport(report) {
+  return (
+    typeof report === "object" &&
+    report !== null &&
+    Array.isArray(report.suites)
+  );
+}
 
 function isMeasuredDifference(message) {
   return (
@@ -58,15 +80,17 @@ function isOnlyScreenshotMismatch(failure) {
  * @param {unknown} report Playwright JSON reporter output.
  * @param {boolean} approved Maintainer approval valid for this exact commit.
  * @param {string} [compareOutcome] Outcome of the comparison step.
+ * @param {unknown} [baseReport] Report of the reference run: same harness, base build.
  * @returns {{ pass: boolean, reason: string, changed: string[] }}
  */
-export function decide(report, approved, compareOutcome = "failure") {
+export function decide(
+  report,
+  approved,
+  compareOutcome = "failure",
+  baseReport = null,
+) {
   const fail = (reason, changed = []) => ({ pass: false, reason, changed });
-  if (
-    typeof report !== "object" ||
-    report === null ||
-    !Array.isArray(report.suites)
-  ) {
+  if (!isValidReport(report)) {
     return fail("relatório do Playwright ausente ou inválido");
   }
   // Erros fora dos testes (import de spec, servidor, teardown) não aparecem em
@@ -82,10 +106,23 @@ export function decide(report, approved, compareOutcome = "failure") {
     return fail("relatório do Playwright sem contagem de testes");
   }
   const [expected, unexpected, flaky, skipped] = counted;
-  if (skipped > 0)
+  // O harness pula testes de propósito (ex.: overflow só em tela estreita).
+  // A referência roda o MESMO harness sobre o build base, então o candidato
+  // precisa pular exatamente os mesmos testes: nem um a mais, nem um a menos.
+  if (!isValidReport(baseReport)) {
+    return fail("relatório da referência ausente ou inválido");
+  }
+  const candidateSkips = skippedIds(report);
+  if (candidateSkips.length !== skipped) {
+    return fail("contagem de testes pulados não confere com os testes lidos");
+  }
+  if (
+    JSON.stringify(candidateSkips) !== JSON.stringify(skippedIds(baseReport))
+  ) {
     return fail(
-      `${skipped} teste(s) pulado(s); a comparação precisa rodar inteira`,
+      "testes pulados diferem da referência; a comparação precisa rodar inteira",
     );
+  }
   if (expected + unexpected + flaky === 0)
     return fail("nenhum teste executado");
   const failures = report.suites.flatMap((suite) => [...failedTests(suite)]);
@@ -129,14 +166,22 @@ export function decide(report, approved, compareOutcome = "failure") {
 }
 
 export function main(argv) {
-  const [path, approvedArg, compareOutcome] = argv;
-  let report = null;
-  try {
-    report = JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    report = null;
-  }
-  const result = decide(report, approvedArg === "true", compareOutcome);
+  const [path, approvedArg, compareOutcome, basePath] = argv;
+  const read = (file) => {
+    try {
+      return JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  const report = read(path);
+  const baseReport = basePath ? read(basePath) : null;
+  const result = decide(
+    report,
+    approvedArg === "true",
+    compareOutcome,
+    baseReport,
+  );
   for (const name of result.changed) console.log(`  - ${name}`);
   console.log(`${result.pass ? "::notice::" : "::error::"}${result.reason}`);
   return result.pass ? 0 : 1;

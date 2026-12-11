@@ -23,6 +23,7 @@ def test_visual_comparison_uses_exact_base_and_never_updates_candidate() -> None
     assert steps.index(reference) < steps.index(compare)
     assert "cp -a ../visual-base/frontend/dist dist" in reference["run"]
     assert "--update-snapshots=all" in reference["run"]
+    assert "PLAYWRIGHT_JSON_OUTPUT_NAME=e2e/base-report.json" in reference["run"]
     assert "--update-snapshots=none" in compare["run"]
     assert "--update-snapshots=all" not in compare["run"]
     assert "eq 16" in reference["run"]
@@ -62,7 +63,7 @@ def test_visual_approval_label_reruns_check_and_counts_only_on_its_own_event() -
     assert env["EVENT_HEAD_SHA"] == "${{ github.event.pull_request.head.sha }}"
     assert env["COMPARE_OUTCOME"] == "${{ steps.compare.outcome }}"
     assert '[ "$compared_head" = "$EVENT_HEAD_SHA" ]' in decision["run"]
-    assert '"$COMPARE_OUTCOME"' in decision["run"]
+    assert '"$COMPARE_OUTCOME" e2e/base-report.json' in decision["run"]
     assert "scripts/visual-decision.mjs" in decision["run"]
     upload = next(step for step in steps if step.get("name") == "Upload visual evidence")
     assert upload["if"] == "always()"
