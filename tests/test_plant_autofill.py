@@ -51,6 +51,8 @@ def test_parse_kwp_reads_watts_or_kw_and_drops_nonsense(raw, expected) -> None:
         ("  7,2 kWp", "auto", Decimal("7.200")),
         ("8.2kW", "kW", Decimal("8.200")),
         ("5.400", "kW", Decimal("5.400")),
+        ("5400.", "W", Decimal("5.400")),
+        ("5,4, aprox", "kW", Decimal("5.400")),
         ("NaN", "kW", None),
         (float("nan"), "kW", None),
     ],
@@ -64,6 +66,7 @@ def test_parse_coordinate_rejects_partial_numbers() -> None:
     assert parse_coordinate("-16,5e0", limit=90) == Decimal("-16.500000")
     assert parse_coordinate("-16.123456", limit=90) == Decimal("-16.123456")
     assert parse_coordinate("-16.1 -48.2", limit=90) is None
+    assert parse_coordinate("-16.68,", limit=90) == Decimal("-16.680000")
 
 
 def test_parse_coordinate_drops_zero_and_out_of_range() -> None:

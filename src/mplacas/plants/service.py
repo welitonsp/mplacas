@@ -67,7 +67,7 @@ def plant_local_today(timezone: str | None, *, now: datetime | None = None) -> d
     """Calendar date at the plant (the column defaults to America/Sao_Paulo)."""
     try:
         zone = ZoneInfo(timezone or _DEFAULT_TIMEZONE)
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):
         zone = ZoneInfo(_DEFAULT_TIMEZONE)
     return (now or datetime.now(zone)).astimezone(zone).date()
 

@@ -33,7 +33,8 @@ def _number(value: Any) -> Decimal | None:
         # Um único número, com no máximo um separador decimal. Milhar ("1.234,5"),
         # dois números ("5400 W (2 MPPT)") ou lixo ficam sem valor: adivinhar
         # aqui erra por fatores de 1000.
-        runs = _NUMERIC_RUN.findall(value)
+        # Pontuação colada no fim ("5400.", "-16.68,") é da frase, não do número.
+        runs = [run.rstrip(".,") for run in _NUMERIC_RUN.findall(value)]
         if len(runs) != 1 or _PLAIN_NUMBER.fullmatch(runs[0]) is None:
             return None
         text = runs[0].replace(",", ".")
