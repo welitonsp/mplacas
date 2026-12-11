@@ -377,3 +377,50 @@ async def test_old_observation_changes_cache_only_if_it_changes_expected_roster(
         assert third == second
     assert model.misses == 2
     assert model.hits == 1
+
+
+@pytest.mark.asyncio
+async def test_selected_climate_sources_invalidate_cache_without_numeric_change() -> None:
+    from mplacas.billing.read_repository import ConfirmedBillReadRepository
+    from mplacas.intelligence.cycle_service import load_cycle_inputs
+
+    factory = await _setup()
+    plant_id, _ = await _seed(factory)
+    model = ExecutiveDashboardReadModel()
+    day = date(2026, 6, 1)
+    async with factory() as session:
+        session.add(DailyClimateObservationRecord(
+            plant_id=plant_id, observation_date=day,
+            irradiation_kwh_m2=Decimal("5"), source="SOURCE_B",
+        ))
+        await session.commit()
+        initial = await model.get(session, plant_id=plant_id)
+        session.add(DailyClimateObservationRecord(
+            plant_id=plant_id, observation_date=day,
+            irradiation_kwh_m2=Decimal("4"), source="LOWER",
+        ))
+        await session.commit()
+        assert await model.get(session, plant_id=plant_id) == initial
+        assert model.hits == 1
+        session.add(DailyClimateObservationRecord(
+            plant_id=plant_id, observation_date=day,
+            irradiation_kwh_m2=Decimal("5"), source="SOURCE_A",
+        ))
+        await session.commit()
+        assert await model.get(session, plant_id=plant_id) == initial
+        assert model.misses == 2
+        bill = await ConfirmedBillReadRepository(session).latest(plant_id=plant_id)
+        assert bill is not None
+        inputs = await load_cycle_inputs(session, confirmed_bill=bill)
+        assert dict(inputs.irradiation) == {day: Decimal("5")}
+        assert dict(inputs.irradiation_sources) == {day: ("SOURCE_A", "SOURCE_B")}
+        await session.execute(
+            update(DailyClimateObservationRecord)
+            .where(DailyClimateObservationRecord.source == "SOURCE_B")
+            .values(source="SOURCE_C")
+        )
+        await session.commit()
+        assert await model.get(session, plant_id=plant_id) == initial
+        assert model.misses == 3
+        inputs = await load_cycle_inputs(session, confirmed_bill=bill)
+        assert dict(inputs.irradiation_sources) == {day: ("SOURCE_A", "SOURCE_C")}
