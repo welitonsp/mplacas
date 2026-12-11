@@ -15,17 +15,6 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    // Preserve independently budgeted router and API chunks across bundler upgrades.
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [
-            { name: 'components', test: /[\\/]node_modules[\\/]react-router[\\/]/ },
-            { name: 'api', test: /[\\/]src[\\/](?:lib[\\/](?:api|auth|session)\.ts|env\.ts)$/ },
-          ],
-        },
-      },
-    },
   },
   server: {
     proxy: {
