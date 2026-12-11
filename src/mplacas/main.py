@@ -23,6 +23,7 @@ from mplacas.db.tenant_context import set_platform_context
 from mplacas.devices.router import router as devices_router
 from mplacas.explanations.router import router as explanations_router
 from mplacas.intelligence.router import router as intelligence_router
+from mplacas.intelligence.backtest_router import router as backtest_router
 from mplacas.observability.context import (
     bind_correlation_context,
     resolve_correlation_context,
@@ -175,6 +176,7 @@ app.include_router(users_router)
 app.include_router(billing_router)
 app.include_router(telegram_router)
 app.include_router(intelligence_router)
+app.include_router(backtest_router)
 app.include_router(explanations_router)
 app.include_router(alerts_router)
 app.include_router(climate_router)
