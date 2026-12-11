@@ -37,6 +37,8 @@ describe('capacity evidence contract (DQ-003)', () => {
     expect(() => parseCapacityEvidence({ ...raw, max_ac_output_kw: 'NaN' })).toThrow(/max_ac_output_kw/)
     expect(() => parseCapacityEvidence({ ...raw, valid_from: '01/01/2026' })).toThrow(/valid_from/)
     expect(() => parseCapacityEvidence({ ...raw, evidence_ref: ' ' })).toThrow(/evidence_ref/)
+    expect(() => parseCapacityEvidence({ ...raw, valid_from: '2026-02-30' })).toThrow(/valid_from/)
+    expect(() => parseCapacityEvidence({ ...raw, valid_until: '2026-13-01' })).toThrow(/valid_until/)
     expect(() => parseCapacityEvidenceList({})).toThrow()
   })
 

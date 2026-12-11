@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useState } from 'react'
+import { FormEvent, useCallback, useRef, useState } from 'react'
 import { addCapacityEvidence, fetchCapacityEvidence } from '../../lib/api'
 import {
   type CapacityEvidence,
@@ -59,7 +59,9 @@ async function submitErrorMessage(response: Response): Promise<string> {
 
 export function CapacityEvidenceSection({ setup }: { setup: PlantSetup }) {
   const [selectedId, setSelectedId] = useState(setup.devices[0]?.deviceId ?? '')
-  const device = setup.devices.find((item) => item.deviceId === selectedId) ?? null
+  // Se a lista recarregada não tiver mais o inversor escolhido, volta ao primeiro
+  // (o select nunca aponta para um valor inexistente).
+  const device = setup.devices.find((item) => item.deviceId === selectedId) ?? setup.devices[0] ?? null
 
   return (
     <section id="capacidade-ac" aria-labelledby="capacidade-ac-heading" className="scroll-mt-24">
@@ -82,7 +84,7 @@ export function CapacityEvidenceSection({ setup }: { setup: PlantSetup }) {
               <Field id="capacity-device" label="Inversor">
                 <select
                   id="capacity-device"
-                  value={selectedId}
+                  value={device?.deviceId ?? ''}
                   onChange={(event) => setSelectedId(event.target.value)}
                   className={INPUT_CLASS}
                 >
@@ -132,6 +134,12 @@ function DeviceEvidence({ plantId, device }: { plantId: string; device: SetupDev
   })
   const { me } = useMe()
   const canWrite = me?.role === 'ADMIN'
+  // Última lista lida com sucesso: se o recarregamento depois de registrar
+  // falhar, o formulário (e o aviso "Evidência registrada.") continua na tela,
+  // e a sobreposição segue checada contra o que já se sabia.
+  const lastKnown = useRef<CapacityEvidence[] | null>(null)
+  if (evidence.data !== null) lastKnown.current = evidence.data
+  const known = evidence.data ?? lastKnown.current
 
   return (
     <div className="space-y-5">
@@ -152,8 +160,8 @@ function DeviceEvidence({ plantId, device }: { plantId: string; device: SetupDev
         <LoadingAnnouncement active={evidence.data === null && evidence.status !== 'error'} message="Carregando evidências." />
       </div>
       {canWrite ? (
-        evidence.data !== null && (
-          <EvidenceForm plantId={plantId} device={device} existing={evidence.data} onSaved={evidence.refetch} />
+        known !== null && (
+          <EvidenceForm plantId={plantId} device={device} existing={known} onSaved={evidence.refetch} />
         )
       ) : (
         me && (

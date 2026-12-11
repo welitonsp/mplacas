@@ -126,11 +126,10 @@ test.describe('layout não rola de lado', () => {
       await link.scrollIntoViewIfNeeded()
       await link.click({ force: true })
       await expect(page.getByRole('main')).toBeVisible()
-      if (rotulo === 'Minha usina') {
-        // DQ-003: seção sob demanda com número de série e documento longos;
-        // medir antes de ela carregar não testaria nada.
-        await expect(page.getByText(/^Documento: Documento com referência bem longa/)).toBeVisible({ timeout: 15_000 })
-      }
+      // Seções sob demanda (ex.: potência AC comprovada em Minha usina) entram
+      // depois do clique; medir antes delas não testaria nada. Vale para o
+      // build base e para o candidato.
+      await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
 
       const medida = await page.evaluate(() => ({
         viewport: document.documentElement.clientWidth,

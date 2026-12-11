@@ -33,7 +33,11 @@ function text(source: Record<string, unknown>, key: string): string {
 
 function isoDate(source: Record<string, unknown>, key: string): string {
   const value = text(source, key)
-  if (!ISO_DATE.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) fail(key)
+  // `Date.parse` aceita 2026-02-30 (vira 02/03): exigir que a data volte igual.
+  const parsed = new Date(`${value}T00:00:00Z`)
+  if (!ISO_DATE.test(value) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    fail(key)
+  }
   return value
 }
 

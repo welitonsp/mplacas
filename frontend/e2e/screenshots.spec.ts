@@ -451,11 +451,9 @@ test.describe('captura das telas', () => {
 
       if (modulo.nome === 'minha-usina') {
         // Potência AC comprovada (DQ-003) carrega sob demanda e lê o histórico
-        // do inversor: sem esperar, a captura móvel do #371 saiu com o
-        // esqueleto vazio no lugar da seção.
-        await expect(page.getByText('Documento: Datasheet do inversor e parecer de acesso')).toBeVisible({
-          timeout: 15_000,
-        })
+        // do inversor. Esperar o fim de todo esqueleto, não um texto da seção:
+        // a referência é capturada com o build base, que não tem a seção.
+        await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
       }
 
       expect(await textosPequenos(page), `texto abaixo de 12 px em ${modulo.nome}`).toEqual([])

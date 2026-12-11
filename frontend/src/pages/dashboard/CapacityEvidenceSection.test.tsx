@@ -29,15 +29,18 @@ function setup(devices: PlantSetup['devices']): PlantSetup {
 const ONE_DEVICE = [{ deviceId: 'd1', serialNumber: 'INV-1', dcCapacityKwp: '5.4', acCapacityKw: '5' }]
 
 async function renderSection(options: {
-  role?: 'ADMIN' | 'READ'
+  role?: 'ADMIN' | 'READ' | null
   devices?: PlantSetup['devices']
   history?: unknown[]
+  read?: (plantId: string, deviceId: string) => Promise<Response>
   add?: () => Promise<Response>
 }) {
   vi.resetModules()
   const api = {
-    fetchMe: vi.fn(async () => jsonResponse(ME(options.role ?? 'ADMIN'))),
-    fetchCapacityEvidence: vi.fn(async () => jsonResponse(options.history ?? [])),
+    fetchMe: vi.fn(async () =>
+      options.role === null ? jsonResponse({ detail: 'x' }, 500) : jsonResponse(ME(options.role ?? 'ADMIN')),
+    ),
+    fetchCapacityEvidence: vi.fn(options.read ?? (async () => jsonResponse(options.history ?? []))),
     addCapacityEvidence: vi.fn(options.add ?? (async () => jsonResponse(EVIDENCE, 201))),
   }
   vi.doMock('../../lib/api', () => api)
@@ -136,6 +139,7 @@ describe('CapacityEvidenceSection (DQ-003)', () => {
     [422, { detail: 'capacity_exceeds_device_ac_rating' }, /nominal AC deste inversor/],
     [422, { detail: [{ msg: 'schema' }] }, /fora do permitido/],
     [403, { detail: 'forbidden' }, /não tem permissão/],
+    [404, { detail: 'device not found' }, /Inversor não encontrado/],
   ])('maps a %s response to a specific message', async (status, body, message) => {
     await renderSection({ history: [], add: async () => jsonResponse(body, status) })
     await screen.findByRole('button', { name: 'Registrar evidência' })
@@ -172,15 +176,59 @@ describe('CapacityEvidenceSection (DQ-003)', () => {
 
   it('switches inverter and loads that inverter history only', async () => {
     const api = await renderSection({
+      read: async (_plantId, deviceId) => jsonResponse(deviceId === 'd1' ? [EVIDENCE] : []),
       devices: [...ONE_DEVICE, { deviceId: 'd2', serialNumber: 'INV-2', dcCapacityKwp: null, acCapacityKw: null }],
     })
-    await screen.findByRole('button', { name: 'Registrar evidência' })
+    await screen.findByText('01/01/2026 a 30/06/2026')
 
     fireEvent.change(screen.getByLabelText('Inversor'), { target: { value: 'd2' } })
 
     await waitFor(() => expect(api.fetchCapacityEvidence).toHaveBeenLastCalledWith('p1', 'd2'))
+    // O histórico do d1 não fica na tela sob o d2.
+    await waitFor(() => expect(screen.queryByText('01/01/2026 a 30/06/2026')).not.toBeInTheDocument())
     const ratings = screen.getByText('Placas ligadas a ele (DC)').closest('dl') as HTMLElement
     expect(within(ratings).getAllByText('não informada')).toHaveLength(2)
+  })
+
+  it('stays restricted, with no form and no role message, while the profile is unknown', async () => {
+    await renderSection({ role: null, history: [EVIDENCE] })
+
+    expect(await screen.findByText('01/01/2026 a 30/06/2026')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Registrar evidência' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/só administradores/)).not.toBeInTheDocument()
+  })
+
+  it('shows a retryable error when the history cannot be read, and retries', async () => {
+    let calls = 0
+    const api = await renderSection({
+      read: async () => (++calls === 1 ? jsonResponse({ detail: 'x' }, 500) : jsonResponse([EVIDENCE])),
+    })
+
+    const retry = await screen.findByRole('button', { name: /tentar novamente/i })
+    fireEvent.click(retry)
+
+    expect(await screen.findByText('01/01/2026 a 30/06/2026')).toBeInTheDocument()
+    expect(api.fetchCapacityEvidence).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the success message when the refresh after saving fails', async () => {
+    let calls = 0
+    await renderSection({
+      read: async () => (++calls === 1 ? jsonResponse([]) : jsonResponse({ detail: 'x' }, 500)),
+    })
+    await screen.findByRole('button', { name: 'Registrar evidência' })
+
+    fill({
+      'Potência AC máxima comprovada (kW)': '5',
+      'Documento que comprova': 'Datasheet',
+      'Primeiro dia de vigência': '2026-01-01',
+      'Último dia de vigência': '2026-01-31',
+    })
+    submit()
+
+    expect(await screen.findByText('Evidência registrada.')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /tentar novamente/i })).toBeInTheDocument()
+    expect(screen.getByText('Evidência registrada.')).toBeInTheDocument()
   })
 
   it('says when the plant has no inverter yet', async () => {
