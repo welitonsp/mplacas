@@ -3,9 +3,10 @@
 ## Exigem ação ou decisão do dono
 
 0. **Recuperar 30/11 e 10/12 (dados de produção).** Actions → backfill → Run workflow: data inicial e final `2026-11-30`, sem análise (`incluir_pipeline` desmarcado), confirmação `BACKFILL`. Repetir com `2026-12-10`. Depois do deploy da correção de recuperação automática, dias assim passam a ser recuperados sozinhos.
-1. **INT-001.** Fornecer o relatório original dos 22 achados ou autorizar uma nova auditoria, identificada como nova.
 
 ## Técnicas, executáveis depois das decisões acima
+
+- INT-AUD-2026-12: corrigir os 7 achados P1 (E-01 a E-05, F-01, F-02), depois os P2 (ver `INT_AUD_2026_12.md`).
 
 3. DQ-003: tela de cadastro da potência AC comprovada em Minha usina.
 4. DQ-002: publicar a correção do cadastro (parser das marcas e data de comissionamento) no próximo deploy do backend.

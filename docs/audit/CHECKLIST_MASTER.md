@@ -20,7 +20,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 
 | INT/DQ | Status |
 |---|---|
-| INT-001 | Auditoria histórica; 22 achados não recuperados integralmente |
+| INT-001 | Relatório original indisponível, registrado formalmente (busca em 11/12/2026). Substituído pela auditoria nova INT-AUD-2026-12 (21 achados, 7 P1), em `INT_AUD_2026_12.md` |
 | INT-002 | Parcial; #348 |
 | INT-003 | Parcial; #349–352 |
 | DQ-001 | Entrega incremental #349; revalidar |
@@ -44,7 +44,7 @@ do dono; **Pendente**. Nada que esteja só na main é dado como concluído opera
 | MPL-002 Proteção da main | Concluído | regra criada pelo dono; #358 (`d4a5564`) | API `branches/main/protection`: 9 checks obrigatórios, `enforce_admins`, sem push forçado; PR #358 bloqueado até o CI passar |
 | MPL-003, 005–013 | Concluído | histórico | Código e testes revalidados (145 testes focados, CI da main); ver linhas acima |
 | MPL-004 Cache | Implementado, aguardando deploy | #335 (`295f5a5`) + PR MPL-004 | Escopo recuperado; revalidado; `no-store` padrão. Navegador guarda só preferências, nenhum dado da API |
-| INT-001 Lista de 22 achados | Bloqueado | — | Só INT-A01/A02/A03/A10/A15 localizados; exige o relatório original ou autorização de nova auditoria identificada como nova |
+| INT-001 Lista de 22 achados | Encerrado como indisponível | — | Original não localizado (commits, PRs, branches, projeto, conversas). Auditoria nova INT-AUD-2026-12 em andamento: correções por PR, prioridade P1 |
 | INT-002 Integridade energética | Parcial | #348 e incrementos (`docs/INT_002_ENERGY_INTEGRITY.md`) | Em produção desde `ed322d7`. Restam reativações múltiplas, mudança histórica de potência e tela de datas de operação |
 | INT-003 / DQ-001 | Parcial | #349 | Contrato `INT_003_V1` e leitura de completude; não revalidado nesta sessão |
 | DQ-002 Inventário de entradas | Implementado, aguardando deploy | #357 (`8560d52`) | Inventário de 10 entradas (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB; #357 em produção desde `9cf21cd`; auditoria do cadastro em PR próprio (aguarda deploy). Risco residual: NaN não barrado pelo CHECK do banco, só pela aplicação |
