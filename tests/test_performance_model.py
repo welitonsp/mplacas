@@ -205,81 +205,132 @@ async def test_performance_result_is_persisted_idempotently_with_metadata() -> N
     await engine.dispose()
 
 
-async def test_recalculation_never_rewrites_a_day_with_a_different_dc_capacity() -> None:
-    """INT-002: depois de uma ampliação, dias antigos mantêm a potência da época."""
-    from mplacas.photovoltaic.performance_service import HISTORICAL_CAPACITY_PRESERVED
+async def _seed_performance_day(session, *, energy: str, status: DataStatus):
+    session.add(
+        OrganizationRecord(
+            id=DEFAULT_ORGANIZATION_ID,
+            name="Default",
+            slug=f"d-{uuid.uuid4().hex[:8]}",
+            active=True,
+        )
+    )
+    plant = Plant(name="Ampliada", installed_power_kwp=Decimal("10.000"))
+    session.add(plant)
+    await session.flush()
+    device = Device(plant_id=plant.id, serial_number="A", dc_capacity_kwp=Decimal("10.000"))
+    session.add(device)
+    await session.flush()
+    reading = DailyEnergy(
+        device_id=device.id,
+        production_date=date(2026, 7, 15),
+        energy_kwh=Decimal(energy),
+        status=status,
+    )
+    session.add(reading)
+    session.add(
+        DailySolarModelResultRecord(
+            plant_id=plant.id,
+            observation_date=date(2026, 7, 15),
+            climate_source="OPEN_METEO",
+            model_version="MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1",
+            latitude_degrees=Decimal("-17.744"),
+            array_tilt_degrees=Decimal(20),
+            array_azimuth_degrees=Decimal(0),
+            module_technology="MONOCRYSTALLINE_SILICON",
+            ghi_kwh_m2=Decimal("4.200"),
+            poa_irradiation_kwh_m2=Decimal("5.000"),
+            beam_horizontal_kwh_m2=Decimal("3.000"),
+            diffuse_horizontal_kwh_m2=Decimal("1.200"),
+            extraterrestrial_horizontal_kwh_m2=Decimal("7.000"),
+            ambient_temperature_c=Decimal("28.00"),
+            cell_temperature_c=Decimal("45.00"),
+            temperature_coefficient_per_c=Decimal("-0.004"),
+            temperature_factor=Decimal("0.9200"),
+            temperature_adjusted_poa_equivalent_kwh_m2=Decimal("4.600"),
+            quality_flags=["TEST"],
+            assumptions_json={"test": "true"},
+        )
+    )
+    await session.flush()
+    return plant, reading
 
+
+async def _engine_factory():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    target = date(2026, 7, 15)
+    return engine, async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def test_recalculation_keeps_the_dc_capacity_of_the_day_after_an_expansion() -> None:
+    """INT-002: ampliação posterior não reescreve o PR do passado."""
+    engine, factory = await _engine_factory()
     async with factory() as session:
-        session.add(
-            OrganizationRecord(
-                id=DEFAULT_ORGANIZATION_ID,
-                name="Default",
-                slug=f"d-{uuid.uuid4().hex[:8]}",
-                active=True,
-            )
+        plant, _ = await _seed_performance_day(
+            session, energy="40.000", status=DataStatus.CONSOLIDATED
         )
-        plant = Plant(name="Ampliada", installed_power_kwp=Decimal("10.000"))
-        session.add(plant)
-        await session.flush()
-        device = Device(plant_id=plant.id, serial_number="A", dc_capacity_kwp=Decimal("10.000"))
-        session.add(device)
-        await session.flush()
-        session.add(
-            DailyEnergy(
-                device_id=device.id,
-                production_date=target,
-                energy_kwh=Decimal("40.000"),
-                status=DataStatus.CONSOLIDATED,
-            )
-        )
-        session.add(
-            DailySolarModelResultRecord(
-                plant_id=plant.id,
-                observation_date=target,
-                climate_source="OPEN_METEO",
-                model_version="MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1",
-                latitude_degrees=Decimal("-17.744"),
-                array_tilt_degrees=Decimal(20),
-                array_azimuth_degrees=Decimal(0),
-                module_technology="MONOCRYSTALLINE_SILICON",
-                ghi_kwh_m2=Decimal("4.200"),
-                poa_irradiation_kwh_m2=Decimal("5.000"),
-                beam_horizontal_kwh_m2=Decimal("3.000"),
-                diffuse_horizontal_kwh_m2=Decimal("1.200"),
-                extraterrestrial_horizontal_kwh_m2=Decimal("7.000"),
-                ambient_temperature_c=Decimal("28.00"),
-                cell_temperature_c=Decimal("45.00"),
-                temperature_coefficient_per_c=Decimal("-0.004"),
-                temperature_factor=Decimal("0.9200"),
-                temperature_adjusted_poa_equivalent_kwh_m2=Decimal("4.600"),
-                quality_flags=["TEST"],
-                assumptions_json={"test": "true"},
-            )
-        )
-        await session.flush()
         first = await calculate_and_persist_daily_performance(
-            session, plant_id=plant.id, observation_date=target
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
         )
         plant.installed_power_kwp = Decimal("15.000")  # ampliação registrada depois
         await session.flush()
 
         again = await calculate_and_persist_daily_performance(
-            session, plant_id=plant.id, observation_date=target
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
         )
-        await session.commit()
 
         assert first.inserted == 1
-        assert again.skipped == 1
-        assert again.skip_reason == HISTORICAL_CAPACITY_PRESERVED
+        assert again.unchanged == 1
         record = await session.scalar(select(DailyPvPerformanceRecord))
         assert record is not None
         assert record.dc_capacity_kwp == Decimal("10.000")
         assert record.performance_ratio == Decimal("0.8000")
-
     await engine.dispose()
 
+
+async def test_energy_correction_still_updates_the_day_on_its_historical_capacity() -> None:
+    """A proteção não congela o dia: energia consolidada depois atualiza o PR."""
+    engine, factory = await _engine_factory()
+    async with factory() as session:
+        plant, reading = await _seed_performance_day(
+            session, energy="30.000", status=DataStatus.PROVISIONAL
+        )
+        await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+        plant.installed_power_kwp = Decimal("15.000")
+        reading.energy_kwh = Decimal("40.000")
+        reading.status = DataStatus.CONSOLIDATED
+        await session.flush()
+
+        updated = await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+
+        assert updated.updated == 1
+        record = await session.scalar(select(DailyPvPerformanceRecord))
+        assert record is not None
+        assert record.measured_energy_kwh == Decimal("40.000")
+        assert record.dc_capacity_kwp == Decimal("10.000")
+        assert record.performance_ratio == Decimal("0.8000")  # 40 / 10 / 5
+    await engine.dispose()
+
+
+async def test_same_capacity_recalculation_is_idempotent_and_precision_insensitive() -> None:
+    engine, factory = await _engine_factory()
+    async with factory() as session:
+        plant, _ = await _seed_performance_day(
+            session, energy="40.000", status=DataStatus.CONSOLIDATED
+        )
+        await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+        plant.installed_power_kwp = Decimal("10")
+        await session.flush()
+
+        again = await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+
+        assert again.unchanged == 1
+    await engine.dispose()

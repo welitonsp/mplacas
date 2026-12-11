@@ -57,12 +57,15 @@ implementar: o primeiro caso real de reativação.
 
 | Consumidor | Usa potência | Efeito de uma ampliação |
 |---|---|---|
-| PR diário (`daily_pv_performance`) | DC da usina no dia do cálculo, gravada no registro | **Corrigido:** recalcular um dia já gravado com outra DC era reescrever o passado. Agora o registro histórico é preservado (`HISTORICAL_CAPACITY_PRESERVED`) |
-| Anomalias e qualidade | DC atual, só para o dia alvo | Sem efeito retroativo |
+| PR diário (`daily_pv_performance`) | DC gravada no registro do dia | **Corrigido:** recalcular um dia já gravado usava a DC atual e reescrevia o PR do passado. Agora o recálculo (energia consolidada depois, POA corrigido) continua atualizando energia, disponibilidade e PR, mas sobre a DC gravada no dia |
+| Linha de base sazonal | Lê os registros de PR gravados | Coerente: cada dia normalizado pela própria DC |
+| Taxonomia de perdas | DC do registro do dia × AC **atual** da usina | Risco residual: depois de uma troca de inversor, a razão DC/AC de dias antigos mistura DC da época com AC atual. A AC tem vigência própria só na evidência DQ-003, que este serviço ainda não usa |
+| Motores `AnomalyEngine` e `DataQualityEngine` com `installed_power_kwp` | Sem chamador em produção (só testes) | Sem efeito; o fluxo de anomalias em uso não depende de potência |
 | Produção esperada | DC atual, para frente | Correto |
-| Backtesting INT-014 | Rendimento kWh/GHI, sem DC | Uma ampliação aparece como erro maior no ciclo da mudança: honesto, não recalculado |
+| Backtesting INT-014 | kWh por irradiação da observação climática diária, sem DC | Uma ampliação aparece como erro maior no ciclo da mudança: honesto, não recalculado |
 | Relatórios e snapshots | Gravados | Não são reescritos |
 
 Risco residual: não há histórico temporal de DC. Corrigir uma potência digitada
-errada também não reescreve dias antigos; isso exige reprocessamento deliberado.
-A potência AC já tem vigência própria (evidência DQ-003).
+errada vale para os dias novos; dias já calculados mantêm a DC com que foram
+calculados (a correção não se propaga ao passado sem reprocessamento deliberado,
+removendo o registro do dia).
