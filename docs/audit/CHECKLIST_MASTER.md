@@ -26,6 +26,6 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | DQ-001 | Entrega incremental #349; revalidar |
 | DQ-002 | Parcial; inventário de 10 entradas feito (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB (#357) |
 | DQ-003 | Entrega incremental #349; revalidar |
-| DQ-004 | Parcial avançado; relatórios novos gravam a linhagem das entradas (#359, `DQ_004_V1`). Resta: snapshots anteriores sem linhagem (imutáveis por decisão), exportações sem o bloco |
+| DQ-004 | Concluído no código: relatórios novos gravam a linhagem (#359) e as exportações PDF/Excel/CSV a exibem (#363). Snapshots anteriores seguem sem linhagem por imutabilidade (decisão). Operacional pendente: deploy do backend |
 | DQ-005 | Parcial avançado; varredura de todos os consumidores de energia diária feita, única exceção corrigida no #360. Sem SQL textual sobre energia diária em `src/`. Resta a calibração por capacidade histórica (DQ-003) |
 | INT-014 | Parcial: backend `GET /energy/backtest/latest` (#361, ADR-103, `INT_014_V1`). Interface pronta em branch, bloqueada pela política de aprovação de mudança visual (MPL-011) |

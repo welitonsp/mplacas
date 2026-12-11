@@ -90,3 +90,67 @@ def deserialize_lineage(item: object) -> ReportLineage | None:
         current_cycle=_deserialize_cycle(item["current_cycle"]),
         previous_cycle=None if previous is None else _deserialize_cycle(previous),
     )
+
+
+_CYCLE_LABELS = {"current_cycle": "Ciclo do relatório", "previous_cycle": "Ciclo anterior"}
+
+
+def lineage_rows(lineage: ReportLineage) -> tuple[tuple[str, str, str], ...]:
+    """Flat (key, label, value) rows shared by the CSV, XLSX and PDF exports.
+
+    Keys are stable machine identifiers; labels are for people. Values are the
+    stored ones, unchanged (the PDF only adds a line break inside digests).
+    """
+    rows: list[tuple[str, str, str]] = [
+        ("lineage_version", "Versão da linhagem", lineage.lineage_version),
+        ("inputs_sha256", "Digest das entradas (SHA-256)", lineage.inputs_sha256),
+        ("quality_contract_version", "Contrato de qualidade", lineage.quality_contract_version),
+    ]
+    for name, cycle in (
+        ("current_cycle", lineage.current_cycle),
+        ("previous_cycle", lineage.previous_cycle),
+    ):
+        label = _CYCLE_LABELS[name]
+        if cycle is None:
+            rows.append((f"{name}.bill_id", f"{label}: fatura", "(sem ciclo anterior)"))
+            continue
+        rows.extend(
+            [
+                (f"{name}.bill_id", f"{label}: fatura", str(cycle.bill_id)),
+                (f"{name}.inputs_sha256", f"{label}: digest (SHA-256)", cycle.inputs_sha256),
+                (
+                    f"{name}.window_readings",
+                    f"{label}: leituras na janela de referência",
+                    str(cycle.window_readings),
+                ),
+                *(
+                    (
+                        f"{name}.reading_source.{source}",
+                        f"{label}: leituras da fonte {source}",
+                        str(count),
+                    )
+                    for source, count in cycle.reading_sources
+                ),
+                (
+                    f"{name}.window_irradiation_days",
+                    f"{label}: dias com irradiação",
+                    str(cycle.window_irradiation_days),
+                ),
+                (
+                    f"{name}.irradiation_sources",
+                    f"{label}: fontes de irradiação",
+                    ";".join(cycle.irradiation_sources) or "(nenhuma)",
+                ),
+                (
+                    f"{name}.full_tariff_brl_kwh",
+                    f"{label}: tarifa cheia (R$/kWh)",
+                    cycle.full_tariff_brl_kwh or "(indisponível)",
+                ),
+                (
+                    f"{name}.operating_periods",
+                    f"{label}: períodos de operação",
+                    str(cycle.operating_periods),
+                ),
+            ]
+        )
+    return tuple(rows)

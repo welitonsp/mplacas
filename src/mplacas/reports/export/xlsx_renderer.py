@@ -7,6 +7,7 @@ import xlsxwriter
 
 from mplacas.reports.contract import MonthlyEnergyReport, ReportMetric
 from mplacas.reports.export import theme
+from mplacas.reports.lineage_codec import lineage_rows
 
 XLSX_MEDIA_TYPE: Final = (
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -530,6 +531,19 @@ def _write_metadata(
     for row_index, (key, value) in enumerate(metadata_rows, start=3):
         worksheet.write(row_index, 0, key, formats["label"])
         worksheet.write(row_index, 1, value, formats["value"])
+    # DQ-004: only for reports that carry lineage; older workbooks unchanged.
+    # Column A keeps the stable key, column B the stored value; the
+    # Portuguese label goes in column C so the key stays machine-readable.
+    if report.lineage is not None:
+        start = 3 + len(metadata_rows) + 1
+        worksheet.set_column(2, 2, 46)
+        worksheet.merge_range(
+            start, 0, start, 2, "Linhagem das entradas (DQ-004)", formats["title"]
+        )
+        for offset, (key, label, value) in enumerate(lineage_rows(report.lineage), start=1):
+            worksheet.write(start + offset, 0, key, formats["label"])
+            worksheet.write(start + offset, 1, value, formats["value"])
+            worksheet.write(start + offset, 2, label, formats["value"])
 
 
 def build_monthly_report_xlsx(report: MonthlyEnergyReport) -> bytes:

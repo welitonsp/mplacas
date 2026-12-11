@@ -235,3 +235,21 @@ sem as datas de vigência, que são o objeto da edição).
 
 Busca adicional por SQL textual (`text(...)`) sobre energia diária: nenhuma
 ocorrência em `src/`. A calibração por capacidade histórica segue pendente (DQ-003).
+
+## Incremento DQ-004 — linhagem nas exportações (11/12/2026)
+
+As três exportações do relatório mensal mostram o bloco de linhagem quando o
+relatório o tem, a partir de uma única lista de linhas (chave estável, rótulo,
+valor gravado):
+
+- CSV: linhas da seção `lineage` (natureza `LINEAGE`), sempre depois de tudo o
+  que a exportação já trazia; chaves como `inputs_sha256`,
+  `current_cycle.reading_source.<FONTE>`.
+- Excel: bloco "Linhagem das entradas (DQ-004)" na aba Metadados (coluna A a
+  chave, B o valor inteiro e copiável, C o rótulo em português).
+- PDF: tabela "Linhagem" no Anexo de auditoria; o digest de 64 caracteres
+  aparece em duas metades na célula, sem alterar o valor.
+
+Relatórios gravados antes do DQ-004 não têm linhagem e exportam exatamente como
+antes (teste: o CSV antigo é prefixo byte a byte do novo; Excel e PDF sem o
+bloco).
