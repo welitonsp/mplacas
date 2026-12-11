@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { fetchDeviceDailyStatus, fetchPhotovoltaicSummary } from '../../lib/api'
 import { usePlant } from '../../contexts/PlantContext'
 import { usePlantResource } from '../../hooks/usePlantResource'
@@ -22,6 +23,12 @@ import { SectionTitle } from '../../components/SectionTitle'
 import { TechnicalPerformanceSection } from '../../components/TechnicalPerformanceSection'
 import { PageHeader } from '../../components/PageHeader'
 import { SummaryTile } from '../../components/SummaryTile'
+
+// Precisão das estimativas (INT-014, ADR-103): chunk próprio, com a própria
+// leitura de `/energy/backtest/latest`, baixado só por quem abre a aba Técnica.
+const BacktestSection = lazy(() =>
+  import('../../components/BacktestSection').then((module) => ({ default: module.BacktestSection })),
+)
 
 // Usado quando `/photovoltaic/summary` falha (rede ou erro de servidor, não
 // 401): a seção mostra as mensagens de indisponibilidade por bloco em vez de
@@ -249,6 +256,17 @@ export function TechnicalPage() {
       </section>
 
       <TechnicalPerformanceSection summary={pvSummary} />
+
+      <Suspense
+        fallback={
+          <div
+            className="mb-6 h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]"
+            aria-hidden="true"
+          />
+        }
+      >
+        <BacktestSection plantId={plantId} />
+      </Suspense>
     </>
   )
 }

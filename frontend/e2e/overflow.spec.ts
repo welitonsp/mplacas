@@ -26,6 +26,7 @@ import {
 } from '../src/test/dashboardFixtures'
 import { investorAvailablePayload } from '../src/test/investorFixtures'
 import { expansionAvailablePayload } from '../src/test/expansionFixtures'
+import { backtestAvailablePayload } from '../src/test/backtestFixtures'
 
 const MODULOS = ['Início', 'Energia', 'Dinheiro', 'Minha usina'] as const
 
@@ -63,6 +64,7 @@ test.describe('layout não rola de lado', () => {
       ['**/billing/pending*', { count: 0, items: [] }],
       ['**/energy/investor/latest*', investorAvailablePayload],
       ['**/energy/expansion/latest*', expansionAvailablePayload],
+    ['**/energy/backtest/latest*', backtestAvailablePayload],
       [
         '**/plants/*/setup',
         {

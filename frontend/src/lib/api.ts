@@ -265,6 +265,11 @@ export async function fetchInvestorPanel(plantId: string): Promise<Response> {
 
 // Vale a pena ampliar a usina? (ADR-089, `GET /energy/expansion/latest`).
 // Sempre 200 dentro do escopo; o que falta vem em `status`/`reasons`.
+// Precisão das estimativas nos ciclos encerrados (INT-014, ADR-103). Leitura.
+export async function fetchBacktest(plantId: string): Promise<Response> {
+  return apiFetch(`/energy/backtest/latest?plant_id=${encodeURIComponent(plantId)}`)
+}
+
 export async function fetchExpansionAssessment(plantId: string): Promise<Response> {
   return apiFetch(`/energy/expansion/latest?plant_id=${encodeURIComponent(plantId)}`)
 }
