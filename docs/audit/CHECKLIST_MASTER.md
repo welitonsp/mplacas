@@ -20,7 +20,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 
 | INT/DQ | Status |
 |---|---|
-| INT-001 | Relatório original indisponível, registrado formalmente (busca em 11/12/2026). Substituído pela auditoria nova INT-AUD-2026-12 (21 achados, 7 P1), em `INT_AUD_2026_12.md` |
+| INT-001 | Relatório original indisponível, registrado formalmente (busca em 11/12/2026). Substituído pela auditoria nova INT-AUD-2026-12 (22 achados — 21 iniciais + F-10 da revisão do #377 —, 7 P1), em `INT_AUD_2026_12.md` |
 | INT-002 | Parcial; #348 |
 | INT-003 | Parcial; #349–352 |
 | DQ-001 | Entrega incremental #349; revalidar |
