@@ -15,11 +15,34 @@ import { parsePlantsResponse, type Plant } from './dashboard/plant-contracts'
 // aqui para quem já os importava daqui.
 export { AUTH_TIMEOUT_MS, DATA_TIMEOUT_MS, RequestTimeoutError, withTimeout }
 
-// Acorda a API sem bloquear nada: a tela de login chama isto ao abrir, para o
-// servidor já estar de pé quando o usuário terminar de digitar a senha. Falha
-// é ignorada de propósito — é só um aquecimento; o login trata os erros reais.
-export function warmUpApi(): void {
-  fetch(`${API_URL}/health`, { method: 'GET', cache: 'no-store', credentials: 'same-origin' }).catch(() => undefined)
+// Acorda a API sem bloquear o login. Compartilha uma chamada em voo por aba
+// (inclusive a montagem dupla do React StrictMode) e nunca faz polling.
+// Prazo alinhado ao proxy de 58 s; cancelar apenas o aquecimento não cancela
+// login ou refresh. Falha é ignorada: autenticação trata seu próprio resultado.
+export const WARMUP_TIMEOUT_MS = AUTH_TIMEOUT_MS
+let warmupPending: Promise<void> | undefined
+
+export function warmUpApi(): Promise<void> {
+  if (warmupPending) return warmupPending
+  const deadline = withTimeout(WARMUP_TIMEOUT_MS)
+  warmupPending = Promise.resolve().then(async () => {
+    try {
+      const response = await fetch(`${API_URL}/health`, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: deadline.signal,
+      })
+      // Não há dado de negócio a consumir; libere o corpo da resposta.
+      await response.body?.cancel()
+    } catch {
+      // Rede, abort ou resposta indisponível não impedem autenticação.
+    } finally {
+      deadline.clear()
+      warmupPending = undefined
+    }
+  })
+  return warmupPending
 }
 
 type SessionExpiredFn = () => void

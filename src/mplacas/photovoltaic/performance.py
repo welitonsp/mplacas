@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from mplacas.data_quality import is_nonnegative_finite, is_valid_daily_energy
+
 
 PERFORMANCE_MODEL_VERSION = "MPLACAS_IEC61724_DAILY_PR_V1"
 REFERENCE_IRRADIANCE_KW_M2 = Decimal("1.000")
@@ -66,26 +68,34 @@ class DailyPerformanceResult:
 
 def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformanceResult:
     """Calculate daily yields, PR and an explicitly non-technical availability proxy."""
-    if data.plant_dc_capacity_kwp <= 0:
+    if not is_nonnegative_finite(data.plant_dc_capacity_kwp) or data.plant_dc_capacity_kwp <= 0:
         raise ValueError("plant DC capacity must be positive")
-    if data.poa_irradiation_kwh_m2 <= 0:
+    if not is_nonnegative_finite(data.poa_irradiation_kwh_m2) or data.poa_irradiation_kwh_m2 <= 0:
         raise ValueError("POA irradiation must be positive")
     if not data.solar_model_version.strip():
         raise ValueError("solar model version cannot be blank")
     if not data.climate_source.strip():
         raise ValueError("climate source cannot be blank")
-    if any(device.energy_kwh is not None and device.energy_kwh < 0 for device in data.devices):
-        raise ValueError("device energy cannot be negative")
+    if len({device.device_id for device in data.devices}) != len(data.devices):
+        raise ValueError("duplicate device energy")
+    if any(
+        device.energy_kwh is not None
+        and device.data_status in {"CONSOLIDATED", "PROVISIONAL", "INCOMPLETE"}
+        and not is_valid_daily_energy(device.energy_kwh)
+        for device in data.devices
+    ):
+        raise ValueError("device energy cannot be negative or invalid")
 
     reporting_devices = tuple(
         device
         for device in data.devices
-        if device.energy_kwh is not None and device.data_status != "UNAVAILABLE"
+        if device.energy_kwh is not None
+        and device.data_status in {"CONSOLIDATED", "PROVISIONAL", "INCOMPLETE"}
     )
-    if not any(device.energy_kwh is not None for device in data.devices):
+    if not reporting_devices:
         raise ValueError("at least one measured energy value is required")
     measured_energy = sum(
-        (device.energy_kwh for device in data.devices if device.energy_kwh is not None),
+        (device.energy_kwh for device in reporting_devices if device.energy_kwh is not None),
         start=Decimal(0),
     )
     final_yield = measured_energy / data.plant_dc_capacity_kwp
@@ -95,6 +105,7 @@ def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformance
     temperature_corrected_pr: Decimal | None = None
     if (
         data.temperature_adjusted_poa_equivalent_kwh_m2 is not None
+        and is_nonnegative_finite(data.temperature_adjusted_poa_equivalent_kwh_m2)
         and data.temperature_adjusted_poa_equivalent_kwh_m2 > 0
     ):
         temperature_reference_yield = (
@@ -105,7 +116,9 @@ def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformance
 
     flags: list[str] = ["POA_MODELED_NOT_MEASURED", "UNCERTAINTY_NOT_QUANTIFIED"]
     device_capacities_known = bool(data.devices) and all(
-        device.dc_capacity_kwp is not None and device.dc_capacity_kwp > 0
+        device.dc_capacity_kwp is not None
+        and is_nonnegative_finite(device.dc_capacity_kwp)
+        and device.dc_capacity_kwp > 0
         for device in data.devices
     )
     reporting_availability: Decimal | None = None
@@ -132,7 +145,8 @@ def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformance
         flags.append("REPORTING_AVAILABILITY_UNAVAILABLE_MISSING_DEVICE_CAPACITY")
 
     missing_or_unavailable = any(
-        device.energy_kwh is None or device.data_status == "UNAVAILABLE"
+        device.energy_kwh is None
+        or device.data_status not in {"CONSOLIDATED", "PROVISIONAL", "INCOMPLETE"}
         for device in data.devices
     )
     statuses = {device.data_status for device in data.devices if device.data_status is not None}

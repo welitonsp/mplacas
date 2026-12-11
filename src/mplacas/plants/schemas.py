@@ -48,6 +48,48 @@ class DevicePowerConfiguration(BaseModel):
         return self
 
 
+class DailyDeviceQualityView(BaseModel):
+    device_id: uuid.UUID
+    quality: str
+
+
+class DailyCompletenessView(BaseModel):
+    date: date
+    expected: tuple[DailyDeviceQualityView, ...]
+    unexpected: tuple[uuid.UUID, ...]
+    fully_consolidated: bool
+
+
+class PlantDataQualityView(BaseModel):
+    contract_version: str
+    plant_id: uuid.UUID
+    start: date
+    end: date
+    days: tuple[DailyCompletenessView, ...]
+
+
+class DeviceCapacityEvidenceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    valid_from: date
+    valid_until: date
+    max_ac_output_kw: Decimal = Field(gt=0, max_digits=10, decimal_places=3)
+    evidence_ref: str = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_interval(self) -> DeviceCapacityEvidenceCreate:
+        if self.valid_until <= self.valid_from:
+            raise ValueError("valid_until must be after valid_from (exclusive)")
+        return self
+
+
+class DeviceCapacityEvidenceView(DeviceCapacityEvidenceCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    device_id: uuid.UUID
+    timezone: str
+
+
 class PlantTechnicalConfigurationUpdateRequest(BaseModel):
     """Full technical input required by the versioned photovoltaic models."""
 
@@ -186,3 +228,24 @@ class PlantSetupView(BaseModel):
     # ADR-093 § 7: campo → "BRAND" (veio do app da marca) ou "ESTIMATE"
     # (estimado). A tela pede para o dono conferir; editar remove a marca.
     auto_filled: dict[str, str] = Field(default_factory=dict)
+
+
+class DeviceOperatingPeriodUpdate(BaseModel):
+    """Explicit verified dates. Both fields required, nullable for unknown."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    active_from: date | None
+    retired_on: date | None
+
+    @model_validator(mode="after")
+    def validate_period(self) -> DeviceOperatingPeriodUpdate:
+        if self.retired_on is not None and (
+            self.active_from is None or self.retired_on <= self.active_from
+        ):
+            raise ValueError("retirement must follow the known start date")
+        return self
+
+
+class DeviceOperatingPeriodView(DeviceOperatingPeriodUpdate):
+    device_id: uuid.UUID

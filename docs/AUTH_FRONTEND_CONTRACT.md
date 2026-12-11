@@ -11,10 +11,29 @@ contrato.
 - `GET /dashboard` no backend é somente um redirecionamento `308` temporário para
   `MPLACAS_DASHBOARD_URL`. `/dashboard-assets/*` não existe.
 
+## Processamento de senhas (MPL-007)
+
+Login, aceite de convite e redefinição executam Argon2id fora do event loop
+em executor dedicado, com uma operação simultânea por processo. O hash de
+verificação fictício continua sendo usado para usuário inexistente ou sem senha.
+Após uma verificação bem-sucedida, login relê o usuário e compara o hash original
+antes de emitir sessão, com bloqueio de linha no PostgreSQL. O executor não altera
+parâmetros criptográficos, TTL ou cookies. MPL-008 limita a fila a três
+operações em espera, além de uma em execução por processo; saturação retorna 503
+com Retry-After. A admissão usa duas reservas SQL atômicas antes da autenticação,
+por identidade (10 tentativas) e IP (50 tentativas), em janela fixa de 900 s por
+padrão, configurável. Sucessos também consomem o orçamento; o contador de falhas
+por par usuário/IP permanece e é limpo após sucesso. Convites têm identidade
+separada e compartilham o orçamento de IP. Requisição recusada por uma dimensão
+não consome o orçamento da outra. Os limites são por IP resolvido conforme ADR-102;
+NATs podem compartilhar a quota e identidades podem ser alvo de bloqueio temporário.
+Não há infraestrutura adicional. A latência individual pode aumentar sob carga; a
+prioridade é preservar o event loop e limitar memória.
+
 ## Tokens
 
-Decisão vigente: ADR-102 (substitui a ADR-073). Implantação em etapas; o que está marcado
-**[transitório]** some na etapa 4 da ADR-102.
+Decisão vigente: ADR-102 (substitui a ADR-073). A etapa 4 encerra o transporte legado de
+refresh por JSON. O ajuste transitório de IP do proxy permanece independente.
 
 - O access token existe somente em memória JavaScript e dura 15 minutos.
 - Nenhum token, senha ou chave é gravado em `localStorage`, `sessionStorage` ou URL. O único
@@ -25,7 +44,7 @@ Decisão vigente: ADR-102 (substitui a ADR-073). Implantação em etapas; o que 
   Path=/api/auth` (configurável por `MPLACAS_AUTH_COOKIE_PATH`), `Max-Age` = tempo restante da
   sessão, nunca além do teto absoluto. Gravado por `POST /auth/login`, `POST /auth/refresh` e
   `POST /auth/invitations/accept` (convite e redefinição de acesso). Liga/desliga por
-  `MPLACAS_AUTH_COOKIE_ENABLED` (padrão ligado).
+  `MPLACAS_AUTH_COOKIE_ENABLED` (padrão ligado); desligado, login/aceite retornam 503.
 - O refresh token rotaciona a cada uso. Replay revoga a família; reapresentar um token
   rotacionado há menos de 10 s (`MPLACAS_AUTH_REFRESH_REUSE_GRACE_SECONDS`) recebe 401 **sem**
   revogar a família (duas abas). A família nunca passa de 30 dias desde o login
@@ -33,11 +52,10 @@ Decisão vigente: ADR-102 (substitui a ADR-073). Implantação em etapas; o que 
 - `POST /auth/refresh` lê o cookie primeiro; com cookie, ele é a credencial e o corpo é ignorado.
   Refresh recusado pelo cookie apaga o cookie, exceto na tolerância de duas abas (401 sem
   `Set-Cookie`).
-  **[transitório]** Sem cookie, aceita `{"refresh_token": ...}` no corpo, como antes.
-- **[transitório]** As respostas de login, refresh e aceite ainda trazem `refresh_token` no corpo
-  JSON. Desde a etapa 3 o frontend **ignora** esse campo: não o lê, não o guarda e não o envia.
-  O teste de contrato proíbe `refresh_token`/`refreshToken` e `document.cookie` no código de
-  aplicação de `frontend/src`.
+  Sem cookie, retorna 401; o corpo nunca é credencial.
+- As respostas de login, refresh e aceite retornam apenas access token e tipo bearer no JSON.
+  O refresh token é emitido exclusivamente em Set-Cookie. O teste de contrato proíbe
+  `refresh_token`/`refreshToken` e `document.cookie` no código de aplicação de `frontend/src`.
 
 ## Frontend (etapa 3 da ADR-102)
 
@@ -116,9 +134,8 @@ manda um segundo logout para revogar o cookie que o refresh tenha gravado — s�
 aba não mudou de novo. Falha de rede não é repetida e não restaura a sessão local. O endpoint é
 idempotente, sempre responde `204` para token inválido, expirado, já revogado ou válido, e revoga a
 sessão persistida quando consegue autenticar o refresh token. Com o cookie, revoga e responde com o
-cookie apagado (`Max-Age=0`, mesmo `Path` e atributos); **[transitório]** sem cookie, aceita
-`{"refresh_token": ...}` no corpo. Access tokens já emitidos continuam válidos até o TTL, conforme
-decisão explícita da ADR-052.
+cookie apagado (`Max-Age=0`, mesmo `Path` e atributos); sem cookie, retorna 204 sem revogar sessão. Access tokens vinculados à família são recusados após o commit da revogação (MPL-006,
+revisão da ADR-052). Tokens legados assinados sem sid conservam apenas o TTL original.
 
 ## Proxy e IP do cliente
 

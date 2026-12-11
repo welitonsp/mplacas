@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from mplacas import __version__
+from mplacas.data_quality import QUALITY_CONTRACT_VERSION
 from mplacas.intelligence.executive_service import ExecutiveEnergyDashboard
 from mplacas.intelligence.trends import MetricTrend
 from mplacas.reports.quality_metrics import project_quality
@@ -62,13 +63,19 @@ def _trend_metric(
 def _project_metrics(dashboard: ExecutiveEnergyDashboard) -> tuple[ReportMetric, ...]:
     intelligence = dashboard.current_cycle.intelligence
     reconciliation = intelligence.reconciliation
+    quality = dashboard.current_cycle.quality
+    generation_nature = "MEASURED_AGGREGATE"
+    if quality.missing_days or quality.incomplete_days or quality.unavailable_days:
+        generation_nature = "PARTIAL_OR_ESTIMATED_AGGREGATE"
+    elif quality.estimated_days or quality.meter_floor_kwh or quality.provisional_days:
+        generation_nature = "PROVISIONAL_OR_ESTIMATED_AGGREGATE"
     return (
         _metric(
             "cycle_production_kwh",
             "Produção do ciclo",
             reconciliation.cycle_production_kwh,
             unit="kWh",
-            nature="MEASURED_AGGREGATE",
+            nature=generation_nature,
             source=DAILY_SOURCE,
         ),
         _metric(
@@ -175,6 +182,24 @@ def _project_metrics(dashboard: ExecutiveEnergyDashboard) -> tuple[ReportMetric,
             unit="score_0_100",
             nature="CALCULATED_SCORE",
             source=ENGINE_SOURCE,
+        ),
+        _metric(
+            "energy_integrity_model_version", "Versão de integridade", QUALITY_CONTRACT_VERSION,
+            unit=None, nature="MODEL_VERSION", source=ENGINE_SOURCE,
+        ),
+        _metric(
+            "energy_balance_consistent", "Balanço energético consistente",
+            str(intelligence.energy_balance_consistent).lower(),
+            unit=None, nature="QUALITY_FLAG", source=ENGINE_SOURCE,
+        ),
+        _metric(
+            "technical_health_score", "Indicador técnico (heurística)",
+            intelligence.technical_health_score,
+            unit="score_0_100", nature="HEURISTIC_SCORE", source=ENGINE_SOURCE,
+        ),
+        _metric(
+            "data_quality_score", "Qualidade dos dados", intelligence.data_quality_score,
+            unit="score_0_100", nature="HEURISTIC_SCORE", source=ENGINE_SOURCE,
         ),
     )
 

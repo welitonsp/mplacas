@@ -64,7 +64,10 @@ jobs:
             exit 1
           fi
           echo "Evento ${EVENTO}, modo ${MODO}"
+      # Runtime de produção: SHA promovido, independente de mudanças futuras na main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'ed322d7ef0848a291e4b3996908840e59d677d2f' }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"

@@ -5,10 +5,8 @@
 // aparência. Foi por isso que a tipografia do produto ficou em `system-ui` sem
 // ninguém notar, com as fontes desenhadas já baixadas no repositório.
 //
-// Isto NÃO é regressão visual automatizada: não há comparação com baseline nem
-// falha por diferença de pixel. É captura, para o PR carregar a imagem e um
-// humano poder olhar. Comparação automática vem depois, se valer a pena — o
-// primeiro problema a resolver é a cegueira, não a tolerância a diferença.
+// MPL-011: capture mode remains available. In compare mode the same harness
+// generates base snapshots and compares the candidate without updating them.
 import { defineConfig, devices } from '@playwright/test'
 
 const PORTA = 4173
@@ -21,6 +19,7 @@ export default defineConfig({
   retries: 0,
   reporter: process.env.CI ? 'line' : 'list',
   outputDir: './e2e/.output',
+  snapshotPathTemplate: '{testDir}/.baseline/{projectName}/{arg}{ext}',
 
   use: {
     baseURL: BASE_URL,
@@ -51,9 +50,11 @@ export default defineConfig({
     // `preview` serve o `dist/` real — o mesmo artefato que vai para o
     // Cloudflare Pages, incluindo o CSS e as fontes finais. Capturar do
     // servidor de desenvolvimento mostraria uma tela que ninguém recebe.
-    command: `npm run build && npx vite preview --port ${PORTA} --strictPort`,
+    command: process.env.MPLACAS_VISUAL_PREBUILT === '1'
+      ? `npx vite preview --port ${PORTA} --strictPort`
+      : `npm run build && npx vite preview --port ${PORTA} --strictPort`,
     url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && process.env.MPLACAS_VISUAL_PREBUILT !== '1',
     // A API (`/api/*`, mesma origem desde a ADR-102) é interceptada pelo
     // Playwright; nenhuma variável de ambiente é necessária.
     timeout: 180_000,

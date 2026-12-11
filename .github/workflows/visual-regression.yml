@@ -1,0 +1,71 @@
+name: Visual regression
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  visual-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MPLACAS_VISUAL_COMPARE: "1"
+      MPLACAS_VISUAL_PREBUILT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Checkout exact approved base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: visual-base
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            visual-base/frontend/package-lock.json
+      - name: Install candidate harness
+        working-directory: frontend
+        run: npm ci
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Build exact base
+        working-directory: visual-base/frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Generate reference snapshots from base only
+        working-directory: frontend
+        run: |
+          rm -rf dist e2e/.baseline e2e/capturas
+          cp -a ../visual-base/frontend/dist dist
+          npm run capturar -- --update-snapshots=all
+          test "$(find e2e/.baseline -type f -name '*.png' | wc -l)" -eq 16
+          mv e2e/capturas e2e/base-capturas
+      - name: Build candidate
+        working-directory: frontend
+        run: npm run build
+      - name: Compare candidate to base without updating snapshots
+        working-directory: frontend
+        run: |
+          npm run capturar -- --update-snapshots=none
+          test "$(find e2e/capturas -type f -name '*.png' | wc -l)" -eq 16
+      - name: Upload visual evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: visual-regression-evidence
+          path: |
+            frontend/e2e/base-capturas
+            frontend/e2e/capturas
+            frontend/e2e/.output
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 7

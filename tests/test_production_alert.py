@@ -363,8 +363,109 @@ async def test_silent_inverter_is_listed_as_sem_dados_not_omitted_end_to_end(
     assert assessment.should_alert is True
 
     content = render_production_alert(metrics, assessment, consecutive_days=1)
+    assert assessment.reason == ProductionAlertReason.PARTIAL_TELEMETRY
+    assert metrics.telemetry_quality is not None
+    assert not metrics.telemetry_quality.fully_consolidated
+    assert metrics.rendimento is None
     assert "SN-SILENT" in content.text
     assert "sem dados" in content.text
+    assert "Subtotal registrado" in content.text
+    assert "% do esperado" not in content.text
+    repeated = render_production_alert(metrics, assessment, consecutive_days=3)
+    assert repeated.severity == AlertSeverity.WARNING
+    assert repeated.fingerprint == content.fingerprint
+
+
+async def test_partial_history_does_not_contaminate_alert_plant_baseline(
+    session: AsyncSession,
+) -> None:
+    plant_id = await _make_plant(session)
+    a = await _make_device(session, plant_id, "BASE-A")
+    b = await _make_device(session, plant_id, "BASE-B")
+    target = date(2026, 8, 1)
+    await _seed_history(session, plant_id, [a, b], before=target, days=5,
+                        irradiation="5", energy_per_device="10")
+    # The second device was already observed; these recent partial days
+    # cannot become the plant-wide reference.
+    await _seed_history(session, plant_id, [a], before=target - timedelta(days=5),
+                        days=20, irradiation="5", energy_per_device="1")
+    await _add_energy(session, b, target - timedelta(days=26), "10")
+    await _add_energy(session, a, target - timedelta(days=26), "10")
+    await _add_energy(session, a, target, "10")
+    await _add_energy(session, b, target, "10")
+    await _add_climate(session, plant_id, target, "5")
+    metrics = await gather_production_alert_metrics(
+        session, plant_id=plant_id, target_date=target,
+        expected_daily_production_kwh=EXPECTED_DAILY_PRODUCTION,
+    )
+    assert metrics.telemetry_quality is not None
+    assert metrics.telemetry_quality.fully_consolidated
+    assert metrics.rendimento_median == Decimal(4)
+
+
+@pytest.mark.parametrize("comparable_days", [0, 5])
+async def test_alert_baseline_excludes_history_before_inverter_retirement(
+    session: AsyncSession, comparable_days: int,
+) -> None:
+    plant_id = await _make_plant(session)
+    remaining = await _make_device(session, plant_id, "REMAINING")
+    retired = await _make_device(session, plant_id, "RETIRED")
+    target = date(2026, 8, 1)
+    retired_device = await session.get(Device, retired)
+    assert retired_device is not None
+    retired_device.retired_on = target - timedelta(days=comparable_days)
+    retired_device.active_from = retired_device.retired_on - timedelta(days=5)
+    await _seed_history(
+        session, plant_id, [remaining, retired], before=retired_device.retired_on, days=5,
+        irradiation="5", energy_per_device="10",
+    )
+    await _seed_history(
+        session, plant_id, [remaining], before=target, days=comparable_days,
+        irradiation="5", energy_per_device="10",
+    )
+    await _add_energy(session, remaining, target, "10")
+    await _add_climate(session, plant_id, target, "5")
+    metrics = await gather_production_alert_metrics(
+        session, plant_id=plant_id, target_date=target,
+        expected_daily_production_kwh=Decimal("15"),
+    )
+    assert metrics.telemetry_quality is not None
+    assert metrics.telemetry_quality.fully_consolidated
+    assert metrics.rendimento == Decimal("2")
+    assert metrics.rendimento_median == (Decimal("2") if comparable_days else None)
+    assessment = assess_production_alert(metrics)
+    assert not assessment.should_alert
+    assert not any(device.dropped for device in assessment.devices)
+
+
+async def test_alert_roster_keeps_old_observations_but_not_future_devices(
+    session: AsyncSession,
+) -> None:
+    from mplacas.alerts.production_alert import _energy_evidence
+    from mplacas.intelligence.integrity import DeviceDayQuality
+
+    plant_id = await _make_plant(session)
+    reporting = await _make_device(session, plant_id, "REPORTING")
+    old = await _make_device(session, plant_id, "OLD")
+    future = await _make_device(session, plant_id, "FUTURE")
+    explicit = await _make_device(session, plant_id, "EXPLICIT")
+    target = date(2026, 8, 1)
+    explicit_device = await session.get(Device, explicit)
+    assert explicit_device is not None
+    explicit_device.active_from = target
+    await _add_energy(session, old, target - timedelta(days=60), "10")
+    await _add_energy(session, future, target + timedelta(days=1), "10")
+    await _add_energy(session, reporting, target, "5")
+    quality, usable, _ = await _energy_evidence(
+        session, plant_id=plant_id, target_date=target
+    )
+    assert {entry.device_id: entry.quality for entry in quality.expected} == {
+        reporting: DeviceDayQuality.CONSOLIDATED,
+        old: DeviceDayQuality.MISSING,
+        explicit: DeviceDayQuality.MISSING,
+    }
+    assert len(usable) == 1
+    assert not quality.fully_consolidated
 
 
 async def test_device_rendimento_median_requires_minimum_sample_days(
@@ -693,7 +794,8 @@ def test_too_few_irradiation_samples_never_excuses_a_drop_as_weather() -> None:
 
     assert assessment.low_irradiation is False
     assert assessment.should_alert is True
-    assert assessment.reason is ProductionAlertReason.REAL_DROP_SET
+    assert assessment.reason is ProductionAlertReason.UNEXPLAINED_LOW_PRODUCTION
+    assert not any(device.dropped for device in assessment.devices)
 
 
 def test_no_production_below_expected_never_alerts_regardless_of_climate() -> None:
@@ -982,3 +1084,5 @@ def test_device_with_no_data_today_is_listed_as_sem_dados_not_omitted() -> None:
     assert "SN-SILENT" in content.text
     assert "sem dados" in content.text
     assert "None" not in content.text
+    assert "inversor caiu" not in content.text
+    assert "inversores caíram" not in content.text

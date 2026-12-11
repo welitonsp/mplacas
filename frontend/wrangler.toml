@@ -21,6 +21,9 @@
 
 name = "mplacas-frontend"
 pages_build_output_dir = "dist"
+# Data fixa anterior à ativação automática do modo Node.js; getSetCookie
+# está disponível desde 2023-03-01. O proxy também suporta getAll legado.
+compatibility_date = "2026-07-01"
 
 [vars]
 MPLACAS_API_ORIGIN = "https://mplacas-api.onrender.com"

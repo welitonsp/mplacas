@@ -15,8 +15,7 @@ Fixa, ponta a ponta (HTTP + SQLite em arquivo), as regras novas:
 - IP do cliente: ``X-Forwarded-For`` forjado não vale, e
   ``X-Mplacas-Client-IP`` só vale com o segredo do proxy (que nunca vai a log).
 
-O fluxo antigo (refresh token no corpo, sem cookie) continua coberto, sem
-alteração, por ``test_auth_characterization.py`` e companhia.
+A etapa 4 elimina o transporte de refresh pelo corpo JSON.
 """
 
 from __future__ import annotations
@@ -193,8 +192,8 @@ def test_login_sets_refresh_cookie_with_all_attributes(monkeypatch, tmp_path) ->
 
     assert response.status_code == 200
     value, attributes = _refresh_cookie(response)
-    # Transitório: o corpo ainda traz o mesmo token.
-    assert value == response.json()["refresh_token"]
+    assert value
+    assert "refresh_token" not in response.json()
     _assert_session_cookie_attributes(attributes)
     max_age = int(attributes["max-age"])
     assert 1_209_600 - 5 <= max_age <= 1_209_600
@@ -210,7 +209,7 @@ def test_cookie_max_age_never_goes_beyond_absolute_cap(monkeypatch, tmp_path) ->
     _value, attributes = _refresh_cookie(login)
     assert 86_400 - 5 <= int(attributes["max-age"]) <= 86_400
 
-    refreshed = _cookie_refresh(client, login.json()["refresh_token"])
+    refreshed = _cookie_refresh(client, _refresh_cookie(login)[0])
     assert refreshed.status_code == 200
     _value, attributes = _refresh_cookie(refreshed)
     assert int(attributes["max-age"]) <= 86_400
@@ -225,18 +224,15 @@ def test_cookie_path_is_configurable(monkeypatch, tmp_path) -> None:
     _assert_session_cookie_attributes(attributes, path="/auth")
 
 
-def test_cookie_can_be_turned_off(monkeypatch, tmp_path) -> None:
+def test_cookie_disabled_fails_closed_before_creating_session(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path, MPLACAS_AUTH_COOKIE_ENABLED="false")
     _seed_user(factory)
 
     login = _login(client)
-    assert login.status_code == 200
+    assert login.status_code == 503
     assert _set_cookies(login) == []
-    # Desligado, o cookie também não é lido: sem corpo, não há credencial.
-    response = _cookie_refresh(client, login.json()["refresh_token"])
-    assert response.status_code == 401
-    assert _session_for(factory, login.json()["refresh_token"]).active is True
-
+    assert _sessions(factory) == []
+    assert _cookie_refresh(client, "invalid").status_code == 401
 
 def test_invitation_accept_sets_refresh_cookie(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
@@ -262,14 +258,15 @@ def test_invitation_accept_sets_refresh_cookie(monkeypatch, tmp_path) -> None:
 
     assert response.status_code == 200, response.text
     value, attributes = _refresh_cookie(response)
-    assert value == response.json()["refresh_token"]
+    assert value
+    assert "refresh_token" not in response.json()
     _assert_session_cookie_attributes(attributes)
 
 
 def test_access_reset_revokes_all_sessions_and_sets_fresh_cookie(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _user_id, org_id = _seed_user(factory)
-    old_tokens = [_login(client).json()["refresh_token"] for _ in range(2)]
+    old_tokens = [_refresh_cookie(_login(client))[0] for _ in range(2)]
 
     async def _seed() -> str:
         async with factory() as session:
@@ -291,6 +288,7 @@ def test_access_reset_revokes_all_sessions_and_sets_fresh_cookie(monkeypatch, tm
 
     assert response.status_code == 200, response.text
     new_cookie, attributes = _refresh_cookie(response)
+    assert "refresh_token" not in response.json()
     _assert_session_cookie_attributes(attributes)
     assert new_cookie not in old_tokens
     assert all(_session_for(factory, t).active is False for t in old_tokens)
@@ -305,7 +303,7 @@ def test_access_reset_revokes_all_sessions_and_sets_fresh_cookie(monkeypatch, tm
 def test_refresh_via_cookie_rotates_and_sets_new_cookie(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     user_id, org_id = _seed_user(factory)
-    first = _login(client).json()["refresh_token"]
+    first = _refresh_cookie(_login(client))[0]
 
     response = _cookie_refresh(client, first)
 
@@ -313,7 +311,7 @@ def test_refresh_via_cookie_rotates_and_sets_new_cookie(monkeypatch, tmp_path) -
     new_cookie, attributes = _refresh_cookie(response)
     _assert_session_cookie_attributes(attributes)
     assert new_cookie != first
-    assert new_cookie == response.json()["refresh_token"]
+    assert "refresh_token" not in response.json()
     access = decode_token(response.json()["access_token"], expected_type="access")
     assert (access.sub, access.org_id) == (user_id, org_id)
     assert _session_for(factory, first).active is False
@@ -344,7 +342,7 @@ def test_refresh_via_cookie_without_csrf_guard_is_403_and_does_not_rotate(
 ) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    token = _login(client).json()["refresh_token"]
+    token = _refresh_cookie(_login(client))[0]
 
     response = _cookie_refresh(client, token, headers=headers)
 
@@ -358,7 +356,7 @@ def test_refresh_via_cookie_without_csrf_guard_is_403_and_does_not_rotate(
 def test_cookie_flow_fails_closed_without_configured_origins(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    token = _login(client).json()["refresh_token"]
+    token = _refresh_cookie(_login(client))[0]
     monkeypatch.delenv("MPLACAS_CORS_ALLOWED_ORIGINS")
     get_settings.cache_clear()
 
@@ -369,8 +367,8 @@ def test_cookie_flow_fails_closed_without_configured_origins(monkeypatch, tmp_pa
 def test_cookie_wins_over_body_token(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    cookie_token = _login(client).json()["refresh_token"]
-    body_token = _login(client).json()["refresh_token"]
+    cookie_token = _refresh_cookie(_login(client))[0]
+    body_token = _refresh_cookie(_login(client))[0]
 
     response = _cookie_refresh(client, cookie_token, json={"refresh_token": body_token})
 
@@ -399,19 +397,15 @@ def test_refresh_without_cookie_or_body_is_401(monkeypatch, tmp_path) -> None:
     assert response.status_code == 401
 
 
-def test_body_flow_needs_no_guard_headers(monkeypatch, tmp_path) -> None:
-    """O frontend atual (corpo, sem cookie, sem cabeçalho) segue funcionando."""
+def test_body_only_refresh_is_rejected_without_rotating(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    token = _login(client, Origin=_ORIGIN).json()["refresh_token"]
+    token = _refresh_cookie(_login(client, Origin=_ORIGIN))[0]
 
-    response = client.post(
-        "/auth/refresh", json={"refresh_token": token}, headers={"Origin": _ORIGIN}
-    )
-
-    assert response.status_code == 200
-    assert response.json()["refresh_token"] != token
-
+    response = client.post("/auth/refresh", json={"refresh_token": token}, headers=_GUARD)
+    assert response.status_code == 401
+    assert _set_cookies(response) == []
+    assert _session_for(factory, token).active is True
 
 # --- login-CSRF ----------------------------------------------------------------
 
@@ -463,7 +457,7 @@ def test_invitation_accept_from_foreign_origin_is_403(monkeypatch, tmp_path) -> 
 def test_logout_via_cookie_revokes_and_clears_cookie(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    token = _login(client).json()["refresh_token"]
+    token = _refresh_cookie(_login(client))[0]
 
     response = client.post("/auth/logout", headers={"Cookie": f"{_COOKIE}={token}", **_GUARD})
 
@@ -490,7 +484,7 @@ def test_logout_via_cookie_is_204_even_for_garbage(monkeypatch, tmp_path) -> Non
 def test_logout_via_cookie_without_guard_is_403_and_keeps_session(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    token = _login(client).json()["refresh_token"]
+    token = _refresh_cookie(_login(client))[0]
 
     response = client.post(
         "/auth/logout",
@@ -502,16 +496,15 @@ def test_logout_via_cookie_without_guard_is_403_and_keeps_session(monkeypatch, t
     assert _session_for(factory, token).active is True
 
 
-def test_logout_body_flow_still_works_over_http(monkeypatch, tmp_path) -> None:
+def test_logout_body_only_does_not_revoke_session(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    token = _login(client).json()["refresh_token"]
+    token = _refresh_cookie(_login(client))[0]
 
     response = client.post("/auth/logout", json={"refresh_token": token})
-
     assert response.status_code == 204
-    assert _session_for(factory, token).active is False
-
+    assert _set_cookies(response) == []
+    assert _session_for(factory, token).active is True
 
 # --- tolerância de rotação e replay ------------------------------------------------
 
@@ -519,8 +512,8 @@ def test_logout_body_flow_still_works_over_http(monkeypatch, tmp_path) -> None:
 def test_reuse_within_grace_is_401_without_revoking_family(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    first = _login(client).json()["refresh_token"]
-    second = _cookie_refresh(client, first).json()["refresh_token"]
+    first = _refresh_cookie(_login(client))[0]
+    second = _refresh_cookie(_cookie_refresh(client, first))[0]
 
     # A "outra aba" chega com o token que acabou de ser trocado.
     late = _cookie_refresh(client, first)
@@ -538,8 +531,8 @@ def test_reuse_within_grace_is_401_without_revoking_family(monkeypatch, tmp_path
 def test_reuse_after_grace_is_replay_and_revokes_family(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    first = _login(client).json()["refresh_token"]
-    second = _cookie_refresh(client, first).json()["refresh_token"]
+    first = _refresh_cookie(_login(client))[0]
+    second = _refresh_cookie(_cookie_refresh(client, first))[0]
     first_id = decode_token(first, expected_type="refresh").jti
     _execute(
         factory,
@@ -555,19 +548,17 @@ def test_reuse_after_grace_is_replay_and_revokes_family(monkeypatch, tmp_path) -
     assert _cookie_refresh(client, second).status_code == 401
 
 
-def test_body_flow_replay_after_grace_also_revokes_family(monkeypatch, tmp_path) -> None:
-    """A revogação por replay agora é gravada (commit antes do 401)."""
+def test_cookie_replay_with_zero_grace_revokes_family(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(
         monkeypatch, tmp_path, MPLACAS_AUTH_REFRESH_REUSE_GRACE_SECONDS="0"
     )
     _seed_user(factory)
-    first = _login(client).json()["refresh_token"]
-    second = client.post("/auth/refresh", json={"refresh_token": first}).json()["refresh_token"]
+    first = _refresh_cookie(_login(client))[0]
+    second = _refresh_cookie(_cookie_refresh(client, first))[0]
 
-    assert client.post("/auth/refresh", json={"refresh_token": first}).status_code == 401
-    assert client.post("/auth/refresh", json={"refresh_token": second}).status_code == 401
+    assert _cookie_refresh(client, first).status_code == 401
+    assert _cookie_refresh(client, second).status_code == 401
     assert all(record.active is False for record in _sessions(factory))
-
 
 # --- teto absoluto ------------------------------------------------------------------
 
@@ -575,8 +566,8 @@ def test_body_flow_replay_after_grace_also_revokes_family(monkeypatch, tmp_path)
 def test_refresh_past_absolute_cap_is_401_and_ends_family(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    root = _login(client).json()["refresh_token"]
-    second = _cookie_refresh(client, root).json()["refresh_token"]
+    root = _refresh_cookie(_login(client))[0]
+    second = _refresh_cookie(_cookie_refresh(client, root))[0]
     root_id = decode_token(root, expected_type="refresh").jti
     _execute(
         factory,
@@ -597,7 +588,7 @@ def test_refresh_past_absolute_cap_is_401_and_ends_family(monkeypatch, tmp_path)
 def test_rotated_session_never_expires_after_family_cap(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _seed_user(factory)
-    root = _login(client).json()["refresh_token"]
+    root = _refresh_cookie(_login(client))[0]
     root_id = decode_token(root, expected_type="refresh").jti
     started = datetime.now(UTC) - timedelta(days=29)
     _execute(
@@ -621,14 +612,14 @@ def test_cookie_of_org_a_never_yields_token_for_org_b(monkeypatch, tmp_path) -> 
     client, factory = _make_client(monkeypatch, tmp_path)
     user_a, org_a = _seed_user(factory, name="a@tenant-a.example")
     _user_b, org_b = _seed_user(factory, name="b@tenant-b.example")
-    token_a = _login(client, "a@tenant-a.example").json()["refresh_token"]
-    token_b = _login(client, "b@tenant-b.example").json()["refresh_token"]
+    token_a = _refresh_cookie(_login(client, "a@tenant-a.example"))[0]
+    token_b = _refresh_cookie(_login(client, "b@tenant-b.example"))[0]
 
     response = _cookie_refresh(client, token_a, json={"refresh_token": token_b})
 
     assert response.status_code == 200
     access = decode_token(response.json()["access_token"], expected_type="access")
-    refreshed = decode_token(response.json()["refresh_token"], expected_type="refresh")
+    refreshed = decode_token(_refresh_cookie(response)[0], expected_type="refresh")
     assert (access.sub, access.org_id) == (user_a, org_a)
     assert refreshed.org_id == org_a != org_b
     assert _session_for(factory, token_b).active is True
@@ -637,7 +628,7 @@ def test_cookie_of_org_a_never_yields_token_for_org_b(monkeypatch, tmp_path) -> 
 def test_deactivated_organization_cannot_refresh_via_cookie(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     _user_id, org_id = _seed_user(factory)
-    token = _login(client).json()["refresh_token"]
+    token = _refresh_cookie(_login(client))[0]
     _execute(
         factory,
         update(OrganizationRecord).where(OrganizationRecord.id == org_id).values(active=False),
@@ -652,7 +643,7 @@ def test_deactivated_organization_cannot_refresh_via_cookie(monkeypatch, tmp_pat
 def test_deactivated_user_cannot_refresh_via_cookie(monkeypatch, tmp_path) -> None:
     client, factory = _make_client(monkeypatch, tmp_path)
     user_id, _org_id = _seed_user(factory)
-    token = _login(client).json()["refresh_token"]
+    token = _refresh_cookie(_login(client))[0]
     _execute(
         factory,
         update(OperationalUserRecord)
@@ -739,7 +730,12 @@ def test_login_rate_limit_uses_proxy_ip_only_with_secret(monkeypatch, tmp_path) 
         return LoginRateLimitService.key_for(username="ninguem@x.example", client_host=host)
 
     keys = asyncio.run(_keys())
-    assert keys == {key("203.0.113.7"), key("testclient")}
+    expected = {key("203.0.113.7"), key("testclient")}
+    for host in ("203.0.113.7", "testclient"):
+        expected.update(LoginRateLimitService.admission_keys(
+            identity="ninguem@x.example", client_host=host
+        ))
+    assert keys == expected
 
 
 def test_spoofed_ip_cannot_dodge_login_lockout(monkeypatch, tmp_path) -> None:
@@ -910,3 +906,183 @@ def test_client_ip_diagnostic_can_be_turned_off(monkeypatch, tmp_path, caplog) -
         _login(client)
 
     assert not any(r.getMessage() == "client_ip_diagnostic" for r in caplog.records)
+
+
+def _access_me(client: TestClient, access: str):
+    return client.get("/auth/me", headers={"Authorization": f"Bearer {access}"})
+
+
+def test_logout_revokes_access_family_even_with_rotated_cookie(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+    first = _login(client)
+    first_access = first.json()["access_token"]
+    first_cookie = _refresh_cookie(first)[0]
+    independent = _login(client).json()["access_token"]
+    rotated = _cookie_refresh(client, first_cookie)
+    new_access = rotated.json()["access_token"]
+    new_cookie = _refresh_cookie(rotated)[0]
+
+    assert decode_token(first_access, expected_type="access").family_id is not None
+    assert _access_me(client, first_access).status_code == 200
+    assert _access_me(client, new_access).status_code == 200
+    assert client.post(
+        "/auth/logout", headers={"Cookie": f"{_COOKIE}={first_cookie}", **_GUARD}
+    ).status_code == 204
+    assert _access_me(client, first_access).status_code == 401
+    assert _access_me(client, new_access).status_code == 401
+    assert _cookie_refresh(client, new_cookie).status_code == 401
+    assert _access_me(client, independent).status_code == 200
+
+
+@pytest.mark.parametrize("change", ["user", "organization", "role", "expired"])
+def test_access_checks_live_identity_and_session(monkeypatch, tmp_path, change) -> None:
+    client, factory = _make_client(monkeypatch, tmp_path)
+    user_id, org_id = _seed_user(factory)
+    response = _login(client)
+    access = response.json()["access_token"]
+    assert _access_me(client, access).status_code == 200
+    if change == "user":
+        statement = update(OperationalUserRecord).where(
+            OperationalUserRecord.id == user_id
+        ).values(active=False)
+    elif change == "organization":
+        statement = update(OrganizationRecord).where(
+            OrganizationRecord.id == org_id
+        ).values(active=False)
+    elif change == "role":
+        statement = update(OperationalUserRecord).where(
+            OperationalUserRecord.id == user_id
+        ).values(role="READ")
+    else:
+        statement = update(AuthSessionRecord).where(
+            AuthSessionRecord.user_id == user_id
+        ).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    _execute(factory, statement)
+    assert _access_me(client, access).status_code == 401
+
+
+def test_replay_revokes_already_issued_access_tokens(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(
+        monkeypatch, tmp_path, MPLACAS_AUTH_REFRESH_REUSE_GRACE_SECONDS="0"
+    )
+    _seed_user(factory)
+    first = _login(client)
+    cookie = _refresh_cookie(first)[0]
+    next_access = _cookie_refresh(client, cookie).json()["access_token"]
+    assert _access_me(client, next_access).status_code == 200
+    assert _cookie_refresh(client, cookie).status_code == 401
+    assert _access_me(client, next_access).status_code == 401
+
+
+@pytest.mark.parametrize("dimension", ["identity", "ip"])
+def test_admission_limits_before_password_verification(monkeypatch, tmp_path, dimension) -> None:
+    client, _factory = _make_client(
+        monkeypatch, tmp_path,
+        MPLACAS_PROXY_SHARED_SECRET=_PROXY_SECRET,
+        MPLACAS_AUTH_LOGIN_IDENTITY_MAX_ATTEMPTS="2",
+        MPLACAS_AUTH_LOGIN_IP_MAX_ATTEMPTS="2",
+    )
+    calls = []
+
+    async def verify(**kwargs):
+        calls.append(kwargs["supplied_password"])
+        return False
+
+    # Router imports the service function directly.
+    import mplacas.auth.router as auth_router
+    monkeypatch.setattr(auth_router, "verify_candidate_password", verify)
+    statuses = []
+    for attempt in range(3):
+        name = "target@example.test" if dimension == "identity" else f"user{attempt}@example.test"
+        host = f"203.0.113.{attempt + 1}" if dimension == "identity" else "203.0.113.1"
+        statuses.append(client.post(
+            "/auth/login",
+            json={"username": name, "password": "wrong"},
+            headers={"X-Mplacas-Client-IP": host, "X-Mplacas-Proxy-Secret": _PROXY_SECRET},
+        ).status_code)
+    assert statuses == [401, 401, 429]
+    assert len(calls) == 2
+
+
+def test_success_does_not_clear_admission_budget(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(
+        monkeypatch, tmp_path, MPLACAS_AUTH_LOGIN_IDENTITY_MAX_ATTEMPTS="2"
+    )
+    _seed_user(factory)
+    assert _login(client).status_code == 200
+    assert _login(client).status_code == 200
+    assert _login(client).status_code == 429
+
+
+def test_saturated_password_worker_returns_retryable_503(monkeypatch, tmp_path) -> None:
+    import mplacas.auth.router as auth_router
+    from mplacas.auth.password import PasswordWorkBusy
+
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+
+    async def busy(**kwargs):
+        raise PasswordWorkBusy()
+
+    monkeypatch.setattr(auth_router, "verify_candidate_password", busy)
+    response = _login(client)
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "1"
+    assert _sessions(factory) == []
+
+
+def test_expired_persisted_session_revokes_access_and_cookie(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+    login = _login(client)
+    token = _refresh_cookie(login)[0]
+    _execute(factory, update(AuthSessionRecord).values(
+        expires_at=datetime.now(UTC) - timedelta(seconds=1)
+    ))
+    refreshed = _cookie_refresh(client, token)
+    assert refreshed.status_code == 401
+    assert _session_for(factory, token).active is False
+    assert _session_for(factory, token).revoked_at is not None
+    assert _access_me(client, login.json()["access_token"]).status_code == 401
+
+
+def test_logout_is_idempotent_with_revoked_cookie(monkeypatch, tmp_path) -> None:
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+    token = _refresh_cookie(_login(client))[0]
+    for _ in range(2):
+        response = client.post(
+            "/auth/logout", headers={"Cookie": f"{_COOKIE}={token}", **_GUARD}
+        )
+        assert response.status_code == 204
+        assert _set_cookies(response)
+    assert _session_for(factory, token).active is False
+
+
+@pytest.mark.parametrize("changed", ["password", "disabled"])
+def test_login_rechecks_identity_before_issuing_session(monkeypatch, tmp_path, changed) -> None:
+    import mplacas.auth.router as auth_router
+
+    client, factory = _make_client(monkeypatch, tmp_path)
+    _seed_user(factory)
+    load = auth_router.load_active_user
+
+    async def load_after_change(session, **kwargs):
+        if kwargs.get("lock_for_login"):
+            values = (
+                {"password_hash": "changed-hash"} if changed == "password" else {"active": False}
+            )
+            await session.execute(update(OperationalUserRecord).values(**values))
+        return await load(session, **kwargs)
+
+    monkeypatch.setattr(auth_router, "load_active_user", load_after_change)
+    assert _login(client).status_code == 401
+    assert _sessions(factory) == []
+
+
+def test_invitation_inspect_lockout_survives_invalid_requests(monkeypatch, tmp_path) -> None:
+    client, _factory = _make_client(monkeypatch, tmp_path, MPLACAS_AUTH_LOGIN_MAX_ATTEMPTS="1")
+    payload = {"token": "invalid-invitation-token-with-enough-characters"}
+    assert client.post("/auth/invitations/inspect", json=payload).status_code == 400
+    assert client.post("/auth/invitations/inspect", json=payload).status_code == 429

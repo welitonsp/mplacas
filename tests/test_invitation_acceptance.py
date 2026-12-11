@@ -133,7 +133,8 @@ def test_accept_invitation_creates_user_marks_accepted_and_returns_working_token
     assert response.status_code == 200
     body = response.json()
     assert body["access_token"]
-    assert body["refresh_token"]
+    assert "refresh_token" not in body
+    assert response.cookies["__Secure-mplacas_rt"]
     assert body["token_type"] == "bearer"
 
     async def _check():

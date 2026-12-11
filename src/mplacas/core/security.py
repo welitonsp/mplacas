@@ -9,7 +9,10 @@ from fastapi import Header, HTTPException, Request, status
 from mplacas.core.config import get_settings
 from mplacas.core.jwt import JwtError, decode_token
 from mplacas.core.principal import OperationsPrincipal, OperationsRole
-from mplacas.core.tenancy import plant_scope_for_organization
+from mplacas.core.tenancy import (
+    plant_scope_for_organization,
+    plant_scope_for_organization_in_session,
+)
 from mplacas.observability.metrics import OUTCOME_SUCCESS, record_operation
 
 logger = logging.getLogger(__name__)
@@ -162,7 +165,58 @@ async def _authenticate_bearer(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="admin role required",
         )
-    scope = await plant_scope_for_organization(claims.org_id)
+    if claims.family_id is None:
+        # Transitional compatibility for signed access tokens issued before MPL-006.
+        # No HTTP issuer creates unbound access tokens after this release.
+        scope = await plant_scope_for_organization(claims.org_id)
+    else:
+        from datetime import UTC, datetime
+
+        from sqlalchemy import select
+        from sqlalchemy.orm import aliased
+
+        from mplacas.auth.db_models import AuthSessionRecord
+        from mplacas.credentials.db_models import OperationalUserRecord
+        from mplacas.db.session import SessionFactory
+        from mplacas.db.tenant_context import set_tenant_context
+        from mplacas.organizations.db_models import OrganizationRecord
+
+        root = aliased(AuthSessionRecord)
+        member = AuthSessionRecord
+        user = OperationalUserRecord
+        org = OrganizationRecord
+        async with SessionFactory() as session:
+            await set_tenant_context(session, claims.org_id)
+            valid = await session.scalar(
+                select(member.id)
+                .join(root, root.id == member.family_id)
+                .join(user, user.id == member.user_id)
+                .join(org, org.id == member.organization_id)
+                .where(
+                    member.family_id == claims.family_id,
+                    member.user_id == claims.sub,
+                    member.organization_id == claims.org_id,
+                    member.active.is_(True),
+                    member.revoked_at.is_(None),
+                    member.expires_at > datetime.now(UTC),
+                    root.family_id == claims.family_id,
+                    root.user_id == claims.sub,
+                    root.organization_id == claims.org_id,
+                    root.revoked_at.is_(None),
+                    user.organization_id == claims.org_id,
+                    user.active.is_(True),
+                    user.role == claims.role,
+                    org.active.is_(True),
+                )
+                .limit(1)
+            )
+            if valid is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="invalid or expired bearer token",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            scope = await plant_scope_for_organization_in_session(session, claims.org_id)
     return OperationsPrincipal(
         role=OperationsRole(claims.role),
         credential_id=f"user:{claims.sub}",

@@ -29,3 +29,5 @@ Thumbs.db
 e2e/capturas/
 e2e/.output/
 playwright-report/
+
+e2e/.baseline/

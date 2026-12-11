@@ -346,3 +346,101 @@ describe('proxyApiRequest — casos de borda (revisão do 8f125df)', () => {
     expect(headers.has('x-api-key')).toBe(false)
   })
 })
+
+
+describe('MPL-001 — origem do HTTP 503', () => {
+  it('marca 503 local sem revelar qual binding falhou', async () => {
+    const fetchMock = upstreamOk()
+    const request = new Request('https://site.test/api/health')
+    for (const env of [{}, { MPLACAS_API_ORIGIN: ORIGIN }, { ...ENV, MPLACAS_API_ORIGIN: 'https://site.test' }]) {
+      const response = await proxyApiRequest(request, env, fetchMock)
+      expect(response.status).toBe(503)
+      expect(response.headers.get('x-mplacas-proxy-error')).toBe('configuration')
+      expect(await response.json()).toEqual({ detail: 'service unavailable' })
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('preserva 503 do upstream e descarta marcador reservado', async () => {
+    const fetchMock = upstreamOk('{}', { status: 503, headers: { 'Content-Type': 'application/json', 'X-Mplacas-Proxy-Error': 'configuration' } })
+    const response = await proxyApiRequest(new Request('https://site.test/api/health'), ENV, fetchMock)
+    expect(response.status).toBe(503)
+    expect(response.headers.has('x-mplacas-proxy-error')).toBe(false)
+  })
+})
+
+
+describe('MPL-001 — diagnóstico restrito de runtime', () => {
+  it('distingue origem, credencial e laço, sem chamar o backend', async () => {
+    const fetchMock = upstreamOk()
+    const request = new Request('https://site.test/api/health')
+    const cases: [ProxyEnv, string][] = [
+      [{ ...ENV, MPLACAS_API_ORIGIN: undefined }, 'origin-invalid'],
+      [{ ...ENV, MPLACAS_PROXY_SHARED_SECRET: undefined }, 'credential-invalid'],
+      [{ ...ENV, MPLACAS_PROXY_SHARED_SECRET: 'curto' }, 'credential-invalid'],
+      [{ ...ENV, MPLACAS_API_ORIGIN: 'https://site.test' }, 'origin-loop'],
+    ]
+    for (const [env, issue] of cases) {
+      const response = await proxyApiRequest(request, env, fetchMock)
+      expect(response.status).toBe(503)
+      expect(response.headers.get('x-mplacas-health-diagnostic')).toBe(issue)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(await response.json()).toEqual({ detail: 'service unavailable' })
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('não inclui diagnóstico detalhado em endpoints de autenticação', async () => {
+    const response = await proxyApiRequest(new Request('https://site.test/api/auth/login', { method: 'POST' }), {}, upstreamOk())
+    expect(response.status).toBe(503)
+    expect(response.headers.has('x-mplacas-health-diagnostic')).toBe(false)
+  })
+
+  it('descarta diagnóstico fornecido pelo upstream', async () => {
+    const fetchMock = upstreamOk('{}', { status: 503, headers: { 'X-Mplacas-Health-Diagnostic': 'credential-invalid' } })
+    const response = await proxyApiRequest(new Request('https://site.test/api/health'), ENV, fetchMock)
+    expect(response.status).toBe(503)
+    expect(response.headers.has('x-mplacas-health-diagnostic')).toBe(false)
+  })
+})
+
+
+describe('MPL-001 — compatibilidade de cookies', () => {
+  const cookies = ['a=1; HttpOnly; Secure', 'b=2; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/api/auth']
+
+  it('não exige getSetCookie quando o upstream não envia cookies', async () => {
+    const upstream = new Response('{}', { status: 200 })
+    Object.defineProperty(upstream.headers, 'getSetCookie', { value: undefined })
+    const response = await proxyApiRequest(new Request('https://site.test/api/health'), ENV, vi.fn(async () => upstream))
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('{}')
+  })
+
+  it('usa getAll do Workers antigo, mantendo cookies separados', async () => {
+    const upstream = new Response('{}')
+    for (const cookie of cookies) upstream.headers.append('Set-Cookie', cookie)
+    Object.defineProperty(upstream.headers, 'getSetCookie', { value: undefined })
+    const getAll = vi.fn(() => cookies)
+    Object.defineProperty(upstream.headers, 'getAll', { value: getAll })
+    const response = await proxyApiRequest(new Request('https://site.test/api/auth/refresh', { method: 'POST' }), ENV, vi.fn(async () => upstream))
+    expect(response.status).toBe(200)
+    expect(response.headers.getSetCookie()).toEqual(cookies)
+    expect(getAll).toHaveBeenCalledWith('Set-Cookie')
+  })
+
+  it('falha fechada se cookies não puderem ser enumerados', async () => {
+    const upstream = new Response('{}', { headers: { 'Set-Cookie': cookies[0] } })
+    Object.defineProperty(upstream.headers, 'getSetCookie', { value: undefined })
+    const response = await proxyApiRequest(new Request('https://site.test/api/health'), ENV, vi.fn(async () => upstream))
+    expect(response.status).toBe(502)
+    expect(response.headers.get('x-mplacas-health-diagnostic')).toBe('response-adaptation')
+    expect(response.headers.has('set-cookie')).toBe(false)
+  })
+
+  it('distingue falha de fetch de adaptação da resposta sem expor exceções', async () => {
+    const response = await proxyApiRequest(new Request('https://site.test/api/health'), ENV, vi.fn(async () => { throw new Error('private') }))
+    expect(response.status).toBe(502)
+    expect(response.headers.get('x-mplacas-health-diagnostic')).toBe('upstream-fetch')
+    expect(await response.json()).toEqual({ detail: 'upstream unavailable' })
+  })
+})

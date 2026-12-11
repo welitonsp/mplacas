@@ -25,8 +25,8 @@ services:
     region: oregon
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    # Só publica commits que passaram pelos checks do GitHub.
-    autoDeployTrigger: checksPass
+    # INT-003: promoção manual após validação de schema; alinhado ao serviço live.
+    autoDeployTrigger: "off"
     envVars:
       - key: MPLACAS_ENVIRONMENT
         value: production

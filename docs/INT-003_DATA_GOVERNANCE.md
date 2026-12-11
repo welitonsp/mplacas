@@ -1,0 +1,196 @@
+# INT-003 — primeira entrega de governança
+
+Base: INT-002, commit b12bcba. Deployment Render confirmado live; sondagem
+independente de readiness não disponível na sessão de validação.
+
+| Item | Incremento | Limite |
+|---|---|---|
+| DQ-001 | Contrato INT_003_V1 e códigos de falha | Ainda não exposto por API |
+| DQ-002 | Validação antes de gravar energia diária e validar clima | Outras entradas precisam de inventário |
+| DQ-003 | Não finitos, negativos e limite do armazenamento de energia | Não é limite físico por potência instalada |
+| DQ-004 | Fonte anterior em nova versão e versionamento de mudança de fonte | Fonte legada permanece nula; sem backfill |
+| DQ-005 | Matriz diária do roster esperado; ausente, inválido, duplicado e estados explícitos | Ainda não integrada a todos os motores |
+
+A migration 0057 é aditiva, nullable e não atualiza registros históricos.
+Nenhum snapshot ou cálculo existente é recalculado por este incremento.
+A matriz é opt-in; não altera consumidores legados. Origem de leitura não
+equivale a linhagem completa da transformação. Valores altos mas finitos
+exigem regras calibradas por capacidade e vigência, não um teto arbitrário.
+
+Homologação: CI, PostgreSQL upgrade/downgrade/upgrade, alembic check, testes
+sintéticos e regressão de snapshots. Não executar 0057 em produção ou mesclar
+antes da aprovação. Sem novas dependências ou serviços.
+
+
+## Segundo incremento
+
+A matriz passa a governar os ciclos energéticos, referências consolidadas,
+estimativa por equipamento e diagnóstico de anomalias. Leituras inválidas,
+duplicadas e fora da vigência não entram nas somas medidas. Dados legados
+permanecem intactos. O PR fotovoltaico recusa entradas inválidas; a coleta
+recusa lotes duplicados ou fora do intervalo e totais de medidor inválidos.
+O contrato anterior de qualidade reutiliza as validações canônicas.
+A fonte da leitura integra o fingerprint dos ciclos sem alterar snapshots.
+
+Limites: não confundir teto de armazenamento com capacidade física.
+O limite de rendimento existente é heurístico; calibração histórica por
+capacidade ainda pendente. Não houve mudança de versão do modelo de PR nem
+reprocessamento de resultados persistidos. Outras agregações, como métricas
+por dispositivo e alertas, exigem auditoria adicional antes de declarar
+cobertura universal.
+
+
+## Terceiro incremento
+
+Corrigida a colisão de tipos apontada pelo Mypy sem suprimir o gate.
+Filtros SQL canônicos alcançam métricas por dispositivo, digest e alertas,
+mantendo consultas agrupadas. Baselines desses caminhos usam leituras
+consolidadas. Novos relatórios usam INT_003_V1; snapshots anteriores
+continuam imutáveis. A classificação explícita de alertas de telemetria
+parcial e a calibração científica por potência histórica continuam
+pendentes; o filtro SQL não substitui a matriz completa para esses alertas.
+
+## Quarto incremento — alertas com evidência parcial
+
+Alertas consultam a matriz canônica e separam telemetria parcial de queda física.
+O subtotal válido abaixo do esperado gera aviso de qualidade, sem comparação
+percentual enganosa, escalonamento físico ou contaminação da sequência de falhas.
+A mediana da usina usa somente dias integralmente consolidados. O roster usa
+vigência explícita ou primeira observação histórica, sem inferir instalação.
+Ausência total de leituras utilizáveis mantém o comportamento anterior de no-op;
+calibração por capacidade histórica e inventário de entradas continuam pendentes.
+
+A homologação detectou 10 SELECTs contra o teto de 9. A consulta de roster
+passou a combinar vigência e primeira observação em um LEFT JOIN agrupado,
+sem afrouxar o teste de desempenho. O teste adicional cobre observação antiga,
+equipamento com data explícita sem leitura e equipamento observado só no futuro.
+
+A mediana agregada de rendimento compara apenas dias consolidados com os mesmos
+inversores previstos no dia avaliado. Dias com outro conjunto ficam fora da
+amostra comparável; histórico insuficiente não vira evidência de queda. Se a
+usina ficar abaixo da referência sem queda individual identificada, o alerta
+não atribui a diferença a um inversor.
+
+
+## Quinto incremento — evidência temporal de capacidade (DQ-003)
+
+Migration 0058 cria intervalos de evidência por inversor, com limite máximo
+AC comprovado (não potência nominal DC), fonte documental, fuso registrado e
+fim exclusivo. Sem backfill e sem atribuir a potência atual ao passado.
+O endpoint administrativo registra intervalos não sobrepostos e evento de
+auditoria; RLS usa o escopo de dispositivo. O repositório de energia verifica
+novas gravações utilizáveis contra o teto físico derivado do máximo AC e
+da duração do dia local (arredondamento conservador para 0,001 kWh).
+Sem intervalo comprovado não existe teto físico aplicável; não se inventa
+capacidade. Este é um envelope físico, não previsão de rendimento climático.
+Não recalcula snapshots nem reclassifica registros anteriores.
+
+Limites explícitos: ainda não há fluxo de retificação/revogação de evidência
+ou exposição de qualidade por API transversal. O teto heurístico do motor
+legado permanece separado. É necessária homologação completa, inclusive
+RLS e migration 0058. Não aplicar em produção nesta etapa.
+
+
+## Sexto incremento — roster fora da janela e contrato de leitura
+
+A primeira observação comprovada é carregada mesmo quando anterior à janela
+de cálculo; a data de cadastro não é instalação. Ciclos, estimativas e
+anomalias usam a evidência compartilhada, e a entrada do cache inclui essa
+informação. Leitura administrativa de completude (até 90 dias) expõe a
+versão do contrato e a matriz por equipamento/dia sob escopo de leitura
+da usina. A API não regrava dados. A coleta de clima usa o código canônico
+para fontes inválidas. Repetição idêntica de leitura histórica permanece
+idempotente, mesmo quando nova evidência física foi cadastrada depois;
+somente novas gravações e alterações são submetidas ao novo teto.
+
+A falha do CI em f03c6ff foi exclusivamente o inventário de exclusão controlada
+(ADR-101). A nova tabela integra a contagem e exclusão explícita antes dos
+inversores; a fixture sintética comprova a preservação das demais usinas.
+Não houve execução do procedimento de exclusão em produção.
+
+A homologação de b0dcf23 encontrou invalidação excessiva de cache quando
+uma observação antiga não altera o roster em nenhum dia relevante. A entrada
+do ciclo normaliza a primeira observação ao primeiro dia com leitura na janela
+(e ignora essa inferência quando a vigência explícita já governa). O teste
+original permanece; regressão adicional cobre quando a evidência antiga de
+um inversor silencioso realmente muda a completude e exige nova análise.
+
+
+## Gate de integração e promoção (schema-first)
+
+Em 10/12/2026, o serviço Render mplacas-api estava live no commit
+`b12bcba2cc896b8d35204f7d5f86041054b1a213`, plano free, autoDeployTrigger off.
+A migration de produção é manual. Os jobs GitHub que usam o banco de
+produção, entretanto, fazem checkout da main por padrão. Mesclar código
+que exige 0057/0058 sem preparar a execução causaria incompatibilidade.
+
+Estratégia: separar integração de código de promoção operacional. Fixar
+os oito workflows que usam diretamente o banco de produção no SHA estável
+acima (incluindo o lockfile); manter o cron, os gates, os segredos e a
+concorrência originais. No importador de tarifas, PR continua testando o
+candidato sem banco. O CI, segurança e regressão visual continuam testando
+HEAD. A configuração versionada do Render passa a exigir promoção manual,
+alinhada com o estado live observado. O restore drill existente continua
+com seu destino descartável e sua política de backup; não é disparado
+por este incremento. O workflow migrate continua manual, sem execução
+nesta etapa. Não há alteração de planos ou agendas.
+
+Condição de merge: CI integralmente aprovado no HEAD que contém o gate,
+sem conflito e com o estado real de auto-deploy do Render ainda off.
+O merge não equivale a implantação, conclusão dos DQ ou autorização de DDL.
+A versão operacional fica fixada e as novas funções não chegam ao usuário
+até promoção explícita. A revisão transversal de entradas/linhagem segue
+como pendência; não a mascarar com status de CI.
+
+Promoção futura (não autorizada nesta etapa): confirmar backup/restauração,
+revisar schema/ACL/RLS em ambiente isolado, autorizar as migrations 0057/0058,
+validar a revisão e readiness, testar e publicar o SHA aprovado no Render,
+remover os oito pins de forma coordenada em PR dedicado, revisar o contrato
+correspondente e confirmar a primeira execução operacional. Até então,
+manter o runtime fixado; não reativar auto-deploy. Em caso de incidente,
+manter/repor o SHA estável, sem downgrade destrutivo automático.
+
+
+## Promoção operacional — 10/12/2026 (horário de Goiás)
+
+- Merge #349: `ed322d7ef0848a291e4b3996908840e59d677d2f`; CI da main 48671326773 aprovado.
+- Backup e restauração: 48676739142, artefato 16469373823, aprovado antes de DDL.
+- Neon: revisão 0056 confirmada; migrations 0057 e 0058 aplicadas via SQL
+  transacional equivalente, com lock/statement timeout, revisão conferida,
+  RLS ENABLE/FORCE e ACL verificadas em consulta independente. Sem backfill.
+- Render: deploy dep-dcdjt50u01pc73an5sd0 live no SHA acima; free e autoDeploy off.
+  Consulta inicial de logs após publicação sem erros; não substitui readiness.
+- O PR de promoção atualiza os oito pins para o SHA implantado, em vez de
+  voltar a um ref móvel main. Isso evita que merges futuros com DDL pendente
+  sejam executados pelos jobs antes da promoção explícita. Importador de
+  tarifas em PR continua usando o candidato, sem banco. Sem alterar cron,
+  segredos, concorrência ou planos. A checagem pontual do PR exige /health,
+  /ready e proxy de produção bem-sucedidos, sem credenciais nem dados reais.
+  Só mesclar após a aprovação dessa checagem e dos demais workflows. A
+  primeira execução operacional agendada ainda deverá ser observada;
+  não disparar backfill, coleta duplicada ou purge para simular sucesso.
+- DQ-002/004/005: permanecem pendências complementares documentadas; a
+  promoção não equivale a encerramento integral da auditoria.
+
+## Incremento complementar — DQ-002/DQ-004 (ingestão climática)
+
+Validar os limites de armazenamento NUMERIC antes de gravar irradiação e
+precipitação, com código ABOVE_MAXIMUM; não são limites físicos. A identidade
+da fonte é normalizada uma única vez na entrada da coleta e compartilhada
+pela persistência e projeção solar. Testes sintéticos cobrem os limites,
+idempotência da fonte e rejeição do lote antes de escrita. Sem DDL, backfill,
+reprocessamento histórico, dependências novas ou mudança nos pins de produção.
+A linhagem de todas as transformações e a cobertura transversal continuam
+pendentes. Não confundir este incremento com conclusão integral dos DQ.
+
+## Incremento complementar — DQ-004 (origem da irradiação no ciclo)
+
+O ciclo passa a transportar, junto ao valor selecionado de irradiação, as
+fontes que sustentam esse valor, ordenadas deterministicamente. A regra
+numérica existente (maior valor válido) não muda. Empates preservam todas as
+fontes vencedoras; observações inferiores não contaminam a atribuição.
+A identidade integra o fingerprint já existente (sem SELECT adicional),
+invalida cache quando a evidência muda mesmo com valor igual, e mantém hit
+quando uma fonte não selecionada aparece. Teste sintético de empate, troca
+de fonte e valor inferior. Sem alterar cálculo, snapshots, schema, pins ou
+contratos de API. Não é ainda linhagem persistida completa dos relatórios.

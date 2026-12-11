@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.climate.db_models import DailyClimateObservationRecord
+from mplacas.data_quality import is_nonnegative_finite
 from mplacas.db.models import DailyEnergy, DataStatus, Device
 
 # Reusados de `devices.metrics` de propósito: o projeto passa a ter UMA
@@ -20,6 +21,13 @@ from mplacas.db.models import DailyEnergy, DataStatus, Device
 from mplacas.devices.metrics import (
     MINIMUM_RENDIMENTO_SAMPLE_DAYS,
     RENDIMENTO_LOOKBACK_DAYS,
+)
+from mplacas.intelligence.integrity import (
+    assess_device_day,
+    expected_devices,
+    first_observed_days,
+    load_operating_periods,
+    usable_day_readings,
 )
 from mplacas.intelligence.anomaly_engine import (
     AnomalyLevel,
@@ -132,6 +140,8 @@ class PersistedAnomalySummary:
     #: count). The frontend must label `period_yield_kwh_per_kwh_m2` with
     #: this field, never with `days_analyzed`.
     period_yield_sample_days: int = 0
+    missing_observation_dates: tuple[date, ...] = ()
+    partial_observation_dates: tuple[date, ...] = ()
 
 
 def _severity(level: AnomalyLevel) -> int:
@@ -146,6 +156,8 @@ def _severity(level: AnomalyLevel) -> int:
 def _compute_period_yield(
     energy_by_day: dict[date, list[DailyEnergy]],
     climate_by_day: dict[date, DailyClimateObservationRecord],
+    *,
+    check_observed_roster: bool = True,
 ) -> tuple[Decimal | None, dict[date, Decimal], int]:
     """Aggregate production/irradiation ratio for the analyzed window itself.
 
@@ -186,11 +198,21 @@ def _compute_period_yield(
     total_irradiation = Decimal("0")
     day_yields: dict[date, Decimal] = {}
     sample_days = 0
+    first = first_observed_days(row for rows in energy_by_day.values() for row in rows)
     for current_day, rows in energy_by_day.items():
-        actual = sum((row.energy_kwh for row in rows), Decimal("0"))
+        if not rows or any(row.status != DataStatus.CONSOLIDATED for row in rows):
+            continue
+        if check_observed_roster and not assess_device_day(
+            rows, first, current_day
+        ).fully_consolidated:
+            continue
+        usable = usable_day_readings(rows, day=current_day)
+        if len(usable) != len(rows):
+            continue
+        actual = sum((row.energy_kwh for row in usable), Decimal("0"))
         climate = climate_by_day.get(current_day)
         irradiation = climate.irradiation_kwh_m2 if climate is not None else None
-        if irradiation is None or irradiation <= 0:
+        if irradiation is None or not is_nonnegative_finite(irradiation) or irradiation <= 0:
             # No denominator at all — genuinely no ratio possible, unlike
             # zero production (handled below), which still has one.
             continue
@@ -350,28 +372,52 @@ async def analyze_recent_persisted_anomalies(
         (observation_date, record.irradiation_kwh_m2)
         for observation_date, record in climate_by_day.items()
         if record.irradiation_kwh_m2 is not None
+        and is_nonnegative_finite(record.irradiation_kwh_m2)
     )
     irradiation_dates = [observation_date for observation_date, _ in irradiation_by_day]
     irradiation_values = [value for _, value in irradiation_by_day]
 
+    first = first_observed_days(energy_rows)
+    periods = await load_operating_periods(session, plant_id)
+    complete_history = {
+        day: rows for day, rows in history_energy_by_day.items()
+        if assess_device_day(rows, first, day, periods).fully_consolidated
+    }
+    complete_period = {day: rows for day, rows in complete_history.items() if day >= first_day}
     period_yield, day_yields, period_yield_sample_days = _compute_period_yield(
-        energy_by_day, climate_by_day
+        complete_period, climate_by_day, check_observed_roster=False
     )
     # Rendimento dos dias do histórico alargado, usado APENAS para semear a
     # mediana rolante — não entra em `period_yield` nem em `daily`.
-    _, history_day_yields, _ = _compute_period_yield(history_energy_by_day, climate_by_day)
+    _, history_day_yields, _ = _compute_period_yield(
+        complete_history, climate_by_day, check_observed_roster=False
+    )
     rendimento_medians = _trailing_rendimento_medians(
         history_day_yields, analyzed_days=sorted(energy_by_day)
     )
 
+    missing_dates = tuple(
+        first_day + timedelta(days=offset) for offset in range(days)
+        if first_day + timedelta(days=offset) not in energy_by_day
+    )
+    partial_dates: list[date] = []
     daily: list[DailyPersistedAnomaly] = []
     for current_day in sorted(energy_by_day):
         rows = energy_by_day[current_day]
-        actual = sum((row.energy_kwh for row in rows), Decimal("0"))
-        complete = all(row.status is DataStatus.CONSOLIDATED for row in rows)
+        usable = usable_day_readings(
+            rows, day=current_day, roster=expected_devices(first, current_day, periods)
+        )
+        actual = sum((row.energy_kwh for row in usable), Decimal("0"))
+        complete = assess_device_day(rows, first, current_day, periods).fully_consolidated
+        if not complete:
+            partial_dates.append(current_day)
         climate = climate_by_day.get(current_day)
         irradiation = climate.irradiation_kwh_m2 if climate is not None else None
+        if not is_nonnegative_finite(irradiation):
+            irradiation = None
         temperature_mean_c = climate.temperature_mean_c if climate is not None else None
+        if temperature_mean_c is not None and not temperature_mean_c.is_finite():
+            temperature_mean_c = None
 
         historical_count = bisect_left(irradiation_dates, current_day)
         historical_values = irradiation_values[:historical_count]
@@ -427,7 +473,11 @@ async def analyze_recent_persisted_anomalies(
     assessed_levels = [item.assessment.level for item in daily if item.assessment is not None]
     worst = max(assessed_levels, key=_severity) if assessed_levels else None
     streak = 0
+    next_day = last_day
     for item in reversed(daily):
+        if item.observation_date != next_day:
+            break
+        next_day -= timedelta(days=1)
         if item.assessment is None:
             break
         if item.assessment.level in {AnomalyLevel.ANOMALY, AnomalyLevel.CRITICAL}:
@@ -440,6 +490,8 @@ async def analyze_recent_persisted_anomalies(
         start_date=first_day,
         end_date=last_day,
         days_analyzed=len(daily),
+        missing_observation_dates=missing_dates,
+        partial_observation_dates=tuple(partial_dates),
         current_streak_days=streak,
         worst_level=worst,
         daily=tuple(daily),

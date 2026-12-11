@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.climate.models import DailyClimateObservation
 from mplacas.db.models import Plant
+from mplacas.data_quality import require_source
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,11 +39,7 @@ class ClimateObservationRepository:
         validated: list[tuple[DailyClimateObservation, str]] = []
         for observation in observations:
             observation.validate()
-            source = observation.source.strip()
-            if not source:
-                raise ValueError("climate observation source cannot be blank")
-            if len(source) > 40:
-                raise ValueError("climate observation source is too long")
+            source = require_source(observation.source)
             key = (observation.observation_date, source)
             if key in seen:
                 raise ValueError("duplicate climate observation in collection batch")

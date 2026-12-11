@@ -349,16 +349,20 @@ describe('LoginPage — servidor hibernando (plano grátis, ADR-076)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('acorda a API (/health) assim que a tela abre', () => {
+  it('acorda a API (/health) assim que a tela abre', async () => {
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
     renderLoginPage()
 
-    expect(fetchMock).toHaveBeenCalledWith(
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       'https://api.example.test/health',
-      expect.objectContaining({ method: 'GET' }),
-    )
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'omit',
+        signal: expect.any(AbortSignal),
+      }),
+    ))
   })
 
   it('explica a espera quando a entrada demora, e some ao terminar', async () => {

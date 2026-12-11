@@ -59,6 +59,9 @@ def _dashboard(plant_id: uuid.UUID) -> SimpleNamespace:
                 provisional_days=1,
                 incomplete_days=0,
                 unavailable_days=0,
+                estimated_days=0,
+                meter_floor_kwh=Decimal("0"),
+                partial_device_days=0,
             ),
             intelligence=SimpleNamespace(
                 reconciliation=SimpleNamespace(
@@ -83,6 +86,9 @@ def _dashboard(plant_id: uuid.UUID) -> SimpleNamespace:
                 tariff_class=None,
                 tariff_class_presumed=False,
                 health_score=97,
+                energy_balance_consistent=True,
+                technical_health_score=None,
+                data_quality_score=97,
                 diagnostics=(
                     SimpleNamespace(
                         code="PROVISIONAL_DAILY_DATA",
@@ -211,7 +217,12 @@ async def test_monthly_report_projects_the_existing_deterministic_dashboard(monk
     }
     assert report.calculation_version == "0.5.0"
     assert report.reference_month == "2026-06"
-    assert report.metrics[0].nature == "MEASURED_AGGREGATE"
+    assert report.metrics[0].nature == "PROVISIONAL_OR_ESTIMATED_AGGREGATE"
+    metrics = {item.key: item for item in report.metrics}
+    assert metrics["energy_integrity_model_version"].value == "INT_003_V1"
+    assert metrics["energy_balance_consistent"].value == "true"
+    assert metrics["technical_health_score"].value == ""
+    assert metrics["data_quality_score"].value == "97"
     assert report.metrics[0].source == "DAILY_ENERGY_AGGREGATE"
     assert any(item.key == "health_score" for item in report.metrics)
     assert report.trend is not None

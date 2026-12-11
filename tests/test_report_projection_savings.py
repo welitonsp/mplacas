@@ -43,6 +43,9 @@ def _dashboard(
                 provisional_days=0,
                 incomplete_days=0,
                 unavailable_days=0,
+                estimated_days=0,
+                meter_floor_kwh=Decimal("0"),
+                partial_device_days=0,
             ),
             intelligence=SimpleNamespace(
                 reconciliation=SimpleNamespace(
@@ -67,6 +70,9 @@ def _dashboard(
                 tariff_class=None,
                 tariff_class_presumed=False,
                 health_score=97,
+                energy_balance_consistent=True,
+                technical_health_score=None,
+                data_quality_score=97,
                 diagnostics=(),
             ),
         ),

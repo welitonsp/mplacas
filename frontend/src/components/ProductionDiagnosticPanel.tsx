@@ -195,6 +195,18 @@ export function buildProductionDiagnosis({
 
   const data = anomalyState.data
 
+  if ((data.missing_observation_dates?.length ?? 0) > 0 || (data.partial_observation_dates?.length ?? 0) > 0) {
+    return {
+      tone: 'warning',
+      title: 'Diagnóstico limitado por leituras incompletas',
+      confidence: 'Baixa',
+      cause: 'Há dias sem leitura ou com dados parciais dos equipamentos.',
+      impact: 'Não é possível concluir sobre as perdas de todo o período com segurança.',
+      action: 'Recuperar e consolidar as leituras antes de classificar o desempenho do período.',
+      signals: buildSignals(null),
+    }
+  }
+
   if (data.expected_unavailable_reason !== null) {
     return {
       tone: 'neutral',
@@ -276,7 +288,9 @@ export function ProductionDiagnosticPanel({
     anomalyState.error === 'NOT_FOUND' ||
     !anomalyState.data ||
     (anomalyState.data !== null && actualDays(anomalyState.data).length === 0) ||
-    (anomalyState.data?.expected_unavailable_reason ?? null) !== null
+    (anomalyState.data?.expected_unavailable_reason ?? null) !== null ||
+    (anomalyState.data?.missing_observation_dates?.length ?? 0) > 0 ||
+    (anomalyState.data?.partial_observation_dates?.length ?? 0) > 0
 
   if (shouldUseOperationalState) {
     return (

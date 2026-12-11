@@ -136,6 +136,10 @@ class Device(Base):
             "ac_capacity_kw IS NULL OR ac_capacity_kw > 0",
             name="ck_devices_ac_capacity_positive",
         ),
+        CheckConstraint(
+            "retired_on IS NULL OR (active_from IS NOT NULL AND retired_on > active_from)",
+            name="ck_devices_operating_period",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -145,6 +149,9 @@ class Device(Base):
     )
     provider: Mapped[str] = mapped_column(String(40), default="NEPVIEWER")
     serial_number: Mapped[str] = mapped_column(String(120))
+    # Explicit verified operating dates, not database registration timestamps.
+    active_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    retired_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     model_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     dc_capacity_kwp: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)
     ac_capacity_kw: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)
@@ -155,6 +162,31 @@ class Device(Base):
     plant: Mapped[Plant] = relationship(back_populates="devices")
     daily_energy: Mapped[list[DailyEnergy]] = relationship(
         back_populates="device", cascade="all, delete-orphan"
+    )
+
+
+class DeviceCapacityEvidence(Base):
+    """Verified maximum AC output over an explicit, finite local-date interval."""
+
+    __tablename__ = "device_capacity_evidence"
+    __table_args__ = (
+        UniqueConstraint("device_id", "valid_from", name="uq_device_capacity_evidence_start"),
+        CheckConstraint("valid_until > valid_from", name="ck_device_capacity_evidence_interval"),
+        CheckConstraint(
+            "max_ac_output_kw > 0 AND max_ac_output_kw <= 9999999.999",
+            name="ck_device_capacity_evidence_power",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_until: Mapped[date] = mapped_column(Date)
+    max_ac_output_kw: Mapped[Decimal] = mapped_column(Numeric(10, 3))
+    timezone: Mapped[str] = mapped_column(String(64))
+    evidence_ref: Mapped[str] = mapped_column(String(200))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
 
 
@@ -224,6 +256,8 @@ class DailyEnergyVersion(Base):
     )
     energy_kwh: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     status: Mapped[DataStatus] = mapped_column(Enum(DataStatus))
+    # Unknown for legacy versions; never infer the historical source.
+    source: Mapped[str | None] = mapped_column(String(40), nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

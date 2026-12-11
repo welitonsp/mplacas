@@ -29,7 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mplacas.alerts.telegram import TelegramAlertProvider
 from mplacas.billing.read_repository import ConfirmedBillReadRepository
 from mplacas.climate.db_models import DailyClimateObservationRecord
+from mplacas.data_quality import is_nonnegative_finite
 from mplacas.db.models import DailyEnergy, Device
+from mplacas.db.quality import usable_energy_predicates
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +114,11 @@ async def gather_daily_digest_metrics(
         .limit(1)
     )
     irradiation = climate.irradiation_kwh_m2 if climate is not None else None
+    if not is_nonnegative_finite(irradiation):
+        irradiation = None
     cloud_cover = climate.cloud_cover_percent if climate is not None else None
+    if cloud_cover is not None and (not is_nonnegative_finite(cloud_cover) or cloud_cover > 100):
+        cloud_cover = None
 
     rendimento = None
     rendimento_median = None
@@ -154,6 +160,7 @@ async def _sum_energy(
             Device.plant_id == plant_id,
             DailyEnergy.production_date >= start,
             DailyEnergy.production_date <= end,
+            *usable_energy_predicates(),
         )
     )
     return total
@@ -180,6 +187,7 @@ async def _rendimento_median(
                 Device.plant_id == plant_id,
                 DailyEnergy.production_date >= start,
                 DailyEnergy.production_date <= end,
+                *usable_energy_predicates(consolidated_only=True),
             )
             .group_by(DailyEnergy.production_date)
         )
@@ -202,7 +210,10 @@ async def _rendimento_median(
     for climate in climate_rows:
         production = energy_by_day.get(climate.observation_date)
         irradiation = climate.irradiation_kwh_m2
-        if production is None or irradiation is None or irradiation <= 0:
+        if (production is None or not is_nonnegative_finite(production)
+            or irradiation is None or not is_nonnegative_finite(irradiation)
+            or irradiation <= 0
+        ):
             continue
         ratios.append(production / irradiation)
 

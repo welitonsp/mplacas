@@ -20,11 +20,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from statistics import median
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.climate.db_models import DailyClimateObservationRecord
+from mplacas.data_quality import is_nonnegative_finite
 from mplacas.db.models import DailyEnergy, Device
+from mplacas.db.quality import usable_energy_predicates
 
 #: How many days before the target date feed the local irradiation/rendimento
 #: medians. Matches `mplacas.reports.daily_digest.RENDIMENTO_LOOKBACK_DAYS`.
@@ -98,7 +100,9 @@ def assess_devices(
         dropped = False
         if (
             device.rendimento is not None
+            and is_nonnegative_finite(device.rendimento)
             and device.rendimento_median is not None
+            and is_nonnegative_finite(device.rendimento_median)
             and device.rendimento_median > 0
         ):
             relative = device.rendimento / device.rendimento_median
@@ -133,7 +137,11 @@ async def gather_device_metrics(
     device_rows = (
         await session.execute(
             select(Device.id, Device.serial_number)
-            .where(Device.plant_id == plant_id)
+            .where(
+                Device.plant_id == plant_id,
+                or_(Device.active_from.is_(None), Device.active_from <= target_date),
+                or_(Device.retired_on.is_(None), Device.retired_on > target_date),
+            )
             .order_by(Device.serial_number)
         )
     ).all()
@@ -145,6 +153,7 @@ async def gather_device_metrics(
             .where(
                 Device.plant_id == plant_id,
                 DailyEnergy.production_date == target_date,
+                *usable_energy_predicates(),
             )
             .group_by(Device.id)
         )
@@ -157,7 +166,9 @@ async def gather_device_metrics(
         if production_by_device.get(device_id) is not None
     )
     rendimento_medians: dict[uuid.UUID, Decimal] = {}
-    if reporting_device_ids and irradiation is not None and irradiation > 0:
+    if (reporting_device_ids and irradiation is not None
+        and is_nonnegative_finite(irradiation) and irradiation > 0
+    ):
         rendimento_medians = await _device_rendimento_medians(
             session,
             device_ids=reporting_device_ids,
@@ -170,7 +181,9 @@ async def gather_device_metrics(
         device_production = production_by_device.get(device_id)
         device_rendimento = None
         device_rendimento_median = None
-        if device_production is not None and irradiation is not None and irradiation > 0:
+        if (device_production is not None and irradiation is not None
+            and is_nonnegative_finite(irradiation) and irradiation > 0
+        ):
             device_rendimento = device_production / irradiation
             device_rendimento_median = rendimento_medians.get(device_id)
         devices.append(
@@ -211,8 +224,10 @@ async def _device_rendimento_medians(
                 DailyEnergy.production_date,
                 func.sum(DailyEnergy.energy_kwh),
             )
+            .join(Device, Device.id == DailyEnergy.device_id)
             .where(
                 DailyEnergy.device_id.in_(device_ids),
+                *usable_energy_predicates(consolidated_only=True),
                 DailyEnergy.production_date >= start,
                 DailyEnergy.production_date <= end,
             )
@@ -237,7 +252,7 @@ async def _device_rendimento_medians(
     irradiation_by_day = {
         observation_date: irradiation
         for observation_date, irradiation in climate_rows
-        if irradiation is not None and irradiation > 0
+        if irradiation is not None and is_nonnegative_finite(irradiation) and irradiation > 0
     }
 
     ratios_by_device: dict[uuid.UUID, list[Decimal]] = {}

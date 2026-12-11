@@ -17,20 +17,14 @@ Nenhuma resposta, log ou evento de auditoria contém login ou senha.
 
 from __future__ import annotations
 
-import json
-import re
-import secrets
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 from decimal import Decimal
-from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from fastapi import APIRouter, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,10 +38,10 @@ from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_platform_context, set_principal_context
 from mplacas.providers.accounts import (
     GROWATT_TOKEN,
-    NEPVIEWER,
+    NEPVIEWER as NEPVIEWER,
     CONNECTABLE_PROVIDERS,
     DISCONTINUED_PROVIDERS,
-    SUPPORTED_PROVIDERS,
+    SUPPORTED_PROVIDERS as SUPPORTED_PROVIDERS,
     ProviderAccountConflictError,
     ProviderAccountError,
     ProviderAccountNotFoundError,
@@ -59,7 +53,7 @@ from mplacas.providers.accounts import (
 )
 from mplacas.organizations.db_models import OrganizationRecord
 from mplacas.plants.autofill import fill_plant_from_profile, locate_profile
-from mplacas.plants.schemas import ModuleTechnology
+from mplacas.plants.schemas import ModuleTechnology as ModuleTechnology
 from mplacas.providers.first_connection import (
     DEFAULT_PLANT_NAME,
     build_draft,
@@ -68,7 +62,7 @@ from mplacas.providers.first_connection import (
 from mplacas.providers.refusals import refusal_for
 from mplacas.providers.connect_ticket import ConnectTicketError, issue_ticket, open_ticket
 from mplacas.providers.base import (
-    PlantProfile,
+    PlantProfile as PlantProfile,
     ProviderAuthError,
     ProviderBlockedError,
     ProviderError,
@@ -92,20 +86,36 @@ from mplacas.services.collection import (
     SolarCollectionService,
 )
 
+from mplacas.providers import connection_http, inspection
+from mplacas.providers.connection_http import (
+    TOKEN_LOGIN_PENDING as TOKEN_LOGIN_PENDING,
+    _MAX_BODY_BYTES as _MAX_BODY_BYTES,
+    _MAX_LOGIN as _MAX_LOGIN,
+    _MAX_PASSWORD as _MAX_PASSWORD,
+    _TOKEN_CHARS as _TOKEN_CHARS,
+    _error as _error,
+    _token_login as _token_login,
+    _view as _view,
+)
+from mplacas.providers.inspection import ProviderInspection as ProviderInspection
+from mplacas.providers.inspection import Verifier as Verifier
+from mplacas.providers.schemas import (
+    ConnectionStatus as ConnectionStatus,
+    ProviderAccountView as ProviderAccountView,
+    PlantNow as PlantNow,
+    FirstConnectionResult as FirstConnectionResult,
+    PlantDraft as PlantDraft,
+    ConnectPreview as ConnectPreview,
+    PlantConfirmation as PlantConfirmation,
+    ConnectConfirmation as ConnectConfirmation,
+    ProfileRefreshResult as ProfileRefreshResult,
+    HistoryImportResult as HistoryImportResult,
+)
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/plants", tags=["plants"])
 
-_MAX_LOGIN = 254
-_MAX_PASSWORD = 256
-
-ConnectionStatus = Literal["SEM_CONEXAO", "CONECTADA", "FALHA"]
-
-
-# O corpo do PUT é lido à mão, não por um modelo pydantic: o 422 padrão do
-# FastAPI repete o valor recebido (``input``) em erros de tipo, campo faltando
-# ou campo a mais — e um ``passwd`` digitado errado devolveria a senha.
-_MAX_BODY_BYTES = 4096
 _CONNECTABLE = CONNECTABLE_PROVIDERS
 # Teto de conferências de login por usina (sucesso ou recusa), para a rota não
 # virar um testador de senhas da NEPViewer.
@@ -120,126 +130,17 @@ _VERIFY_ACTIONS = (
 
 
 def _parse_body(raw: bytes) -> tuple[str, ProviderLogin]:
-    if len(raw) > _MAX_BODY_BYTES:
-        raise _error(status.HTTP_413_CONTENT_TOO_LARGE, "provider_account_body_too_large")
-    try:
-        body = json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "provider_account_invalid") from None
-    if not isinstance(body, dict) or set(body) - {"provider", "login", "password"}:
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "provider_account_invalid")
-    provider = body.get("provider", NEPVIEWER)
-    # ADR-101: só a NEPViewer aceita conexão. A recusa vem antes de qualquer
-    # leitura de credencial: nada é cifrado, gravado, logado nem enviado à marca.
-    if not isinstance(provider, str) or provider not in _CONNECTABLE:
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "provider_unsupported")
-    login = body.get("login")
-    password = body.get("password")
-    if provider == GROWATT_TOKEN:
-        # Só o token (no campo da senha). O login é derivado depois da
-        # conferência (``_token_login``), nunca vem do token.
-        token = password.strip() if isinstance(password, str) else ""
-        # Token da OpenAPI: ASCII visível, sem espaço interno nem quebra de linha
-        # (um caractere estranho viraria erro de codificação no cabeçalho).
-        if not token or len(token) > _MAX_PASSWORD or not _TOKEN_CHARS.fullmatch(token):
-            raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "provider_token_invalid")
-        return provider, ProviderLogin(login=TOKEN_LOGIN_PENDING, password=token)
-    if not isinstance(login, str) or not login.strip() or len(login.strip()) > _MAX_LOGIN:
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "provider_login_invalid")
-    if not isinstance(password, str) or not password or len(password) > _MAX_PASSWORD:
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "provider_password_invalid")
-    return provider, ProviderLogin(login=login.strip(), password=password)
-
-
-TOKEN_LOGIN_PENDING = "growatt-token"
-_TOKEN_CHARS = re.compile(r"[!-~]+")
-
-
-def _token_login(credentials: ProviderLogin) -> ProviderLogin:
-    """Login de uma conexão por token (ADR-094): identificador aleatório, nunca o token.
-
-    O token não passa por hash nenhum (nem para impressão digital). A mesma
-    usina Growatt em duas usinas do MPlacas é barrada pelas reservas de
-    ``provider_plant_claims``, gravadas na conexão (ADR-100), e pelos aparelhos
-    ``GW-PLANT-<id>`` (``_inverter_in_another_plant``), depois da coleta; as
-    duas conferências tratam senha e token como uma família só. Na tela
-    aparece mascarado ("to***3f").
-    """
-    return ProviderLogin(login=f"token-{secrets.token_hex(8)}", password=credentials.password)
-
-
-class ProviderAccountView(BaseModel):
-    status: ConnectionStatus
-    provider: str | None = None
-    login_hint: str | None = None
-    connected_at: datetime | None = None
-    last_success_at: datetime | None = None
-    last_failure_at: datetime | None = None
-    devices_found: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderInspection:
-    """O que a conferência da conta trouxe: aparelhos e o cadastro da usina."""
-
-    serials: list[str]
-    profile: PlantProfile | None = field(default=None)
-
-
-Verifier = Callable[[str, ProviderLogin], Awaitable[ProviderInspection]]
+    return connection_http._parse_body(raw, connectable=_CONNECTABLE)
 
 
 async def verify_with_provider(provider: str, credentials: ProviderLogin) -> ProviderInspection:
-    """Entra na conta da marca, lista os aparelhos e lê o cadastro da usina.
-
-    Uma sessão só (um login, sem retry): a Growatt bloqueia por excesso de
-    logins. NEPViewer devolve números de série de inversores; Growatt, as
-    usinas da conta (``GW-PLANT-<id>``, ADR-092). O cadastro é melhor esforço:
-    se falhar, a conexão segue sem ele.
-    """
-    if provider not in SUPPORTED_PROVIDERS:
-        raise ProviderAccountError("unsupported provider")
-    client = build_client(provider, account=credentials.login, password=credentials.password)
-    try:
-        devices = await client.list_devices()
-        try:
-            profile = await client.plant_profile()
-        except Exception as exc:  # noqa: BLE001 — cadastro é bônus; nunca derruba a conexão
-            logger.info(
-                "provider_plant_profile_unavailable",
-                extra={"provider": provider, "error_code": type(exc).__name__},
-            )
-            profile = None
-    finally:
-        await client.aclose()
-    return ProviderInspection([device.serial_number for device in devices], profile)
+    return await inspection.verify_with_provider(
+        provider, credentials, build_client=build_client, logger=logger
+    )
 
 
 # Ponto de troca para testes: nunca chama o fabricante real fora de produção.
 verify_provider_account: Verifier = verify_with_provider
-
-
-def _view(
-    record: ProviderAccountRecord | None, *, devices_found: int | None = None
-) -> ProviderAccountView:
-    if record is None or not record.active:
-        return ProviderAccountView(status="SEM_CONEXAO")
-    failing = record.last_failure_at is not None and (
-        record.last_success_at is None or record.last_failure_at > record.last_success_at
-    )
-    return ProviderAccountView(
-        status="FALHA" if failing else "CONECTADA",
-        provider=record.provider,
-        login_hint=record.login_hint,
-        connected_at=record.rotated_at or record.created_at,
-        last_success_at=record.last_success_at,
-        last_failure_at=record.last_failure_at,
-        devices_found=devices_found,
-    )
-
-
-def _error(code: int, detail: str) -> HTTPException:
-    return HTTPException(status_code=code, detail=detail)
 
 
 def _box() -> SecretBox:
@@ -264,16 +165,6 @@ async def get_provider_account(scoped: ReadPlantPath) -> ProviderAccountView:
 # --- ADR-099: a usina agora, para contas Growatt sem histórico ---------------
 # A regra (memória, espera depois de falha, o que é desta usina) mora em
 # ``providers.live_reading``; aqui ficam só HTTP, autorização e banco.
-
-
-class PlantNow(BaseModel):
-    provider: str
-    # kWh desde a instalação e kW no momento da leitura; None = a marca não informou
-    total_kwh: Decimal | None
-    current_power_kw: Decimal | None
-    read_at: datetime
-    # True: a marca falhou agora e esta é a última leitura boa (até 24 h)
-    stale: bool = False
 
 
 _LIVE = LiveReadingCache()
@@ -453,14 +344,6 @@ async def put_provider_account(request: Request, scoped: AdminPlantPath) -> Prov
     return view
 
 
-class FirstConnectionResult(BaseModel):
-    plant_id: uuid.UUID
-    plant_name: str
-    connection: ProviderAccountView
-    # campo → "BRAND" (veio da marca) ou "ESTIMATE" (estimado); a tela pede conferência
-    auto_filled: dict[str, str]
-
-
 @router.post(
     "/connect",
     response_model=FirstConnectionResult,
@@ -578,68 +461,6 @@ async def connect_first_plant(
 
 
 # --- Assistente de primeiro acesso (ADR-096): prévia → revisar → salvar ----
-
-class PlantDraft(BaseModel):
-    """A usina montada na prévia, ainda não salva. Valores como texto."""
-
-    name: str
-    installed_power_kwp: str | None
-    latitude: str | None
-    longitude: str | None
-    city: str | None
-    array_tilt_degrees: str | None
-    array_azimuth_degrees: str | None
-    module_technology: str | None
-
-
-class ConnectPreview(BaseModel):
-    provider: str
-    devices_found: int
-    plant: PlantDraft
-    # campo → "BRAND" (veio da marca) | "ESTIMATE" (estimado)
-    origins: dict[str, str]
-    ticket: str
-    expires_at: datetime
-
-
-class PlantConfirmation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(min_length=1, max_length=120)
-
-    @field_validator("name")
-    @classmethod
-    def _name_not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("name must not be blank")
-        return value.strip()
-
-    @model_validator(mode="after")
-    def _location_pair(self) -> PlantConfirmation:
-        if (self.latitude is None) != (self.longitude is None):
-            raise ValueError("latitude and longitude go together")
-        return self
-    installed_power_kwp: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
-    latitude: Decimal | None = Field(default=None, ge=-90, le=90, max_digits=9, decimal_places=6)
-    longitude: Decimal | None = Field(
-        default=None, ge=-180, le=180, max_digits=9, decimal_places=6
-    )
-    array_tilt_degrees: Decimal | None = Field(
-        default=None, ge=0, le=90, max_digits=5, decimal_places=2
-    )
-    array_azimuth_degrees: Decimal | None = Field(
-        default=None, ge=0, lt=360, max_digits=5, decimal_places=2
-    )
-    module_technology: ModuleTechnology | None = None
-
-
-class ConnectConfirmation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # Sem limites aqui de propósito: erro de validação do pydantic repete o
-    # valor recebido; tamanho e formato do bilhete são conferidos em open_ticket.
-    ticket: str
-    plant: PlantConfirmation
 
 
 @router.post("/connect/preview", response_model=ConnectPreview)
@@ -947,12 +768,6 @@ async def _audit_refusal(
         await session.commit()
 
 
-class ProfileRefreshResult(BaseModel):
-    # campo → "BRAND" | "ESTIMATE" preenchido agora; vazio = nada novo
-    auto_filled: dict[str, str]
-    plant_name: str
-
-
 @router.post("/{plant_id}/provider-account/refresh-profile", response_model=ProfileRefreshResult)
 async def refresh_plant_profile(request: Request, scoped: AdminPlantPath) -> ProfileRefreshResult:
     """Relê o cadastro da usina na marca e preenche os campos vazios (ADR-094).
@@ -1043,17 +858,6 @@ HISTORY_LIMIT = 2
 # abas ou um clique duplo não passam juntos pelo teto enquanto a primeira
 # ainda está lendo os 90 dias.
 _HISTORY_ACTIONS = ("provider_account.history_import_started",)
-
-
-class HistoryImportResult(BaseModel):
-    start_date: date
-    end_date: date
-    # dias com produção recebidos da marca e quantos mudaram no banco
-    days_received: int
-    days_changed: int
-    # False: a marca não libera o histórico desta conta; a produção diária vem
-    # da leitura do total toda madrugada (ADR-098)
-    history_available: bool = True
 
 
 HISTORY_UNAVAILABLE_RECHECK = timedelta(hours=24)

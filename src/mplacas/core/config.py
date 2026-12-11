@@ -106,6 +106,8 @@ class Settings(BaseSettings):
     jwt_access_ttl_seconds: int = 900
     jwt_refresh_ttl_seconds: int = 1_209_600
     auth_login_max_attempts: int = 5
+    auth_login_identity_max_attempts: int = 10
+    auth_login_ip_max_attempts: int = 50
     auth_login_window_seconds: int = 900
     auth_login_lockout_seconds: int = 900
     auth_invitation_ttl_seconds: int = 259_200
@@ -223,6 +225,8 @@ class Settings(BaseSettings):
         "jwt_access_ttl_seconds",
         "jwt_refresh_ttl_seconds",
         "auth_login_max_attempts",
+        "auth_login_identity_max_attempts",
+        "auth_login_ip_max_attempts",
         "auth_login_window_seconds",
         "auth_login_lockout_seconds",
         "auth_invitation_ttl_seconds",
@@ -449,6 +453,8 @@ class Settings(BaseSettings):
             "provider_secret_keys_configured": self.provider_secret_keys is not None,
             "jwt_auth_configured": self.jwt_configured,
             "auth_login_max_attempts": self.auth_login_max_attempts,
+            "auth_login_identity_max_attempts": self.auth_login_identity_max_attempts,
+            "auth_login_ip_max_attempts": self.auth_login_ip_max_attempts,
             "auth_cookie_enabled": self.auth_cookie_enabled,
             "proxy_shared_secret_configured": self.proxy_shared_secret is not None,
             "external_http_allowed_host_count": len(self.external_http_allowed_host_set),

@@ -71,13 +71,42 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   'alt-svc',
   'nel',
   'report-to',
+  // Reservado à Function; o upstream não pode forjar a origem do diagnóstico.
+  'x-mplacas-proxy-error',
+  'x-mplacas-health-diagnostic',
 ])
 const DROPPED_RESPONSE_PREFIXES = ['x-render-', 'rndr-', 'cf-']
 
 const JSON_HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
 
 function genericError(status: number, detail: string): Response {
-  return new Response(JSON.stringify({ detail }), { status, headers: JSON_HEADERS })
+  const headers = new Headers(JSON_HEADERS)
+  // 503 local significa configuração inválida; nunca identificar qual binding
+  // falhou, nem incluir valores. O CI distingue este 503 do 503 do upstream.
+  if (status === 503) headers.set('X-Mplacas-Proxy-Error', 'configuration')
+  return new Response(JSON.stringify({ detail }), { status, headers })
+}
+
+// Só /api/health recebe um código categórico para diagnóstico operacional.
+// Não expõe comprimento, valor, tipo JS, URL, hashes ou conteúdo de bindings.
+// Os demais endpoints preservam a resposta genérica de configuração.
+type ConfigurationIssue = 'origin-invalid' | 'credential-invalid' | 'origin-loop'
+type GatewayIssue = 'upstream-fetch' | 'response-adaptation'
+
+function configurationError(request: Request, issue: ConfigurationIssue): Response {
+  const response = genericError(503, 'service unavailable')
+  if (new URL(request.url).pathname === '/api/health') {
+    response.headers.set('X-Mplacas-Health-Diagnostic', issue)
+  }
+  return response
+}
+
+function gatewayError(request: Request, issue: GatewayIssue): Response {
+  const response = genericError(502, 'upstream unavailable')
+  if (new URL(request.url).pathname === '/api/health') {
+    response.headers.set('X-Mplacas-Health-Diagnostic', issue)
+  }
+  return response
 }
 
 // Origem configurada, validada: https, sem caminho/consulta/credenciais.
@@ -130,6 +159,16 @@ function rewriteLocation(location: string, apiOrigin: string): string {
   }
 }
 
+// Workers antigos expõem getAll('Set-Cookie'); runtimes modernos também
+// expõem getSetCookie(). Nunca dividir cookies por vírgula (Expires).
+function readSetCookies(headers: Headers): string[] {
+  if (!headers.has('set-cookie')) return []
+  if (typeof headers.getSetCookie === 'function') return headers.getSetCookie()
+  const legacy = headers as Headers & { getAll?: (name: string) => string[] }
+  if (typeof legacy.getAll === 'function') return legacy.getAll('Set-Cookie')
+  throw new TypeError('Cookie enumeration unavailable')
+}
+
 export function buildClientResponse(upstream: Response, apiOrigin: string): Response {
   const headers = new Headers()
   upstream.headers.forEach((value, name) => {
@@ -141,7 +180,7 @@ export function buildClientResponse(upstream: Response, apiOrigin: string): Resp
   })
   // Vários `Set-Cookie` não podem ser fundidos numa linha com vírgula (a data
   // do `Expires` tem vírgula); `getSetCookie()` devolve cada um separado.
-  for (const cookie of upstream.headers.getSetCookie()) headers.append('Set-Cookie', cookie)
+  for (const cookie of readSetCookies(upstream.headers)) headers.append('Set-Cookie', cookie)
 
   const nullBody = upstream.status === 204 || upstream.status === 205 || upstream.status === 304
   return new Response(nullBody ? null : upstream.body, {
@@ -188,13 +227,12 @@ export async function proxyApiRequest(
   // chegariam com o IP da Cloudflare: o bloqueio de tentativas de login viraria
   // "por usuário", e qualquer um bloquearia o login de outro errando a senha
   // dele 5 vezes (ADR-102 § 6). Melhor não servir a API do que servir assim.
-  if (apiOrigin === null || !hasUsableSecret(secret)) {
-    return genericError(503, 'service unavailable')
-  }
+  if (apiOrigin === null) return configurationError(request, 'origin-invalid')
+  if (!hasUsableSecret(secret)) return configurationError(request, 'credential-invalid')
 
   const incoming = new URL(request.url)
   // Nunca repassar para a própria origem (laço infinito por erro de configuração).
-  if (incoming.origin === apiOrigin) return genericError(503, 'service unavailable')
+  if (incoming.origin === apiOrigin) return configurationError(request, 'origin-loop')
   if (incoming.pathname !== API_PREFIX && !incoming.pathname.startsWith(`${API_PREFIX}/`)) {
     return genericError(404, 'not found')
   }
@@ -230,11 +268,16 @@ export async function proxyApiRequest(
       redirect: 'manual',
       signal: controller.signal,
     })
-    return buildClientResponse(upstream, apiOrigin)
+    try {
+      return buildClientResponse(upstream, apiOrigin)
+    } catch {
+      await upstream.body?.cancel().catch(() => undefined)
+      return gatewayError(request, 'response-adaptation')
+    }
   } catch {
     // Sem detalhe do erro: pode conter host/endereço interno do backend.
     if (controller.signal.aborted) return genericError(504, 'upstream timeout')
-    return genericError(502, 'upstream unavailable')
+    return gatewayError(request, 'upstream-fetch')
   } finally {
     clearTimeout(timer)
   }
