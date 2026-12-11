@@ -28,14 +28,14 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | DQ-003 | Parcial: cadastro administrativo por API com validação de unidade e consistência (#364); calibração só com evidência comprovada (o banco de produção não foi consultado para confirmar se há alguma). Tela de cadastro a construir |
 | DQ-004 | Concluído no código: relatórios novos gravam a linhagem (#359) e as exportações PDF/Excel/CSV a exibem (#363). Snapshots anteriores seguem sem linhagem por imutabilidade (decisão). Operacional pendente: deploy do backend |
 | DQ-005 | Parcial avançado; varredura de todos os consumidores de energia diária feita, única exceção corrigida no #360. Sem SQL textual sobre energia diária em `src/`. Resta a calibração por capacidade histórica (DQ-003) |
-| INT-014 | Implementado, aguardando deploy do backend: `GET /energy/backtest/latest` (#361, ADR-103, `INT_014_V1`) e seção "Precisão das estimativas" na aba Técnica (#362, `f5d922b`, capturas aprovadas pela política MPL-011) |
+| INT-014 | Concluído e em produção (`9cf21cd`, 11/12/2026): `GET /energy/backtest/latest` (#361, ADR-103, `INT_014_V1`) e seção "Precisão das estimativas" na aba Técnica (#362, `f5d922b`, capturas aprovadas pela política MPL-011) |
 
 
 ## Consolidação final — 11/12/2026 (main `0f23eb4`)
 
 Classificação: **Concluído** = código na main, testes e CI aprovados e já em produção;
 **Concluído no código** = na main com CI aprovado, mas ainda não publicado no backend
-(produção roda `ed322d7`); **Parcial**; **Bloqueado** = depende de decisão ou acesso
+(produção roda `9cf21cd` desde 11/12/2026); **Parcial**; **Bloqueado** = depende de decisão ou acesso
 do dono; **Pendente**. Nada que esteja só na main é dado como concluído operacionalmente.
 
 | Item | Classificação | Entrega | Evidência objetiva |
@@ -47,10 +47,10 @@ do dono; **Pendente**. Nada que esteja só na main é dado como concluído opera
 | INT-001 Lista de 22 achados | Bloqueado | — | Só INT-A01/A02/A03/A10/A15 localizados; exige o relatório original ou autorização de nova auditoria identificada como nova |
 | INT-002 Integridade energética | Parcial | #348 e incrementos (`docs/INT_002_ENERGY_INTEGRITY.md`) | Em produção desde `ed322d7`. Restam reativações múltiplas, mudança histórica de potência e tela de datas de operação |
 | INT-003 / DQ-001 | Parcial | #349 | Contrato `INT_003_V1` e leitura de completude; não revalidado nesta sessão |
-| DQ-002 Inventário de entradas | Parcial | #357 (`8560d52`) | Inventário de 10 entradas (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB; cadastro de usina/inversor não auditado. Aguarda deploy |
-| DQ-003 Capacidade AC | Parcial | #364 (`0f23eb4`) | Cadastro ADMIN por API com validação de unidade/consistência (422 com código); tela bloqueada pela política visual; produção não consultada sobre evidências existentes. Aguarda deploy |
-| DQ-004 Linhagem | Concluído no código | #359 (`0e1ca4c`), #363 (`333ecf7`) | Relatórios novos gravam `DQ_004_V1`; PDF/Excel/CSV exibem; antigos byte a byte iguais. Aguarda deploy |
-| DQ-005 Cobertura transversal | Concluído no código | #360 (`4d3e100`) | Varredura de todos os consumidores; única exceção corrigida; sem SQL textual sobre energia. Calibração depende de dados do DQ-003. Aguarda deploy |
-| INT-014 Backtesting | Implementado, não homologado em produção | backend #361 (`4ec596f`); interface #362 (`f5d922b`) | `GET /energy/backtest/latest` com 21 testes e ADR-103; injeção/consumo indisponíveis por não haver método (não inventado). Interface publicada no Cloudflare; até o deploy do backend a seção mostra erro com nova tentativa (endpoint ausente em `ed322d7`) |
+| DQ-002 Inventário de entradas | Parcial | #357 (`8560d52`) | Inventário de 10 entradas (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB; cadastro de usina/inversor não auditado. Em produção desde `9cf21cd` |
+| DQ-003 Capacidade AC | Parcial | #364 (`0f23eb4`) | Cadastro ADMIN por API com validação de unidade/consistência (422 com código); tela bloqueada pela política visual; produção não consultada sobre evidências existentes. Em produção desde `9cf21cd` |
+| DQ-004 Linhagem | Concluído no código | #359 (`0e1ca4c`), #363 (`333ecf7`) | Relatórios novos gravam `DQ_004_V1`; PDF/Excel/CSV exibem; antigos byte a byte iguais. Em produção desde `9cf21cd` |
+| DQ-005 Cobertura transversal | Concluído no código | #360 (`4d3e100`) | Varredura de todos os consumidores; única exceção corrigida; sem SQL textual sobre energia. Calibração depende de dados do DQ-003. Em produção desde `9cf21cd` |
+| INT-014 Backtesting | Em produção | backend #361 (`4ec596f`); interface #362 (`f5d922b`) | `GET /energy/backtest/latest` com 21 testes e ADR-103; injeção/consumo indisponíveis por não haver método (não inventado). Backend `9cf21cd` no Render (deploy manual do dono); rota confirmada em produção (401 sem credencial × 404 em rota inexistente; presente no OpenAPI) |
 | Dependências (#354, #327, #331) | Concluído no código | #354 (`7ca50dd`, frontend publicado), #327 (`3930071`) | Frontend em produção; cryptography 51.0.1 e uvloop aguardam deploy do backend |
 | Deploy do backend | Bloqueado | — | Homologado (CI/segurança verdes, sem migration pendente, `/ready` ok, plano free); disparo pela sessão negado pelo controle de permissões. Ação manual do dono |
