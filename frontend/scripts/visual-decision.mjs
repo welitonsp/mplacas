@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+// Decisão da regressão visual (MPL-011, política de mudança intencional).
+//
+// Lê o relatório JSON do Playwright da comparação e decide se o check passa.
+// O rótulo `visual-change-approved` só pode aprovar DIFERENÇA DE PIXELS: se
+// qualquer teste falhou por outro motivo (tempo esgotado, guarda de texto
+// pequeno, erro de página, captura faltando), o check reprova com ou sem
+// rótulo. Sem rótulo, qualquer falha reprova, como antes.
+//
+// Uso: node scripts/visual-decision.mjs <relatorio.json> <approved: true|false> <outcome do passo compare>
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+// Mensagens do Playwright 1.65 para comparação concluída com diferença. Um erro
+// que só cite toHaveScreenshot (ex.: tela instável até o tempo esgotar) NÃO é
+// diferença medida e não é aprovável.
+const SCREENSHOT_MATCHER = /toHaveScreenshot/;
+const MEASURED_DIFFERENCE = [
+  /\d+ pixels \(ratio [\d.]+ of all image pixels\) are different/,
+  /Expected an image \d+px by \d+px, received \d+px by \d+px/,
+];
+const NOT_A_DIFFERENCE = /Timeout|timed out|Target .*closed|net::ERR/i;
+
+function isMeasuredDifference(message) {
+  return (
+    SCREENSHOT_MATCHER.test(message) &&
+    MEASURED_DIFFERENCE.some((pattern) => pattern.test(message)) &&
+    !NOT_A_DIFFERENCE.test(message)
+  );
+}
+
+function* failedTests(suite) {
+  for (const spec of suite.specs ?? []) {
+    for (const test of spec.tests ?? []) {
+      if (test.status === "unexpected" || test.status === "flaky") {
+        yield {
+          title: spec.title,
+          project: test.projectName,
+          results: test.results ?? [],
+        };
+      }
+    }
+  }
+  for (const child of suite.suites ?? []) yield* failedTests(child);
+}
+
+function isOnlyScreenshotMismatch(failure) {
+  const errors = failure.results.flatMap((result) => result.errors ?? []);
+  return (
+    errors.length > 0 &&
+    errors.every((error) => isMeasuredDifference(error.message ?? ""))
+  );
+}
+
+/**
+ * @param {unknown} report Playwright JSON reporter output.
+ * @param {boolean} approved Maintainer approval valid for this exact commit.
+ * @param {string} [compareOutcome] Outcome of the comparison step.
+ * @returns {{ pass: boolean, reason: string, changed: string[] }}
+ */
+export function decide(report, approved, compareOutcome = "failure") {
+  const fail = (reason, changed = []) => ({ pass: false, reason, changed });
+  if (
+    typeof report !== "object" ||
+    report === null ||
+    !Array.isArray(report.suites)
+  ) {
+    return fail("relatório do Playwright ausente ou inválido");
+  }
+  // Erros fora dos testes (import de spec, servidor, teardown) não aparecem em
+  // `suites`; antes eram pegos pelo código de saída e continuam reprovando.
+  if (Array.isArray(report.errors) && report.errors.length > 0) {
+    return fail("erro do Playwright fora dos testes; o rótulo não aprova isso");
+  }
+  const stats = report.stats ?? {};
+  const counted = ["expected", "unexpected", "flaky", "skipped"].map(
+    (k) => stats[k],
+  );
+  if (!counted.every((n) => Number.isInteger(n) && n >= 0)) {
+    return fail("relatório do Playwright sem contagem de testes");
+  }
+  const [expected, unexpected, flaky, skipped] = counted;
+  if (skipped > 0)
+    return fail(
+      `${skipped} teste(s) pulado(s); a comparação precisa rodar inteira`,
+    );
+  if (expected + unexpected + flaky === 0)
+    return fail("nenhum teste executado");
+  const failures = report.suites.flatMap((suite) => [...failedTests(suite)]);
+  if (failures.length !== unexpected + flaky) {
+    return fail(
+      "contagem de falhas do relatório não confere com os testes lidos",
+    );
+  }
+  if (failures.length === 0) {
+    if (compareOutcome !== "success") {
+      return fail("a comparação falhou sem falha de teste identificada");
+    }
+    return { pass: true, reason: "nenhuma diferença visual", changed: [] };
+  }
+  const changed = failures.map(
+    (f) => `${f.project || "sem projeto"}: ${f.title}`,
+  );
+  const other = failures.filter(
+    (failure) => !isOnlyScreenshotMismatch(failure),
+  );
+  if (other.length > 0) {
+    return {
+      pass: false,
+      reason: "falha que não é diferença de captura; o rótulo não aprova isso",
+      changed: other.map((f) => `${f.project || "sem projeto"}: ${f.title}`),
+    };
+  }
+  if (!approved) {
+    return {
+      pass: false,
+      reason:
+        "diferença visual sem aprovação do mantenedor (rótulo visual-change-approved)",
+      changed,
+    };
+  }
+  return {
+    pass: true,
+    reason: "diferença visual aprovada pelo mantenedor",
+    changed,
+  };
+}
+
+export function main(argv) {
+  const [path, approvedArg, compareOutcome] = argv;
+  let report = null;
+  try {
+    report = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    report = null;
+  }
+  const result = decide(report, approvedArg === "true", compareOutcome);
+  for (const name of result.changed) console.log(`  - ${name}`);
+  console.log(`${result.pass ? "::notice::" : "::error::"}${result.reason}`);
+  return result.pass ? 0 : 1;
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  process.exitCode = main(process.argv.slice(2));
+}

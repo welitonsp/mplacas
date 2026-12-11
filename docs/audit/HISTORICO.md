@@ -14,3 +14,4 @@
 11/12/2026 (14h): #361 mesclado (`4ec596f`); interface do INT-014 no #362 (rascunho, aguardando política visual). DQ-004: linhagem nas exportações PDF/Excel/CSV (#363).
 11/12/2026 (14h): #363 mesclado (`333ecf7`). Regressão visual do #362 confirmou que só as duas capturas da aba Técnica mudam. DQ-003: validação de unidade e consistência da evidência de potência AC (#364).
 11/12/2026 (15h): #364 mesclado (`0f23eb4`); CI da main aprovado. Deploy do backend homologado; disparo negado ao agente pelo controle de permissões (ação manual do dono). Consolidação final do checklist registrada.
+11/12/2026 (16h): dono aprovou a política de mudança visual intencional (MPL-011). Implementada com rótulo `visual-change-approved` aplicado só pelo dono, válido só no evento de aplicação e para o commit visto, aprovando só diferença medida de pixels/tamanho (1ª revisão independente reprovou dois furos, corrigidos); contrato e testes travam o formato.

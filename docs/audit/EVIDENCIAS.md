@@ -51,3 +51,13 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | Produção antes do deploy | `/ready`: `status ready`, `database_ready true`, `configuration_valid true`, `production_auth_ready true` |
 | Render | `mplacas-api` (`srv-db6ntsgn74is7389mlp0`): plano `free`, `autoDeployTrigger off`, live `ed322d7` (`dep-dcdjt50u01pc73an5sd0`) |
 | Disparo do deploy | Negado ao agente pelo controle de permissões da sessão; não contornado. Ação manual do dono |
+
+## MPL-011 — política de mudança visual intencional (11/12/2026)
+
+| Verificação | Resultado |
+|---|---|
+| Decisão | `frontend/scripts/visual-decision.mjs`: 11 testes `node --test` (sem diferença, diferença sem/com rótulo, falha mista, captura instável, erro fora dos testes, teste pulado, contagem divergente, comparação falha sem teste identificado, relatório ausente, código de saída da linha de comando) |
+| Contrato | `tests/test_visual_regression_contract.py`: 3 testes (gatilhos, job obrigatório nunca pulado, aprovação só no evento `labeled` do próprio rótulo e para o commit comparado, remoção do rótulo com escrita só no job dedicado) |
+| Relatório | JSON do Playwright 1.65 gerado e lido de ponta a ponta em execução local sem navegador |
+| Revisão independente | 1ª rodada REPROVADA (falha fora dos testes passava; rótulo antigo valia em reabertura/outro rótulo); corrigido e revisado de novo |
+| Clone raso | segundo pai do merge lido por `git cat-file` (verificado; `HEAD^2` falha em clone raso) |
