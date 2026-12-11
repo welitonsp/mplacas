@@ -71,8 +71,13 @@ def _report(*, with_previous: bool = True) -> MonthlyEnergyReport:
     )
 
 
+def _rows(report: MonthlyEnergyReport) -> dict[str, str]:
+    assert report.lineage is not None
+    return {key: value for key, _, value in lineage_rows(report.lineage)}
+
+
 def test_rows_keep_stored_values_and_name_every_field() -> None:
-    rows = {key: value for key, _, value in lineage_rows(_report().lineage)}  # type: ignore[arg-type]
+    rows = _rows(_report())
 
     assert rows["inputs_sha256"] == DIGEST
     assert rows["current_cycle.inputs_sha256"] == CYCLE_DIGEST
@@ -83,9 +88,7 @@ def test_rows_keep_stored_values_and_name_every_field() -> None:
 
 
 def test_first_cycle_says_there_is_no_previous_one() -> None:
-    rows = dict(
-        (key, value) for key, _, value in lineage_rows(_report(with_previous=False).lineage)
-    )  # type: ignore[arg-type]
+    rows = _rows(_report(with_previous=False))
 
     assert rows["previous_cycle.bill_id"] == "(sem ciclo anterior)"
     assert "previous_cycle.inputs_sha256" not in rows
@@ -102,7 +105,7 @@ def test_csv_appends_lineage_rows_and_old_reports_are_unchanged() -> None:
     # Lineage rows come strictly after everything an older export had.
     assert with_csv.startswith(old_csv)
     added = with_csv[len(old_csv) :].splitlines()
-    assert len(added) == len(lineage_rows(report.lineage))  # type: ignore[arg-type]
+    assert len(added) == len(_rows(report))
     assert added[1].startswith(f"lineage,inputs_sha256,Digest das entradas (SHA-256),{DIGEST},")
     assert all(",LINEAGE,MPLACAS_REPORT,2026-09," in line for line in added)
 
@@ -136,3 +139,40 @@ def test_pdf_audit_annex_shows_lineage_only_when_present() -> None:
     assert DIGEST[:32] in with_lineage and DIGEST[32:] in with_lineage
     assert str(PREVIOUS_BILL) in with_lineage
     assert "Linhagem" not in without
+
+
+def test_first_cycle_exports_say_there_is_no_previous_cycle() -> None:
+    report = _report(with_previous=False)
+
+    assert "(sem ciclo anterior)" in _xlsx_strings(build_monthly_report_xlsx(report))
+    assert "(sem ciclo anterior)" in _pdf_text(build_monthly_report_pdf(report))
+    assert (
+        "previous_cycle.bill_id,Ciclo anterior: fatura,(sem ciclo anterior)"
+        in monthly_report_to_csv(report)
+    )
+
+
+def test_provider_source_with_markup_is_escaped_not_interpreted() -> None:
+    """A provider-supplied source name never breaks the PDF markup nor turns
+    into a formula: it sits inside the key/label, never at the start of a
+    cell, and the XLSX writer stores strings as text."""
+    report = _report()
+    assert report.lineage is not None
+    hostile = replace(
+        report,
+        lineage=replace(
+            report.lineage,
+            current_cycle=replace(
+                report.lineage.current_cycle, reading_sources=(("=CMD()<b>&x", 3),)
+            ),
+        ),
+    )
+
+    pdf = _pdf_text(build_monthly_report_pdf(hostile))
+    csv_text = monthly_report_to_csv(hostile)
+    xlsx = _xlsx_strings(build_monthly_report_xlsx(hostile))
+
+    assert "=CMD()<b>&x" in pdf  # rendered literally, markup escaped
+    assert "lineage,current_cycle.reading_source.=CMD()<b>&x," in csv_text
+    assert not any(line.split(",")[1].startswith("=") for line in csv_text.splitlines()[1:])
+    assert "current_cycle.reading_source.=CMD()&lt;b&gt;&amp;x" in xlsx

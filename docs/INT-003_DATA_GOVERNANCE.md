@@ -252,4 +252,7 @@ valor gravado):
 
 Relatórios gravados antes do DQ-004 não têm linhagem e exportam exatamente como
 antes (teste: o CSV antigo é prefixo byte a byte do novo; Excel e PDF sem o
-bloco).
+bloco). Para relatórios novos, o CSV ganha linhas a mais: quem o processa fora
+do sistema deve filtrar pela coluna `section`, como já era o contrato. Valores
+de ausência ("(sem ciclo anterior)", "(indisponível)", "(nenhuma)") são texto de
+apresentação, não dados gravados.
