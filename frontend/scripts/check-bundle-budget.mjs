@@ -145,6 +145,15 @@ const BUDGETS = [
     limitKb: 4.25,
   },
   {
+    // DQ-003: potência AC comprovada por inversor, carregada sob demanda em
+    // Minha usina. Medido 3,71 kB; teto com a mesma folga (~20%) do
+    // BacktestSection. Tirá-la do módulo da página baixou PlantSetupPage de
+    // 10,40 kB (acima do teto de 10,00) para 8,18 kB.
+    name: 'CapacityEvidenceSection',
+    match: /^CapacityEvidenceSection-.*\.js$/,
+    limitKb: 4.5,
+  },
+  {
     name: 'LoginPage',
     match: /^LoginPage-.*\.js$/,
     limitKb: 5,

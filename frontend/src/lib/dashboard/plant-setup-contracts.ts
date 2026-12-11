@@ -17,6 +17,13 @@ export type ModuleTechnology =
   | 'THIN_FILM'
   | 'OTHER'
 
+export interface SetupDevice {
+  deviceId: string
+  serialNumber: string
+  dcCapacityKwp: string | null
+  acCapacityKw: string | null
+}
+
 export interface PlantSetupItem {
   key: PlantSetupItemKey
   done: boolean
@@ -34,6 +41,9 @@ export interface PlantSetup {
   moduleTechnology: ModuleTechnology | null
   commissionedOn: string | null
   deviceCount: number
+  // DQ-003: inversores da usina, com as potências declaradas (DC das placas
+  // ligadas a ele e AC nominal do próprio inversor).
+  devices: SetupDevice[]
   latitude: string | null
   longitude: string | null
   investmentAmountBrl: string | null
@@ -125,6 +135,15 @@ export function parsePlantSetup(payload: unknown): PlantSetup {
   }
   const devices = technical.devices
   if (!Array.isArray(devices)) fail('devices')
+  const parsedDevices: SetupDevice[] = devices.map((raw: unknown) => {
+    if (!isRecord(raw)) fail('devices[]')
+    return {
+      deviceId: requireString(raw, 'device_id'),
+      serialNumber: requireString(raw, 'serial_number'),
+      dcCapacityKwp: nullableDecimal(raw, 'dc_capacity_kwp'),
+      acCapacityKw: nullableDecimal(raw, 'ac_capacity_kw'),
+    }
+  })
   return {
     plantId: requireString(payload, 'plant_id'),
     name: requireString(payload, 'name'),
@@ -135,6 +154,7 @@ export function parsePlantSetup(payload: unknown): PlantSetup {
     moduleTechnology: technology as ModuleTechnology | null,
     commissionedOn: nullableString(technical, 'commissioned_on'),
     deviceCount: devices.length,
+    devices: parsedDevices,
     latitude: nullableDecimal(payload, 'latitude'),
     longitude: nullableDecimal(payload, 'longitude'),
     investmentAmountBrl: nullableDecimal(financial, 'investment_amount_brl'),

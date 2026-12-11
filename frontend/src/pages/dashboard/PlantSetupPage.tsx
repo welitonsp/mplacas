@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react'
+import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { CheckCircle2, Circle, CircleAlert } from 'lucide-react'
 import {
@@ -26,6 +26,12 @@ import { ProviderConnectionSection } from '../../components/ProviderConnectionSe
 import { RetryableError } from '../../components/RetryableError'
 import { SectionTitle } from '../../components/SectionTitle'
 import { InstallationForm } from './PlantInstallationForm'
+
+// Potência AC comprovada (DQ-003): chunk próprio, com a própria leitura por
+// inversor; não pesa no carregamento do resto de Minha usina.
+const CapacityEvidenceSection = lazy(() =>
+  import('./CapacityEvidenceSection').then((module) => ({ default: module.CapacityEvidenceSection })),
+)
 import {
   INPUT_CLASS, PRIMARY_BUTTON, SECONDARY_BUTTON, type Feedback,
   differs, toInput, saveErrorMessage, Field, FeedbackLine,
@@ -490,6 +496,16 @@ export function PlantSetupPage() {
               dados novos — nunca depois de o próprio dono salvar (o aviso
               "Salvo" e o que ele digitou continuam na tela). */}
           <InstallationForm key={`installation-${profileVersion}`} setup={data} onSaved={setup.refetch} />
+          <Suspense
+            fallback={
+              <div
+                className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]"
+                aria-hidden="true"
+              />
+            }
+          >
+            <CapacityEvidenceSection setup={data} />
+          </Suspense>
           <LocationForm key={`location-${profileVersion}`} setup={data} onSaved={setup.refetch} />
           <InvestmentForm setup={data} onSaved={setup.refetch} />
           <BillsStatus setup={data} />
