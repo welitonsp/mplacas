@@ -472,6 +472,22 @@ export async function addCapacityEvidence(
   })
 }
 
+// INT-002: datas de operação verificadas de cada inversor.
+export async function fetchOperatingPeriods(plantId: string): Promise<Response> {
+  return apiFetch(`/plants/${encodeURIComponent(plantId)}/device-operating-periods`)
+}
+
+export async function updateOperatingPeriod(
+  plantId: string,
+  deviceId: string,
+  payload: { active_from: string | null; retired_on: string | null },
+): Promise<Response> {
+  return apiFetch(
+    `/plants/${encodeURIComponent(plantId)}/device-operating-periods/${encodeURIComponent(deviceId)}`,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+  )
+}
+
 export async function updatePlantLocation(
   plantId: string,
   payload: { latitude: string; longitude: string },

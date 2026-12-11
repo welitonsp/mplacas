@@ -32,3 +32,16 @@ Verified dates are editable by a tenant-scoped administrator through PATCH /plan
 ## Release gate
 
 The PostgreSQL integration job upgrades the isolated database, downgrades the new additive migration to 0055, upgrades again, checks metadata and asserts the exact revision, nullable columns and named check constraint. This is a schema round trip on synthetic infrastructure, not a claim that discarding populated date columns preserves them. Production migration is explicitly manual (migrate.yml) and must precede any backend rollout that selects the new columns. No production migration is authorized by isolated CI alone. Old report payloads and checksums must remain unchanged. Do not merge into a branch that triggers automatic backend rollout until the schema-first release sequence is confirmed.
+
+### Tela de datas de operação (11/12/2026)
+
+Minha usina → "Datas de operação dos inversores": por inversor, situação
+(sem datas, em operação, fora de operação desde), primeiro dia e último dia em
+operação. Último dia inclusive na tela, `retired_on` exclusivo na API.
+Nenhuma data é pré-preenchida (nem pela primeira leitura nem pelo cadastro);
+datas futuras e fim sem início são recusadas na tela; encerrar a operação pede
+confirmação, que explica a consequência (falta de leitura deixa de contar e
+leituras posteriores não entram nos totais); 409 explica o conflito com leituras
+existentes. Escrita só para ADMIN; leitura para todos. Um único período por
+inversor, como no backend.
+

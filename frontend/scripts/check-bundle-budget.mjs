@@ -154,6 +154,13 @@ const BUDGETS = [
     limitKb: 4.5,
   },
   {
+    // INT-002: datas de operação por inversor, sob demanda em Minha usina.
+    // Medido 2,63 kB; mesma folga (~20%) das outras seções sob demanda.
+    name: 'OperatingPeriodSection',
+    match: /^OperatingPeriodSection-.*\.js$/,
+    limitKb: 3.25,
+  },
+  {
     name: 'LoginPage',
     match: /^LoginPage-.*\.js$/,
     limitKb: 5,
