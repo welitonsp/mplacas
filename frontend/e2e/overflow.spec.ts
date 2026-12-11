@@ -65,6 +65,20 @@ test.describe('layout não rola de lado', () => {
       ['**/energy/investor/latest*', investorAvailablePayload],
       ['**/energy/expansion/latest*', expansionAvailablePayload],
     ['**/energy/backtest/latest*', backtestAvailablePayload],
+    [
+      '**/devices/*/capacity-evidence',
+      [
+        {
+          id: 'evidence-1',
+          device_id: 'device-1',
+          valid_from: '2025-09-01',
+          valid_until: '2026-09-01',
+          max_ac_output_kw: '5.000',
+          evidence_ref: 'Documento com referência bem longa para testar quebra de linha sem rolagem lateral no celular',
+          timezone: 'America/Sao_Paulo',
+        },
+      ],
+    ],
       [
         '**/plants/*/setup',
         {
@@ -78,7 +92,7 @@ test.describe('layout não rola de lado', () => {
             array_azimuth_degrees: null,
             module_technology: null,
             commissioned_on: null,
-            devices: [],
+            devices: [{ device_id: 'device-1', serial_number: 'INV-5K-0001-NUMERO-DE-SERIE-LONGO', dc_capacity_kwp: null, ac_capacity_kw: null }],
           },
           latitude: null,
           longitude: null,
@@ -112,6 +126,10 @@ test.describe('layout não rola de lado', () => {
       await link.scrollIntoViewIfNeeded()
       await link.click({ force: true })
       await expect(page.getByRole('main')).toBeVisible()
+      // Seções sob demanda (ex.: potência AC comprovada em Minha usina) entram
+      // depois do clique; medir antes delas não testaria nada. Vale para o
+      // build base e para o candidato.
+      await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
 
       const medida = await page.evaluate(() => ({
         viewport: document.documentElement.clientWidth,

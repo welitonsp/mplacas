@@ -445,6 +445,33 @@ export async function updateTechnicalConfiguration(
   })
 }
 
+// DQ-003 (#364): evidência de potência AC comprovada por inversor.
+function capacityEvidencePath(plantId: string, deviceId: string): string {
+  return `/plants/${encodeURIComponent(plantId)}/devices/${encodeURIComponent(deviceId)}/capacity-evidence`
+}
+
+export async function fetchCapacityEvidence(plantId: string, deviceId: string): Promise<Response> {
+  return apiFetch(capacityEvidencePath(plantId, deviceId))
+}
+
+export interface CapacityEvidencePayload {
+  valid_from: string
+  valid_until: string // exclusivo: dia seguinte ao último dia de vigência
+  max_ac_output_kw: string
+  evidence_ref: string
+}
+
+export async function addCapacityEvidence(
+  plantId: string,
+  deviceId: string,
+  payload: CapacityEvidencePayload,
+): Promise<Response> {
+  return apiFetch(capacityEvidencePath(plantId, deviceId), {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function updatePlantLocation(
   plantId: string,
   payload: { latitude: string; longitude: string },
