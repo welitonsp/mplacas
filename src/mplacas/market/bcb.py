@@ -94,6 +94,11 @@ def parse_monthly_payload(payload: Any) -> tuple[MonthlyRate, ...]:
             value = Decimal(raw_value.replace(",", "."))
         except InvalidOperation as exc:
             raise BcbSgsError("BCB value is not a number") from exc
+        # DQ-002: `Decimal("NaN")` parses, and comparing it below would raise
+        # InvalidOperation, which callers do not catch (they degrade only on
+        # BcbSgsError). A non-finite rate is a contract error like any other.
+        if not value.is_finite():
+            raise BcbSgsError("BCB value is not a number")
         # Taxa mensal plausível: entre -5% e +10% ao mês (deflação forte a
         # juros muito altos). Fora disso é erro de contrato, não dado.
         if not (Decimal("-5") <= value <= Decimal("10")):

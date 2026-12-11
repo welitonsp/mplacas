@@ -290,3 +290,11 @@ async def test_validity_only_extends_never_shortens_or_overlaps(session: AsyncSe
     report = await upsert_periods(session, over, dry_run=False)
     assert report.extended == 0 and len(report.skipped) == 1
     assert rows[date(2023, 10, 22)].valid_to == date(2024, 10, 21)
+
+
+@pytest.mark.parametrize("value", ["NaN", "sNaN", "Infinity", "-Infinity"])
+def test_non_finite_value_is_unreadable_not_a_crash(value: str) -> None:
+    """DQ-002: a non-finite cell is reported like any unreadable value."""
+    line = _line("2026-10-22", "2027-10-21", value, "300,00")
+    with pytest.raises(AneelImportError, match="ilegível"):
+        parse_rows(read_csv([HEADER, line]))

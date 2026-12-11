@@ -105,9 +105,15 @@ def _mwh_to_kwh(value: str) -> Decimal:
     if text.startswith("."):
         text = "0" + text
     try:
-        return Decimal(text) / Decimal("1000")
+        parsed = Decimal(text)
     except InvalidOperation as exc:
         raise AneelImportError(f"valor ilegível na base da ANEEL: {value!r}") from exc
+    # DQ-002: "NaN"/"Infinity" são texto que o Decimal aceita, mas não são
+    # tarifa. Sem isto, um NaN estouraria InvalidOperation na faixa plausível
+    # (`parse_aneel`) em vez do erro claro de valor ilegível.
+    if not parsed.is_finite():
+        raise AneelImportError(f"valor ilegível na base da ANEEL: {value!r}")
+    return parsed / Decimal("1000")
 
 
 def _reh(text: str) -> str:

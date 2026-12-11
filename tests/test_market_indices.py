@@ -55,6 +55,9 @@ def test_parse_bcb_payload() -> None:
         [{"data": "01/09/2026", "valor": "48.69"}],  # fora da faixa mensal plausível
         [{"data": "01/13/2026", "valor": "1.0"}],  # mês 13
         [{"data": "1/09/26", "valor": "1.0"}],  # ano de 2 dígitos
+        [{"data": "01/09/2026", "valor": "NaN"}],  # DQ-002: não finito
+        [{"data": "01/09/2026", "valor": "sNaN"}],
+        [{"data": "01/09/2026", "valor": "Infinity"}],
     ],
 )
 def test_parse_bcb_payload_rejects_malformed(payload) -> None:

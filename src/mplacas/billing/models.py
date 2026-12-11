@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
 
@@ -57,6 +57,13 @@ class UtilityBill:
     tariff_class: str | None = None
 
     def validate(self) -> None:
+        # DQ-002: NaN/Infinity is never a bill value. Checked first because a
+        # NaN would make the comparisons below raise InvalidOperation instead
+        # of a ValueError, and Infinity would pass every `< 0` check.
+        for item in fields(self):
+            value = getattr(self, item.name)
+            if isinstance(value, Decimal) and not value.is_finite():
+                raise ValueError(f"bill value must be finite: {item.name}")
         if self.cycle_end < self.cycle_start:
             raise ValueError("billing cycle end cannot precede start")
         expected_days = (self.cycle_end - self.cycle_start).days + 1
