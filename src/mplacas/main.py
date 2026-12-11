@@ -80,6 +80,11 @@ def _apply_response_headers(response: Response, request_id: str, trace_id: str) 
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+    # MPL-004: a API só serve dados de um inquilino ou estado operacional;
+    # nenhuma resposta deve ser guardada por navegador ou proxy. Quem precisar
+    # de outra política declara o próprio cabeçalho, que é preservado.
+    if "Cache-Control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
     if _settings_for_startup.env == "production":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
