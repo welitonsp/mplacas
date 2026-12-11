@@ -334,3 +334,26 @@ async def test_same_capacity_recalculation_is_idempotent_and_precision_insensiti
 
         assert again.unchanged == 1
     await engine.dispose()
+
+
+async def test_cleared_plant_capacity_still_skips_even_with_a_stored_day() -> None:
+    """Fail-closed: sem DC da usina, o dia gravado não é recalculado."""
+    engine, factory = await _engine_factory()
+    async with factory() as session:
+        plant, _ = await _seed_performance_day(
+            session, energy="40.000", status=DataStatus.CONSOLIDATED
+        )
+        await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+        plant.installed_power_kwp = None
+        await session.flush()
+
+        again = await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+
+        assert again.skipped == 1
+        assert again.skip_reason == "plant DC capacity unavailable"
+    await engine.dispose()
+

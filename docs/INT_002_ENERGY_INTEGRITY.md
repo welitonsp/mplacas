@@ -58,6 +58,7 @@ implementar: o primeiro caso real de reativação.
 | Consumidor | Usa potência | Efeito de uma ampliação |
 |---|---|---|
 | PR diário (`daily_pv_performance`) | DC gravada no registro do dia | **Corrigido:** recalcular um dia já gravado usava a DC atual e reescrevia o PR do passado. Agora o recálculo (energia consolidada depois, POA corrigido) continua atualizando energia, disponibilidade e PR, mas sobre a DC gravada no dia |
+| Disponibilidade e capacidade de reporte do dia | DC atual de cada inversor | Risco residual: recalcular um dia antigo depois de trocar ou acrescentar inversor usa a capacidade de hoje dos inversores (pode marcar divergência DC usina × inversores). O PR e o rendimento usam a DC do dia |
 | Linha de base sazonal | Lê os registros de PR gravados | Coerente: cada dia normalizado pela própria DC |
 | Taxonomia de perdas | DC do registro do dia × AC **atual** da usina | Risco residual: depois de uma troca de inversor, a razão DC/AC de dias antigos mistura DC da época com AC atual. A AC tem vigência própria só na evidência DQ-003, que este serviço ainda não usa |
 | Motores `AnomalyEngine` e `DataQualityEngine` com `installed_power_kwp` | Sem chamador em produção (só testes) | Sem efeito; o fluxo de anomalias em uso não depende de potência |
@@ -67,5 +68,5 @@ implementar: o primeiro caso real de reativação.
 
 Risco residual: não há histórico temporal de DC. Corrigir uma potência digitada
 errada vale para os dias novos; dias já calculados mantêm a DC com que foram
-calculados (a correção não se propaga ao passado sem reprocessamento deliberado,
+calculados (sem DC da usina, nada é recalculado: falha fechada) (a correção não se propaga ao passado sem reprocessamento deliberado,
 removendo o registro do dia).

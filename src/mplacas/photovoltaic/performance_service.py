@@ -45,6 +45,13 @@ async def calculate_and_persist_daily_performance(
     plant = await session.get(Plant, plant_id)
     if plant is None:
         return PerformanceComputationSummary(0, 0, 0, 1, "plant not found")
+    # Fail-closed como antes: sem DC válida da usina nada é calculado, nem
+    # recalculado (os outros consumidores também tratariam a usina como sem DC).
+    if (plant.installed_power_kwp is None
+        or not is_nonnegative_finite(plant.installed_power_kwp)
+        or plant.installed_power_kwp <= 0
+    ):
+        return PerformanceComputationSummary(0, 0, 0, 1, "plant DC capacity unavailable")
     solar_results = (
         await session.scalars(
             select(DailySolarModelResultRecord).where(
@@ -76,13 +83,12 @@ async def calculate_and_persist_daily_performance(
     # energia, disponibilidade e PR, mas sobre a DC gravada no dia, nunca sobre a
     # atual: uma ampliação posterior não reescreve o PR do passado.
     dc_capacity_kwp = (
-        existing.dc_capacity_kwp if existing is not None else plant.installed_power_kwp
+        existing.dc_capacity_kwp
+        if existing is not None
+        and is_nonnegative_finite(existing.dc_capacity_kwp)
+        and existing.dc_capacity_kwp > 0
+        else plant.installed_power_kwp
     )
-    if (dc_capacity_kwp is None
-        or not is_nonnegative_finite(dc_capacity_kwp)
-        or dc_capacity_kwp <= 0
-    ):
-        return PerformanceComputationSummary(0, 0, 0, 1, "plant DC capacity unavailable")
 
     device_rows = (
         await session.execute(
