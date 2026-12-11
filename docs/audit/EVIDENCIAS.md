@@ -63,3 +63,15 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | Clone raso | segundo pai do merge lido por `git cat-file` (verificado; `HEAD^2` falha em clone raso) |
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
+
+## Deploy do backend em produção (11/12/2026, 16h27)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dce4saafngtc73b9k8t0`, manual pelo dono, commit `9cf21cd` (main), status `live`; anterior `ed322d7` desativado |
+| Migrations | `git diff ed322d7 9cf21cd` sem alteração em migrations: nenhuma DDL |
+| `/health` | 200, `status ok`, versão 0.5.0 |
+| `/ready` | 200, `status ready`, `configuration_valid true`, `database_ready true`, ambiente `production` |
+| INT-014 | `GET /energy/backtest/latest` responde 401 sem credencial (rota inexistente responde 404); presente em `/openapi.json` |
+| Logs | Nenhum log de aplicação warning/error e nenhuma resposta 5xx desde o deploy |
+| Pins | Oito workflows de produção e o contrato avançados de `ed322d7` para `9cf21cd` |
