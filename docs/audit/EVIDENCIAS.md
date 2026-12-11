@@ -13,7 +13,7 @@
 | [#354](https://github.com/welitonsp/mplacas/pull/354) | Mesclado | 7ca50ddc19622412442024716d28750b93362eba |
 | [#355](https://github.com/welitonsp/mplacas/pull/355) | Mesclado | a1d4c7adb0fed19604f6bd12cf87fc438d68903c |
 | [#356](https://github.com/welitonsp/mplacas/pull/356) | Mesclado (docs de auditoria) | f7926caea2a1f5aa98243cd752082c75c858a2ad |
-| [#357](https://github.com/welitonsp/mplacas/pull/357) | DQ-002 não finitos; 1899 passed, 14 skipped local; reviewer APROVADO COM RESSALVAS, ressalvas atendidas | registrar após merge |
+| [#357](https://github.com/welitonsp/mplacas/pull/357) | DQ-002 não finitos; 1899 passed, 14 skipped local; reviewer APROVADO COM RESSALVAS, ressalvas atendidas; CI da main [aprovado](https://github.com/welitonsp/mplacas/actions/runs/48796740097) | 8560d528d1f3ac888054b55019372b54b15d0fc2 |
 
 #349 reportou 1852 testes, 14 skipped, 5 warnings, cobertura 88%, Mypy 266 arquivos e PostgreSQL isolado aprovado. Métricas históricas, não gates atuais. #350 reportou schema 0058, backup/restore e Render ed322d7 live, oito pins atualizados; primeiro ciclo agendado ainda a observar. Não houve revalidação operacional nesta revisão.
 
@@ -29,3 +29,7 @@
 | Equivalência #331 → main | `frontend/package.json` idêntico; `package-lock.json` com 0 diferenças de `version`/`integrity` | [comentário no #331](https://github.com/welitonsp/mplacas/pull/331#issuecomment-7621488956) |
 
 Orçamento de bundle após #354: 22 categorias (react-router + App + api fundidas, teto = soma exata dos três anteriores, decisão do dono); total gzip 239,80 → 236,69 kB. Detalhes no [comentário do #354](https://github.com/welitonsp/mplacas/pull/354#issuecomment-7621477074).
+
+## MPL-002 — proteção da main (11/12/2026)
+
+`GET /repos/welitonsp/mplacas/branches/main/protection`: `enforce_admins=true`, `allow_force_pushes=false`, `allow_deletions=false`, `required_pull_request_reviews=null`, `strict=false`, checks obrigatórios do app GitHub Actions (15368): quality, frontend, postgres-integration, container, shell-lint, secret-scan, codeql, dependency-lock-drift, visual-regression. Ficaram de fora, por não rodarem em todo PR ou por não serem gate de correção: `tarifas` (só com mudança no importador ANEEL), `CodeQL` (app de code scanning, nem sempre presente) e `captura-visual` (só gera imagens; falha com queda de rede do runner). A regra foi criada pelo dono na interface do GitHub; a API desta sessão não tem permissão de escrita em configurações. Nenhum workflow faz push direto na `main`.

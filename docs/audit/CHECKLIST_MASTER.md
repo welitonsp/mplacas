@@ -5,7 +5,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | ID | Objeto recuperado | Status |
 |---|---|---|
 | MPL-001 | Deployment 502/503 | Revalidado 11/12 — smokes do deploy frontend (`/api/health` 200 JSON, refresh pelo proxy) aprovados; `docs/RUNBOOK_MPL_001_PROXY.md` |
-| MPL-002 | Proteção administrativa main | **Pendente — confirmado 11/12**: `main` sem proteção e sem rulesets (API GitHub). Requer decisão do dono |
+| MPL-002 | Proteção administrativa main | **Concluído 11/12/2026** — proteção da `main` criada pelo dono e conferida pela API: 9 checks obrigatórios (quality, frontend, postgres-integration, container, shell-lint, secret-scan, codeql, dependency-lock-drift, visual-regression; GitHub Actions), vale para administradores, sem push forçado nem exclusão, sem exigência de aprovação (mantenedor único). Gratuito (repositório público) |
 | MPL-003 | Rate limiting | Revalidado 11/12 — limite de login por IP com lockout (`auth/session_service.py:435`; `test_auth_sessions.py:106`, `test_auth_cookie_session.py:708,741`) |
 | MPL-004 | Cache | Não revalidado — escopo original não recuperado. Existem cache de ciclo por fingerprint (`intelligence/cycle_service.py`) e `Cache-Control: no-store` em relatórios (`reports/router.py:112`) |
 | MPL-005 | Refresh token e cookies | Revalidado 11/12 — refresh só por cookie HttpOnly (`auth/router.py:260-278`); produção responde 401 ao refresh sem cookie |
