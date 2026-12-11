@@ -194,3 +194,28 @@ invalida cache quando a evidência muda mesmo com valor igual, e mantém hit
 quando uma fonte não selecionada aparece. Teste sintético de empate, troca
 de fonte e valor inferior. Sem alterar cálculo, snapshots, schema, pins ou
 contratos de API. Não é ainda linhagem persistida completa dos relatórios.
+
+## Incremento DQ-004 — linhagem de entradas do relatório (11/12/2026)
+
+Cada relatório mensal **novo** grava o bloco `lineage` (versão `DQ_004_V1`):
+o SHA-256 das entradas exatas que o cálculo leu, para o ciclo atual e o
+anterior (o mesmo digest da chave de cache do painel), a versão do contrato
+de qualidade e contadores legíveis por ciclo, sobre a janela de referência
+lida (ciclo ± 30 dias, campos `window_*`): leituras por fonte (fonte
+ausente conta como `UNKNOWN`, nunca é descartada), dias e fontes de
+irradiação, tarifa cheia usada e períodos de operação. Digests só são
+comparáveis dentro da mesma versão de linhagem: o digest cobre todos os
+campos de `CycleInputs`, e um teste trava esse formato junto da versão. Não há data no
+bloco: entradas iguais reconstroem o mesmo payload e o mesmo checksum.
+
+O construtor canônico (`build_monthly_report_for_bill`) passou a ler as
+entradas de cada ciclo uma única vez e calcular a partir delas. Antes, o
+ciclo atual era lido duas vezes, o que sob READ COMMITTED podia misturar
+dois estados do banco. Os números não mudam (teste de equivalência com o
+caminho do painel).
+
+Limites: snapshots anteriores não têm linhagem e não são regravados
+(ADR-038/081). O digest identifica as entradas, mas não as guarda: provar
+o valor de uma leitura antiga exige que ela ainda exista no banco ou em
+`daily_energy_versions`. Exportações CSV/PDF/XLSX não mostram o bloco. Sem
+DDL, migration, backfill ou mudança de dados em produção.

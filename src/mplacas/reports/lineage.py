@@ -28,9 +28,9 @@ def cycle_lineage(inputs: CycleInputs) -> ReportCycleLineage:
     return ReportCycleLineage(
         bill_id=inputs.confirmed_bill.id,
         inputs_sha256=fingerprint_loaded_cycles((inputs,)),
-        readings=len(inputs.readings),
+        window_readings=len(inputs.readings),
         reading_sources=tuple(sorted(sources.items())),
-        irradiation_days=len(inputs.irradiation),
+        window_irradiation_days=len(inputs.irradiation),
         irradiation_sources=tuple(irradiation_sources),
         full_tariff_brl_kwh=None if inputs.full_tariff is None else str(inputs.full_tariff),
         operating_periods=len(inputs.operating_periods),

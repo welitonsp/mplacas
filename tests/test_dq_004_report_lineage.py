@@ -6,7 +6,7 @@ import json
 import uuid
 from collections import Counter
 from collections.abc import AsyncIterator
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -18,7 +18,8 @@ from mplacas.billing.read_repository import ConfirmedBillReadRepository
 from mplacas.data_quality import QUALITY_CONTRACT_VERSION
 from mplacas.db.base import Base
 from mplacas.db.models import DailyEnergy, DataStatus, Device, Plant
-from mplacas.intelligence.cycle_service import load_cycle_inputs
+from mplacas.core.authorization import PlantScope
+from mplacas.intelligence.cycle_service import CycleInputs, load_cycle_inputs
 from mplacas.intelligence.dashboard_cache import fingerprint_loaded_cycles
 from mplacas.intelligence.executive_service import (
     EnergyCycleNotFoundError,
@@ -147,7 +148,7 @@ async def test_report_numbers_match_the_dashboard_path_and_lineage_names_the_inp
     # Same digest as the dashboard cache key: one identity for "these inputs".
     assert lineage.inputs_sha256 == fingerprint_loaded_cycles((july_inputs, june_inputs))
     assert lineage.current_cycle.inputs_sha256 == fingerprint_loaded_cycles((july_inputs,))
-    assert lineage.current_cycle.readings == len(july_inputs.readings)
+    assert lineage.current_cycle.window_readings == len(july_inputs.readings)
     assert dict(lineage.current_cycle.reading_sources) == dict(
         Counter(r.source for r in july_inputs.readings)
     )
@@ -241,8 +242,8 @@ async def test_snapshot_written_before_lineage_stays_byte_identical(session: Asy
 @pytest.mark.parametrize(
     "tamper",
     [
-        lambda lineage: lineage["current_cycle"].update(readings="3"),
-        lambda lineage: lineage["current_cycle"].update(readings=True),
+        lambda lineage: lineage["current_cycle"].update(window_readings="3"),
+        lambda lineage: lineage["current_cycle"].update(window_readings=True),
         lambda lineage: lineage["current_cycle"].update(reading_sources=[["NEPVIEWER"]]),
         lambda lineage: lineage.update(current_cycle="x"),
         lambda lineage: lineage.pop("inputs_sha256"),
@@ -296,3 +297,37 @@ async def test_unknown_bill_still_raises_not_found(session: AsyncSession) -> Non
 def test_lineage_that_is_not_an_object_is_rejected() -> None:
     with pytest.raises(TypeError):
         deserialize_lineage(["not", "an", "object"])
+
+
+async def test_plant_scope_is_enforced_on_the_new_path(session: AsyncSession) -> None:
+    plant, june, july, _ = await _plant_with_two_bills(session)
+
+    allowed = await build_monthly_report_for_bill(
+        session, bill_id=july.id, plant_id=plant.id, plant_scope=PlantScope.restricted([plant.id])
+    )
+    assert allowed.lineage is not None
+    assert allowed.lineage.previous_cycle is not None
+    assert allowed.lineage.previous_cycle.bill_id == june.id
+
+    with pytest.raises(EnergyCycleNotFoundError):
+        await build_monthly_report_for_bill(
+            session,
+            bill_id=july.id,
+            plant_id=plant.id,
+            plant_scope=PlantScope.restricted([uuid.uuid4()]),
+        )
+
+
+def test_digested_input_shape_is_pinned_to_the_lineage_version() -> None:
+    """The digest hashes every CycleInputs field. Adding, removing or renaming
+    one changes the digest of identical data, so digests of different
+    versions are not comparable: bump LINEAGE_VERSION together with this list."""
+    assert LINEAGE_VERSION == "DQ_004_V1"
+    assert [item.name for item in fields(CycleInputs)] == [
+        "confirmed_bill",
+        "readings",
+        "irradiation",
+        "full_tariff",
+        "operating_periods",
+        "irradiation_sources",
+    ]

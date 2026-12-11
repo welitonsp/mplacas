@@ -15,9 +15,9 @@ def _serialize_cycle(cycle: ReportCycleLineage) -> dict[str, object]:
     return {
         "bill_id": str(cycle.bill_id),
         "inputs_sha256": cycle.inputs_sha256,
-        "readings": cycle.readings,
+        "window_readings": cycle.window_readings,
         "reading_sources": [[source, count] for source, count in cycle.reading_sources],
-        "irradiation_days": cycle.irradiation_days,
+        "window_irradiation_days": cycle.window_irradiation_days,
         "irradiation_sources": list(cycle.irradiation_sources),
         "full_tariff_brl_kwh": cycle.full_tariff_brl_kwh,
         "operating_periods": cycle.operating_periods,
@@ -67,9 +67,9 @@ def _deserialize_cycle(item: object) -> ReportCycleLineage:
     return ReportCycleLineage(
         bill_id=uuid.UUID(str(item["bill_id"])),
         inputs_sha256=str(item["inputs_sha256"]),
-        readings=_int(item, "readings"),
+        window_readings=_int(item, "window_readings"),
         reading_sources=tuple(sources),
-        irradiation_days=_int(item, "irradiation_days"),
+        window_irradiation_days=_int(item, "window_irradiation_days"),
         irradiation_sources=tuple(str(source) for source in _list(item, "irradiation_sources")),
         full_tariff_brl_kwh=tariff,
         operating_periods=_int(item, "operating_periods"),

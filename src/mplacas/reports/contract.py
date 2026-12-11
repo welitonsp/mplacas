@@ -49,13 +49,18 @@ class ReportCycleLineage:
     ``inputs_sha256`` is the same digest the dashboard cache uses for that
     cycle, so it changes whenever any value the calculation read changes.
     The counters only make the digest legible; they are not a second source.
+    ``window_*`` counters cover the whole reference window the calculation
+    reads (cycle ± ``REFERENCE_WINDOW_DAYS``), not only the billed cycle.
+    Digests are comparable only between reports of the same lineage version:
+    the digest covers every ``CycleInputs`` field, so changing that shape
+    requires a new ``LINEAGE_VERSION``.
     """
 
     bill_id: uuid.UUID
     inputs_sha256: str
-    readings: int
+    window_readings: int
     reading_sources: tuple[tuple[str, int], ...]
-    irradiation_days: int
+    window_irradiation_days: int
     irradiation_sources: tuple[str, ...]
     full_tariff_brl_kwh: str | None
     operating_periods: int
