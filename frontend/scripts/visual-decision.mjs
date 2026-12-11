@@ -21,7 +21,20 @@ const MEASURED_DIFFERENCE = [
   /\d+ pixels \(ratio [\d.]+ of all image pixels\) are different/,
   /Expected an image \d+px by \d+px, received \d+px by \d+px/,
 ];
-const NOT_A_DIFFERENCE = /Timeout|timed out|Target .*closed|net::ERR/i;
+const NOT_A_DIFFERENCE =
+  /Timeout \d+ms exceeded|timed out|consecutive stable screenshots|Target .*closed|net::ERR/i;
+
+// Só o resumo do erro (antes de "Call log:") decide. O registro de chamadas de
+// uma comparação concluída normal cita "with timeout 15000ms" e as tentativas
+// intermediárias; tempo esgotado e instabilidade reais aparecem no resumo.
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b\[[0-9;]*m/g;
+
+function errorSummary(rawMessage) {
+  const message = rawMessage.replace(ANSI, "");
+  const cut = message.indexOf("\nCall log:");
+  return cut === -1 ? message : message.slice(0, cut);
+}
 
 function* skippedTests(suite, file = suite.file ?? suite.title) {
   for (const spec of suite.specs ?? []) {
@@ -45,7 +58,8 @@ function isValidReport(report) {
   );
 }
 
-function isMeasuredDifference(message) {
+function isMeasuredDifference(fullMessage) {
+  const message = errorSummary(fullMessage);
   return (
     SCREENSHOT_MATCHER.test(message) &&
     MEASURED_DIFFERENCE.some((pattern) => pattern.test(message)) &&
