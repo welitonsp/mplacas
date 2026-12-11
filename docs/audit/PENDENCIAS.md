@@ -14,4 +14,6 @@
 6. INT-014: não há método de previsão de injeção nem de consumo; criar um é decisão de produto, não backtesting.
 7. Se um check obrigatório da proteção da main for renomeado ou removido, atualizar a regra junto.
 
+- Dias recuperados automaticamente (#372) recebem só a coleta; análise e alerta desses dias não são gerados (evita alertas atrasados).
+
 Restrições permanentes: custo zero, preservar snapshots, sem dados reais, DDL, cron ou pins sem autorização específica; merge só com gates aprovados; não alterar orçamento arbitrariamente.

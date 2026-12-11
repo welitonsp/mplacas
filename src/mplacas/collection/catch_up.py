@@ -19,6 +19,8 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mplacas.collection.db_models import CollectionTaskRecord, CollectionTaskStatus
+from mplacas.collection.job import COLLECTION_TASK_TYPE
 from mplacas.db.models import DailyEnergy, Device
 
 CATCH_UP_DAYS = 7
@@ -31,7 +33,11 @@ async def missing_collection_days(
     before: date,
     lookback_days: int = CATCH_UP_DAYS,
 ) -> list[date]:
-    """Dias em ``[before - lookback_days, before)`` sem nenhuma leitura da usina."""
+    """Dias em ``[before - lookback_days, before)`` sem nenhuma leitura da usina.
+
+    Dia que já está na fila de nova tentativa (pendente ou em processamento)
+    fica de fora: a drenagem da fila cuida dele, sem chamada dupla ao fabricante.
+    """
     if lookback_days <= 0:
         return []
     window_start = before - timedelta(days=lookback_days)
@@ -55,5 +61,16 @@ async def missing_collection_days(
             .distinct()
         )
     )
+    queued = set(
+        await session.scalars(
+            select(CollectionTaskRecord.target_date).where(
+                CollectionTaskRecord.plant_id == plant_id,
+                CollectionTaskRecord.task_type == COLLECTION_TASK_TYPE,
+                CollectionTaskRecord.status.in_(
+                    (CollectionTaskStatus.PENDING, CollectionTaskStatus.PROCESSING)
+                ),
+            )
+        )
+    )
     days = (start + timedelta(days=offset) for offset in range((before - start).days))
-    return [day for day in days if day not in present]
+    return [day for day in days if day not in present and day.isoformat() not in queued]

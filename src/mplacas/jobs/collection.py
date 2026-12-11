@@ -15,6 +15,8 @@ from mplacas.core.config import Settings
 from mplacas.db.models import Plant
 from mplacas.organizations.db_models import OrganizationRecord
 from mplacas.jobs.public_log import OperatorError
+from mplacas.providers.accounts import GROWATT_TOKEN
+from mplacas.providers.base import ProviderAuthError, ProviderRateLimitedError
 
 
 async def run_collection(
@@ -36,8 +38,11 @@ async def run_collection(
     Antes do dia alvo, recupera os dias recentes em que a usina ficou sem
     nenhuma leitura (rodada atrasada ou descartada pelo agendador), via
     ``_missing_collection_days``. Só coleta: não roda análise nem alerta para
-    esses dias. Falha num dia recuperado não derruba o job (o dia segue
-    faltando e a próxima rodada tenta de novo); falha no dia alvo, sim.
+    esses dias. Erro do fabricante num dia recuperado já o põe na fila de nova
+    tentativa (``run_solar_collection``); senha recusada, bloqueio ou limite de
+    chamadas encerram a recuperação na hora, para não insistir com o
+    fabricante (ADR-092), e o dia alvo segue normalmente. Conexão Growatt por
+    token não tem histórico por dia (ADR-098) e não entra na recuperação.
 
     Cada usina usa a própria conta do fabricante, decifrada só para a coleta
     dela; uma usina que falha não interrompe as outras, e o job termina com
@@ -98,18 +103,26 @@ async def run_collection(
                     if _missing_collection_days is not None
                     else []
                 )
+            if brand == GROWATT_TOKEN:
+                catch_up = []
             for missing_day in catch_up:
                 try:
-                    await run_solar_collection(
+                    recovered = await run_solar_collection(
                         target_date=missing_day,
                         plant_id=plant_id,
                         credentials=credentials,
                         provider=brand,
                     )
-                    logger.info(
-                        "cloud_job_collection_catch_up_completed",
-                        extra={"plant_id": str(plant_id), "target_date": missing_day.isoformat()},
+                except (ProviderAuthError, ProviderRateLimitedError) as exc:
+                    logger.warning(
+                        "cloud_job_collection_catch_up_stopped",
+                        extra={
+                            "plant_id": str(plant_id),
+                            "target_date": missing_day.isoformat(),
+                            "error_code": type(exc).__name__,
+                        },
                     )
+                    break
                 except Exception as exc:  # noqa: BLE001 - dia recuperado é melhor esforço
                     logger.warning(
                         "cloud_job_collection_catch_up_failed",
@@ -119,6 +132,13 @@ async def run_collection(
                             "error_code": type(exc).__name__,
                         },
                     )
+                    continue
+                logger.info(
+                    "cloud_job_collection_catch_up_deferred"
+                    if recovered is None
+                    else "cloud_job_collection_catch_up_completed",
+                    extra={"plant_id": str(plant_id), "target_date": missing_day.isoformat()},
+                )
             result = await run_solar_collection(
                 target_date=resolved_date,
                 plant_id=plant_id,
