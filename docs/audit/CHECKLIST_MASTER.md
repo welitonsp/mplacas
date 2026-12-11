@@ -26,6 +26,6 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | DQ-001 | Entrega incremental #349; revalidar |
 | DQ-002 | Parcial; inventário de 10 entradas feito (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB (#357) |
 | DQ-003 | Entrega incremental #349; revalidar |
-| DQ-004 | Parcial; linhagem integral de relatórios |
+| DQ-004 | Parcial avançado; relatórios novos gravam a linhagem das entradas (#359, `DQ_004_V1`). Resta: snapshots anteriores sem linhagem (imutáveis por decisão), exportações sem o bloco |
 | DQ-005 | Aberto; cobertura transversal |
 | INT-014 | Prioridade histórica; status não confirmado |

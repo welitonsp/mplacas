@@ -458,3 +458,29 @@ async def test_partial_month_without_climate_stays_listed(session: AsyncSession)
     assert result.stored_revision is None
     (gap,) = await list_savings_gaps(session, plant_id=plant.id)
     assert gap.cause is SavingsGapCause.PARTIAL_PRODUCTION
+
+
+async def test_reprocessed_revision_gains_lineage_and_the_old_one_is_untouched(
+    session: AsyncSession,
+) -> None:
+    """DQ-004: a new revision records its inputs; ADR-081 keeps the old bytes."""
+    bills = await _scenario(session)
+    plant_id = bills["current"].plant_id
+    old_rows = {
+        (row.reference_month, row.revision): row.payload_json
+        for row in (await session.scalars(select(MonthlyReportSnapshotRecord))).all()
+    }
+
+    await reprocess_savings_gaps(session, plant_id=plant_id)
+    await session.commit()
+
+    rows = (await session.scalars(select(MonthlyReportSnapshotRecord))).all()
+    for row in rows:
+        key = (row.reference_month, row.revision)
+        if key in old_rows:
+            assert row.payload_json == old_rows[key]
+    latest = await MonthlyReportSnapshotRepository(session).list_for_plant(plant_id=plant_id)
+    july = next(item for item in latest if item.report.reference_month == "2026-07")
+    assert july.revision == 2
+    assert july.report.lineage is not None
+    assert july.report.lineage.current_cycle.bill_id == july.report.bill_id

@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import Protocol
 
 from mplacas.reports.contract import MonthlyEnergyReport, ReportMetric
+from mplacas.reports.lineage_codec import serialize_lineage
 from mplacas.reports.report_projection import ENGINE_SOURCE
 
 
@@ -41,7 +42,7 @@ def serialize_monthly_report(report: MonthlyEnergyReport) -> dict[str, object]:
             ],
         }
 
-    return {
+    payload: dict[str, object] = {
         "schema_version": report.schema_version,
         "calculation_version": report.calculation_version,
         "plant_id": str(report.plant_id),
@@ -83,6 +84,11 @@ def serialize_monthly_report(report: MonthlyEnergyReport) -> dict[str, object]:
         "priority_actions": list(report.priority_actions),
         "trend": trend,
     }
+    # DQ-004: added only when present, so a snapshot written before lineage
+    # existed re-serializes to exactly its stored bytes.
+    if report.lineage is not None:
+        payload["lineage"] = serialize_lineage(report.lineage)
+    return payload
 
 
 def _write_metric_row(

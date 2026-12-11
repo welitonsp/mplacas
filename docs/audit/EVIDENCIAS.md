@@ -14,6 +14,8 @@
 | [#355](https://github.com/welitonsp/mplacas/pull/355) | Mesclado | a1d4c7adb0fed19604f6bd12cf87fc438d68903c |
 | [#356](https://github.com/welitonsp/mplacas/pull/356) | Mesclado (docs de auditoria) | f7926caea2a1f5aa98243cd752082c75c858a2ad |
 | [#357](https://github.com/welitonsp/mplacas/pull/357) | DQ-002 não finitos; 1899 passed, 14 skipped local; reviewer APROVADO COM RESSALVAS, ressalvas atendidas; CI da main [aprovado](https://github.com/welitonsp/mplacas/actions/runs/48796740097) | 8560d528d1f3ac888054b55019372b54b15d0fc2 |
+| [#358](https://github.com/welitonsp/mplacas/pull/358) | Mesclado (MPL-002, docs) | d4a5564e34fd98c191d50ecee90c1763a7e1ab70 |
+| [#359](https://github.com/welitonsp/mplacas/pull/359) | DQ-004 linhagem do relatório; 1918 passed, 14 skipped local; gate de cobertura aprovado; reviewer APROVADO COM RESSALVAS, ressalvas importantes atendidas | registrar após merge |
 
 #349 reportou 1852 testes, 14 skipped, 5 warnings, cobertura 88%, Mypy 266 arquivos e PostgreSQL isolado aprovado. Métricas históricas, não gates atuais. #350 reportou schema 0058, backup/restore e Render ed322d7 live, oito pins atualizados; primeiro ciclo agendado ainda a observar. Não houve revalidação operacional nesta revisão.
 

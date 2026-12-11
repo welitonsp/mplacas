@@ -7,3 +7,5 @@
 11/12/2026 (tarde): #356 corrigido (equivalência #331 verificada, homologação pós-merge) e mesclado. Revalidação MPL-001..013 contra a main `f7926ca`: 11 com evidência de código e teste, MPL-002 pendente (main sem proteção), MPL-004 sem escopo recuperável. Busca da lista INT-001: só INT-A01/A02/A03/A10/A15 localizados. DQ-002: inventário de 10 entradas; #357 fecha não finitos em fatura, ANEEL e BCB.
 
 11/12/2026 (11h30): #357 mesclado (`8560d52`), CI da main aprovado. MPL-002 concluído: proteção da `main` criada pelo dono e conferida pela API.
+
+11/12/2026 (tarde): DQ-004 — relatórios novos passam a gravar a linhagem das entradas (#359); construtor do relatório lê cada ciclo uma vez.
