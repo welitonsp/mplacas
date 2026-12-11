@@ -67,10 +67,10 @@ jobs:
           [ "$dias" -le "$MAXIMO_DIAS" ] || { echo "Intervalo de ${dias} dias excede ${MAXIMO_DIAS}." >&2; exit 1; }
           echo "Buscando ${dias} dia(s) de clima: ${DATA_INICIAL} .. ${DATA_FINAL}"
 
-      # INT-003: manter o runtime de produção no schema homologado até a promoção.
+      # Runtime de produção: SHA promovido, independente de mudanças futuras na main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: b12bcba2cc896b8d35204f7d5f86041054b1a213
+          ref: ed322d7ef0848a291e4b3996908840e59d677d2f
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"

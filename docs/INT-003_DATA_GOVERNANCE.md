@@ -149,3 +149,25 @@ remover os oito pins de forma coordenada em PR dedicado, revisar o contrato
 correspondente e confirmar a primeira execução operacional. Até então,
 manter o runtime fixado; não reativar auto-deploy. Em caso de incidente,
 manter/repor o SHA estável, sem downgrade destrutivo automático.
+
+
+## Promoção operacional — 10/12/2026 (horário de Goiás)
+
+- Merge #349: `ed322d7ef0848a291e4b3996908840e59d677d2f`; CI da main 48671326773 aprovado.
+- Backup e restauração: 48676739142, artefato 16469373823, aprovado antes de DDL.
+- Neon: revisão 0056 confirmada; migrations 0057 e 0058 aplicadas via SQL
+  transacional equivalente, com lock/statement timeout, revisão conferida,
+  RLS ENABLE/FORCE e ACL verificadas em consulta independente. Sem backfill.
+- Render: deploy dep-dcdjt50u01pc73an5sd0 live no SHA acima; free e autoDeploy off.
+  Consulta inicial de logs após publicação sem erros; não substitui readiness.
+- O PR de promoção atualiza os oito pins para o SHA implantado, em vez de
+  voltar a um ref móvel main. Isso evita que merges futuros com DDL pendente
+  sejam executados pelos jobs antes da promoção explícita. Importador de
+  tarifas em PR continua usando o candidato, sem banco. Sem alterar cron,
+  segredos, concorrência ou planos. A checagem pontual do PR exige /health,
+  /ready e proxy de produção bem-sucedidos, sem credenciais nem dados reais.
+  Só mesclar após a aprovação dessa checagem e dos demais workflows. A
+  primeira execução operacional agendada ainda deverá ser observada;
+  não disparar backfill, coleta duplicada ou purge para simular sucesso.
+- DQ-002/004/005: permanecem pendências complementares documentadas; a
+  promoção não equivale a encerramento integral da auditoria.
