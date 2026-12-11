@@ -23,6 +23,7 @@ from mplacas.reports.contract import (
     ReportMetric,
     ReportTrendMetric,
 )
+from mplacas.reports.lineage_codec import deserialize_lineage
 from mplacas.reports.projection import build_monthly_report_for_bill
 from mplacas.reports.serialization import serialize_monthly_report
 
@@ -86,6 +87,7 @@ def _deserialize_report(payload_json: str) -> MonthlyEnergyReport:
             ),
             priority_actions=tuple(payload["priority_actions"]),
             trend=trend,
+            lineage=deserialize_lineage(payload.get("lineage")),
         )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise ReportSnapshotIntegrityError("monthly report snapshot payload is invalid") from exc
