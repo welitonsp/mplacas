@@ -12,7 +12,10 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-_NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
+# Trecho com cara de número (dígitos, separadores, expoente) e o formato aceito
+# para ele inteiro. Lê-se o trecho todo, nunca só o começo: "5.5e3" não é 5,5.
+_NUMERIC_RUN = re.compile(r"[-+]?\d[\d.,]*(?:[eE][-+]?\d+)?")
+_PLAIN_NUMBER = re.compile(r"[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
 # Faixa plausível de potência de uma usina acompanhada pelo MPlacas.
 _MIN_KWP = Decimal("0.1")
 _MAX_KWP = Decimal("10000")
@@ -27,10 +30,14 @@ def _number(value: Any) -> Decimal | None:
     if isinstance(value, (int, float, Decimal)):
         text = str(value)
     elif isinstance(value, str):
-        match = _NUMBER.search(value)
-        if match is None:
+        # Um único número, com no máximo um separador decimal. Milhar ("1.234,5"),
+        # dois números ("5400 W (2 MPPT)") ou lixo ficam sem valor: adivinhar
+        # aqui erra por fatores de 1000.
+        # Pontuação colada no fim ("5400.", "-16.68,") é da frase, não do número.
+        runs = [run.rstrip(".,") for run in _NUMERIC_RUN.findall(value)]
+        if len(runs) != 1 or _PLAIN_NUMBER.fullmatch(runs[0]) is None:
             return None
-        text = match.group(0).replace(",", ".")
+        text = runs[0].replace(",", ".")
     else:
         return None
     try:

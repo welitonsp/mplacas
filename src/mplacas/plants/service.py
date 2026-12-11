@@ -10,7 +10,8 @@ FastAPI app.
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -59,12 +60,36 @@ _TECHNICAL_PASSTHROUGH_FIELDS = (
 _FINANCIAL_FIELDS = ("investment_amount_brl", "investment_recorded_on")
 
 
+_DEFAULT_TIMEZONE = "America/Sao_Paulo"
+
+
+def plant_local_today(timezone: str | None, *, now: datetime | None = None) -> date:
+    """Calendar date at the plant (the column defaults to America/Sao_Paulo)."""
+    try:
+        zone = ZoneInfo(timezone or _DEFAULT_TIMEZONE)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        zone = ZoneInfo(_DEFAULT_TIMEZONE)
+    return (now or datetime.now(zone)).astimezone(zone).date()
+
+
 class PlantNotFoundError(LookupError):
     """The plant does not exist (or is not visible under the tenant context)."""
 
 
 class DeviceNotFoundError(LookupError):
     """At least one requested device does not belong to the plant."""
+
+
+class CommissioningDateInFutureError(ValueError):
+    """DQ-002: ``commissioned_on`` after the plant's local today.
+
+    The date selects the legal compensation regime (Lei 14.300, art. 27) and
+    the investor months; a future date would classify the plant under a regime
+    it has not reached. The dashboard form already blocks it; the API now does
+    too, so direct calls cannot bypass it.
+    """
+
+    code = "commissioned_on_in_future"
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,14 +254,24 @@ class PlantService:
         self,
         plant: Plant,
         payload: PlantTechnicalConfigurationUpdateRequest,
+        *,
+        today: date,
     ) -> None:
         """Apply only the fields present in the payload, then flush.
 
-        Raises ``DeviceNotFoundError`` -- after the plant fields may already
+        ``today`` is the plant's local date. Raises
+        ``CommissioningDateInFutureError`` before mutating anything. Raises
+        ``DeviceNotFoundError`` -- after the plant fields may already
         have been mutated -- when any requested device is not on this plant;
         the caller must roll back so the update stays atomic.
         """
         plant_fields = payload.model_fields_set - {"devices"}
+        if (
+            "commissioned_on" in plant_fields
+            and payload.commissioned_on is not None
+            and payload.commissioned_on > today
+        ):
+            raise CommissioningDateInFutureError(CommissioningDateInFutureError.code)
         if "dc_capacity_kwp" in plant_fields:
             plant.installed_power_kwp = payload.dc_capacity_kwp
         for field_name in _TECHNICAL_PASSTHROUGH_FIELDS:

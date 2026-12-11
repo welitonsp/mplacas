@@ -36,10 +36,12 @@ from mplacas.plants.schemas import (
 )
 from mplacas.plants.data_quality_service import read_plant_data_quality
 from mplacas.plants.service import (
+    CommissioningDateInFutureError,
     DeviceNotFoundError,
     PlantListEntry,
     PlantNotFoundError,
     PlantService,
+    plant_local_today,
 )
 
 router = APIRouter(prefix="/plants", tags=["plants"])
@@ -155,7 +157,14 @@ async def update_plant_technical_configuration(
             raise _plant_not_found() from None
 
         try:
-            await service.update_technical_configuration(plant, payload)
+            await service.update_technical_configuration(
+                plant, payload, today=plant_local_today(plant.timezone)
+            )
+        except CommissioningDateInFutureError as exc:
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.code
+            ) from None
         except DeviceNotFoundError:
             # Plant fields may already be mutated in this session; discard
             # them so the update is all-or-nothing.
