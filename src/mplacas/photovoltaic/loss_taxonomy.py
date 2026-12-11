@@ -7,7 +7,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 
-LOSS_TAXONOMY_MODEL_VERSION = "MPLACAS_DAILY_LOSS_TAXONOMY_V1"
+# V2 (INT-AUD-2026-12, E-02): o déficit compara PR bruto com a linha de base
+# bruta (V2). A V1 comparava o PR do dia (corrigido ou bruto) com a mediana
+# corrigida e acusava sujeira/perda inexplicada sem perda física.
+LOSS_TAXONOMY_MODEL_VERSION = "MPLACAS_DAILY_LOSS_TAXONOMY_V2"
 
 
 class LossCategory(StrEnum):
@@ -58,9 +61,9 @@ class LossAssessment:
 def classify_daily_losses(data: DailyLossTaxonomyInput) -> tuple[LossAssessment, ...]:
     """Classify signals without turning daily proxies into confirmed root causes."""
     _validate(data)
-    selected_pr = (
-        data.temperature_corrected_performance_ratio or data.performance_ratio
-    )
+    # Mesma base da linha de base V2: PR bruto (E-02). O PR corrigido segue
+    # servindo só para estimar a perda por temperatura.
+    selected_pr = data.performance_ratio
     shortfall = (
         (selected_pr / data.baseline_median_performance_ratio - Decimal(1))
         * Decimal(100)

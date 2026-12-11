@@ -8,7 +8,7 @@ o gate de falso positivo/falso negativo sem expor cliente, usina, conta ou equip
 ## Estado atual
 
 - Contrato: `MPLACAS_SOLAR_GOLDEN_V1`.
-- Candidato: `tests/golden/solar_loss_taxonomy_candidates_v1.json`.
+- Candidato: `tests/golden/solar_loss_taxonomy_candidates_v2.json` (V2: linha de base na base de PR bruto, INT-AUD-2026-12 E-02; o V1 fica como histórico).
 - Revisão: `PENDING`; casos exclusivamente sintéticos.
 - SOL-06 não pode ser encerrada com esse arquivo.
 

@@ -436,7 +436,7 @@ def test_summary_returns_populated_expected_production_when_baseline_available(
     assert body["expected_daily_production_kwh"] == "552.500"
     assert (
         body["expected_daily_production_model_version"]
-        == "MPLACAS_EXPECTED_DAILY_PRODUCTION_V1"
+        == "MPLACAS_EXPECTED_DAILY_PRODUCTION_V2"
     )
     assert body["expected_daily_production_nature"] == "SEASONAL_CLEAR_SKY_P90_ENVELOPE"
     assert body["expected_daily_production_unavailable_reason"] is None

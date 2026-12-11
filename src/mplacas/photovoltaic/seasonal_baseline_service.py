@@ -16,6 +16,7 @@ from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
 from mplacas.photovoltaic.seasonal_baseline import (
     BASELINE_METRIC_NATURE,
     BASELINE_MODEL_VERSION,
+    PERFORMANCE_RATIO_BASIS,
     CLEAR_SKY_INDEX_NATURE,
     MAD_LIMIT,
     MINIMUM_BASELINE_SAMPLES,
@@ -127,6 +128,7 @@ async def calculate_and_persist_seasonal_baseline(
             "mad_limit": str(MAD_LIMIT),
             "season_bucket": "CALENDAR_MONTH",
             "future_observations": "EXCLUDED",
+            "performance_ratio_basis": PERFORMANCE_RATIO_BASIS,
         },
     }
     existing = await session.scalar(

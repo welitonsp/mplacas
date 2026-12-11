@@ -199,3 +199,38 @@ async def test_taxonomy_service_persists_eight_idempotent_assessments() -> None:
         assert shading.estimated_loss_percent is None
 
     await engine.dispose()
+
+
+def test_missing_temperature_does_not_fake_soiling_or_unexplained_loss() -> None:
+    """INT-AUD-2026-12 E-02: dia sem temperatura (só PR bruto) contra linha de
+    base bruta com o mesmo desempenho físico não acusa perda."""
+    result = _by_category(
+        _input(
+            performance_ratio=Decimal("0.8000"),
+            temperature_corrected_performance_ratio=None,
+            baseline_median_performance_ratio=Decimal("0.8000"),
+            baseline_degradation_status="STABLE",
+            baseline_degradation_percent=Decimal("0.00"),
+        )
+    )
+
+    assert result[LossCategory.SOILING].evidence_level == EvidenceLevel.NOT_DETECTED
+    assert result[LossCategory.UNEXPLAINED].evidence_level == EvidenceLevel.NOT_DETECTED
+
+
+def test_day_with_temperature_is_compared_on_the_raw_basis() -> None:
+    """E-02: a V1 comparava o PR corrigido do dia (0,80) com a linha de base e
+    escondia o déficit bruto de 10% (0,72 contra 0,80). Mesma base agora."""
+    result = _by_category(
+        _input(
+            performance_ratio=Decimal("0.7200"),
+            temperature_corrected_performance_ratio=Decimal("0.8000"),
+            baseline_median_performance_ratio=Decimal("0.8000"),
+            baseline_degradation_status="STABLE",
+            baseline_degradation_percent=Decimal("0.00"),
+        )
+    )
+
+    soiling = result[LossCategory.SOILING]
+    assert soiling.evidence_level == EvidenceLevel.POSSIBLE
+    assert soiling.estimated_loss_percent == Decimal("10.00")

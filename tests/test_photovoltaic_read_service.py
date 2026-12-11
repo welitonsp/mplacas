@@ -499,7 +499,7 @@ async def test_get_summary_returns_expected_production_when_baseline_available()
         )
         assert (
             result.expected_production.model_version
-            == "MPLACAS_EXPECTED_DAILY_PRODUCTION_V1"
+            == "MPLACAS_EXPECTED_DAILY_PRODUCTION_V2"
         )
         assert (
             result.expected_production.nature == "SEASONAL_CLEAR_SKY_P90_ENVELOPE"
