@@ -383,6 +383,11 @@ def _serialize_financial_return(result: FinancialReturnResult) -> dict[str, obje
             if result.payback_unavailable_reason is not None
             else None
         ),
+        # Mesmos campos de versão e piso do painel do investidor (F-02).
+        "calculation_versions": list(result.calculation_versions),
+        "includes_pre_correction_cycles": result.includes_pre_correction_cycles,
+        "pre_injection_fix": result.pre_injection_fix,
+        "bill_tariff_floor": result.bill_tariff_floor,
     }
 
 

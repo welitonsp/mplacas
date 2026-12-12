@@ -154,6 +154,56 @@ def effective_cycle_savings(
     return [by_month[month] for month in sorted(by_month)]
 
 
+@dataclass(frozen=True, slots=True)
+class SavingsQuality:
+    """Marcas de qualidade da economia somada (INT-AUD-2026-12, F-02).
+
+    Regra única para o painel do investidor e o ROI: as duas telas que mostram
+    economia acumulada marcam a mesma estimativa do mesmo jeito.
+    """
+
+    calculation_versions: tuple[str, ...]
+    # Ciclos calculados antes da correção 0.4.0 (injeção pelo medidor + tarifa
+    # cheia): TENDEM A SUBESTIMAR a economia.
+    pre_injection_fix: bool
+    # Ciclo sem tarifa homologada cadastrada: a economia usa o preço da fatura
+    # e é um PISO.
+    bill_tariff_floor: bool
+
+    @property
+    def includes_pre_correction_cycles(self) -> bool:
+        return self.pre_injection_fix or self.bill_tariff_floor
+
+
+def savings_quality(cycles: Sequence[CycleSavings]) -> SavingsQuality:
+    """Versões e avisos dos ciclos que ENTRAM na soma (só os que têm valor).
+
+    Ciclo sem economia não soma, então também não marca a estimativa.
+    """
+    versions: set[str] = set()
+    bill_tariff_cycles = 0
+    for cycle in cycles:
+        if cycle.value is None:
+            continue
+        report = cycle.report
+        versions.add(report.calculation_version)
+        # Ciclo 0.4.0+ calculado sem a tarifa cheia (vigência não cadastrada,
+        # ADR-080): a economia é um piso, então a estimativa fica marcada.
+        tariff_source = next(
+            (m.value for m in report.metrics if m.key == "savings_tariff_source"), None
+        )
+        if tariff_source and tariff_source != "DISTRIBUTOR_FULL_TARIFF":
+            bill_tariff_cycles += 1
+    sorted_versions = tuple(sorted(versions, key=calculation_version_tuple))
+    return SavingsQuality(
+        calculation_versions=sorted_versions,
+        pre_injection_fix=any(
+            calculation_version_tuple(v) < CORRECTED_CALCULATION_VERSION for v in sorted_versions
+        ),
+        bill_tariff_floor=bill_tariff_cycles > 0,
+    )
+
+
 async def get_investor_panel(
     session: AsyncSession,
     *,
@@ -174,31 +224,17 @@ async def get_investor_panel(
     investment = plant.investment_amount_brl
     commissioned_on = plant.commissioned_on
     commissioned_month = commissioning_month(commissioned_on)
-    savings: dict[str, Decimal] = {}
-    versions: set[str] = set()
-    bill_tariff_cycles = 0
     # Um ciclo por mês (o refaturamento mais recente vence, F-01); mês da
     # ligação e anteriores fora de tudo, inclusive versões e avisos (ADR-079).
-    for cycle in effective_cycle_savings(snapshots, commissioned_month):
-        report = cycle.report
-        value = cycle.value
-        if value is None:
-            continue
-        savings[cycle.reference_month] = value
-        versions.add(report.calculation_version)
-        # Ciclo 0.4.0+ calculado sem a tarifa cheia (vigência não cadastrada,
-        # ADR-080): a economia é um piso, então a estimativa fica marcada.
-        tariff_source = next(
-            (m.value for m in report.metrics if m.key == "savings_tariff_source"), None
-        )
-        if tariff_source and tariff_source != "DISTRIBUTOR_FULL_TARIFF":
-            bill_tariff_cycles += 1
-    sorted_versions = tuple(sorted(versions, key=calculation_version_tuple))
-    pre_injection_fix = any(
-        calculation_version_tuple(v) < CORRECTED_CALCULATION_VERSION for v in sorted_versions
-    )
-    bill_tariff_floor = bill_tariff_cycles > 0
-    pre_correction = pre_injection_fix or bill_tariff_floor
+    cycles = effective_cycle_savings(snapshots, commissioned_month)
+    savings: dict[str, Decimal] = {
+        cycle.reference_month: cycle.value for cycle in cycles if cycle.value is not None
+    }
+    quality = savings_quality(cycles)
+    sorted_versions = quality.calculation_versions
+    pre_injection_fix = quality.pre_injection_fix
+    bill_tariff_floor = quality.bill_tariff_floor
+    pre_correction = quality.includes_pre_correction_cycles
 
     def unavailable(reason: InvestorUnavailableReason, **extra: object) -> InvestorPanel:
         base: dict[str, object] = dict(

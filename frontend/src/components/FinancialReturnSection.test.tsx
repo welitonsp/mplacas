@@ -19,6 +19,10 @@ function buildAvailable(overrides: Partial<FinancialReturnResponse> = {}): Finan
     payback_projection_months: 64,
     unavailable_reason: null,
     payback_unavailable_reason: null,
+    calculation_versions: ['0.4.0'],
+    includes_pre_correction_cycles: false,
+    pre_injection_fix: false,
+    bill_tariff_floor: false,
     ...overrides,
   }
 }
@@ -205,5 +209,38 @@ describe('FinancialReturnSection', () => {
     )
     expect(screen.getAllByText('Investimento já recuperado').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Lucro sobre o investimento: 20%')).toBeInTheDocument()
+  })
+
+  // INT-AUD-2026-12, F-02: o ROI marca a estimativa como o painel "Usina × CDI".
+  it('sem marcas, não mostra aviso de estimativa', () => {
+    render(<FinancialReturnSection financialReturn={buildAvailable()} />)
+    expect(screen.queryByRole('note', { name: 'Avisos sobre o retorno do investimento' })).toBeNull()
+  })
+
+  it('com ciclo de cálculo antigo, avisa que a economia tende a ser subestimada', () => {
+    render(
+      <FinancialReturnSection
+        financialReturn={buildAvailable({ includes_pre_correction_cycles: true, pre_injection_fix: true })}
+      />
+    )
+    const note = screen.getByRole('note', { name: 'Avisos sobre o retorno do investimento' })
+    expect(note).toHaveTextContent('Estimativa preliminar')
+    expect(note).toHaveTextContent('tende a subestimar a economia')
+    expect(note.querySelector('li')).toBeNull()
+  })
+
+  it('com as duas marcas, lista os dois avisos', () => {
+    render(
+      <FinancialReturnSection
+        financialReturn={buildAvailable({
+          includes_pre_correction_cycles: true,
+          pre_injection_fix: true,
+          bill_tariff_floor: true,
+        })}
+      />
+    )
+    const note = screen.getByRole('note', { name: 'Avisos sobre o retorno do investimento' })
+    expect(note.querySelectorAll('li')).toHaveLength(2)
+    expect(note).toHaveTextContent('valor mínimo (piso)')
   })
 })

@@ -89,6 +89,8 @@ def _snapshot_payload_json(
     reference_month: str,
     savings_value: str | None,
     include_savings_metric: bool = True,
+    calculation_version: str = "0.9.0",
+    tariff_source: str | None = None,
 ) -> str:
     """Build a snapshot payload with (or without) the savings metric.
 
@@ -110,9 +112,20 @@ def _snapshot_payload_json(
                 "source": "MPLACAS_DETERMINISTIC_ENGINE",
             }
         )
+    if tariff_source is not None:
+        metrics.append(
+            {
+                "key": "savings_tariff_source",
+                "label": "Tarifa usada na economia",
+                "value": tariff_source,
+                "unit": None,
+                "nature": "ASSUMPTION",
+                "source": "MPLACAS_DETERMINISTIC_ENGINE",
+            }
+        )
     payload = {
         "schema_version": "1.0",
-        "calculation_version": "0.9.0",
+        "calculation_version": calculation_version,
         "plant_id": str(plant_id),
         "bill_id": str(bill_id),
         "reference_month": reference_month,
@@ -135,6 +148,8 @@ async def _add_snapshot(
     savings_value: str | None,
     include_savings_metric: bool = True,
     created_at=None,
+    calculation_version: str = "0.9.0",
+    tariff_source: str | None = None,
 ) -> None:
     bill_id = uuid.uuid4()
     payload_json = _snapshot_payload_json(
@@ -143,6 +158,8 @@ async def _add_snapshot(
         reference_month=reference_month,
         savings_value=savings_value,
         include_savings_metric=include_savings_metric,
+        calculation_version=calculation_version,
+        tariff_source=tariff_source,
     )
     payload_sha256 = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
     async with factory() as session:
@@ -152,7 +169,7 @@ async def _add_snapshot(
                 bill_id=bill_id,
                 reference_month=reference_month,
                 schema_version="1.0",
-                calculation_version="0.9.0",
+                calculation_version=calculation_version,
                 payload_json=payload_json,
                 payload_sha256=payload_sha256,
                 **({"created_at": created_at} if created_at is not None else {}),
@@ -471,6 +488,10 @@ def test_full_response_matches_expected_shape_with_healthy_coverage(
         "payback_projection_months": 20,
         "unavailable_reason": None,
         "payback_unavailable_reason": None,
+        "calculation_versions": ["0.9.0"],
+        "includes_pre_correction_cycles": False,
+        "pre_injection_fix": False,
+        "bill_tariff_floor": False,
     }
 
 
@@ -734,3 +755,131 @@ def test_unreadable_savings_is_left_out_instead_of_failing(
     assert body["accumulated_savings_brl"] == "100.00"
     assert body["cycles_counted"] == 1
 
+
+
+# --- INT-AUD-2026-12, F-02: o ROI marca a estimativa como o painel do investidor ---
+
+
+def _seed_roi(factory) -> tuple[uuid.UUID, uuid.UUID]:
+    return asyncio.run(_seed(factory, investment_amount_brl=Decimal("1000.00")))
+
+
+def test_roi_marks_cycles_from_before_the_savings_correction(
+    tenancy_setup, client: TestClient
+) -> None:
+    """Ciclo calculado antes da 0.4.0 subestima a economia: o ROI diz isso."""
+    factory = tenancy_setup
+    org_a, org_b = _seed_roi(factory)
+    token_a_read, _ = _tokens(org_a, org_b)
+    for month, version in (("2024-02", "0.3.0"), ("2024-03", "0.4.0")):
+        asyncio.run(
+            _add_snapshot(
+                factory,
+                plant_id=PLANT_A,
+                reference_month=month,
+                savings_value="100.00",
+                calculation_version=version,
+                tariff_source="DISTRIBUTOR_FULL_TARIFF",
+            )
+        )
+
+    body = _roi(client, token_a_read)
+
+    assert body["calculation_versions"] == ["0.3.0", "0.4.0"]
+    assert body["pre_injection_fix"] is True
+    assert body["bill_tariff_floor"] is False
+    assert body["includes_pre_correction_cycles"] is True
+    # A marca não muda o número: só diz como lê-lo.
+    assert body["accumulated_savings_brl"] == "200.00"
+
+
+def test_roi_marks_bill_price_floor_without_homologated_tariff(
+    tenancy_setup, client: TestClient
+) -> None:
+    factory = tenancy_setup
+    org_a, org_b = _seed_roi(factory)
+    token_a_read, _ = _tokens(org_a, org_b)
+    for month, source in (("2024-02", "DISTRIBUTOR_FULL_TARIFF"), ("2024-03", "BILL_TARIFF")):
+        asyncio.run(
+            _add_snapshot(
+                factory,
+                plant_id=PLANT_A,
+                reference_month=month,
+                savings_value="100.00",
+                calculation_version="0.4.0",
+                tariff_source=source,
+            )
+        )
+
+    body = _roi(client, token_a_read)
+
+    assert body["pre_injection_fix"] is False
+    assert body["bill_tariff_floor"] is True
+    assert body["includes_pre_correction_cycles"] is True
+
+
+def test_roi_and_investor_panel_mark_the_same_cycles(tenancy_setup) -> None:
+    """Regra única: mesmas versões e avisos nas duas telas, pelos mesmos ciclos."""
+    from datetime import UTC, datetime
+
+    from mplacas.intelligence.financial_return_service import get_latest_financial_return
+    from mplacas.intelligence.investor_service import effective_cycle_savings, savings_quality
+    from mplacas.reports.snapshot import MonthlyReportSnapshotRepository
+
+    factory = tenancy_setup
+    _seed_roi(factory)
+    for month, value, version, source, created in (
+        # Superado por refaturamento: versão antiga não conta.
+        ("2024-02", "90.00", "0.3.0", None, datetime(2024, 3, 5, tzinfo=UTC)),
+        ("2024-02", "100.00", "0.4.0", "DISTRIBUTOR_FULL_TARIFF", datetime(2024, 3, 9, tzinfo=UTC)),
+        # Sem economia: não soma, então também não marca.
+        ("2024-03", None, "0.2.0", "BILL_TARIFF", datetime(2024, 4, 5, tzinfo=UTC)),
+        ("2024-04", "100.00", "0.4.1", "DISTRIBUTOR_FULL_TARIFF", datetime(2024, 5, 5, tzinfo=UTC)),
+    ):
+        asyncio.run(
+            _add_snapshot(
+                factory,
+                plant_id=PLANT_A,
+                reference_month=month,
+                savings_value=value,
+                calculation_version=version,
+                tariff_source=source,
+                created_at=created,
+            )
+        )
+
+    async def _read():
+        async with factory() as session:
+            roi = await get_latest_financial_return(session, plant_id=PLANT_A)
+            snapshots = await MonthlyReportSnapshotRepository(session).list_for_plant(
+                plant_id=PLANT_A
+            )
+            return roi, savings_quality(effective_cycle_savings(snapshots, None))
+
+    roi, quality = asyncio.run(_read())
+
+    assert roi.calculation_versions == quality.calculation_versions == ("0.4.0", "0.4.1")
+    assert roi.pre_injection_fix is quality.pre_injection_fix is False
+    assert roi.bill_tariff_floor is quality.bill_tariff_floor is False
+    assert roi.cycles_counted == 2
+
+
+def test_unavailable_roi_has_no_marks(tenancy_setup, client: TestClient) -> None:
+    factory = tenancy_setup
+    org_a, org_b = asyncio.run(_seed(factory, investment_amount_brl=None))
+    token_a_read, _ = _tokens(org_a, org_b)
+    asyncio.run(
+        _add_snapshot(
+            factory,
+            plant_id=PLANT_A,
+            reference_month="2024-02",
+            savings_value="100.00",
+            calculation_version="0.3.0",
+        )
+    )
+
+    body = _roi(client, token_a_read)
+
+    assert body["unavailable_reason"] == "INVESTMENT_NOT_REGISTERED"
+    assert body["calculation_versions"] == []
+    assert body["includes_pre_correction_cycles"] is False
