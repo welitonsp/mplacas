@@ -466,6 +466,11 @@ export function ExpansionContent({
                 </Link>
                 .
               </p>
+            ) : assessment.reasons.includes('INSTALLED_POWER_CHANGED') ? (
+              <p className="text-[13px] leading-5 text-[var(--color-text-secondary)]">
+                A potência das placas mudou no período e faltam dados de alguns meses para saber de quando; o
+                tamanho da ampliação fica de fora até o período ter só meses com a potência conhecida.
+              </p>
             ) : (
               <p className="text-[13px] leading-5 text-[var(--color-text-secondary)]">
                 Faltam meses de produção medida para estimar o tamanho com segurança: temos{' '}

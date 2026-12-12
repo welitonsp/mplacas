@@ -241,6 +241,43 @@ def test_expand_without_size_when_power_or_measurement_missing() -> None:
     assert result.measured_cycles == 9
 
 
+def _with_dc(cycles: list[ExpansionCycle], dcs: list[str | None]) -> list[ExpansionCycle]:
+    from dataclasses import replace
+
+    return [
+        replace(c, dc_capacity_kwp=None if dc is None else D(dc))
+        for c, dc in zip(cycles, dcs, strict=True)
+    ]
+
+
+def test_yield_uses_each_cycle_dc_when_power_changed_inside_the_window() -> None:
+    """INT-AUD-2026-12 E-12: usina ampliada de 2,2 para 3,3 kWp no meio da
+    janela. Com a potência atual em todos os ciclos, o rendimento sairia
+    baixo (1475 × 2/3 nos 6 primeiros) e a ampliação, grande demais."""
+    cycles = _with_dc(_year(), ["2.2"] * 6 + ["3.3"] * 6)
+    result = _assess(cycles)
+    assert result.status == STATUS_EXPAND
+    assert result.reasons == ()
+    # 12 × 400 kWh ÷ (6 × 30 × 2,2 + 6 × 30 × 3,3) kWp·dia × 365 ≈ 1770.
+    assert result.yield_kwh_per_kwp_year == D("1770")
+    assert result.extra_kwp == D("0.3")
+
+
+def test_power_change_with_unknown_cycles_blocks_the_size() -> None:
+    cycles = _with_dc(_year(), [None] * 4 + ["2.2"] * 2 + ["3.3"] * 6)
+    result = _assess(cycles)
+    assert result.status == STATUS_EXPAND
+    assert result.reasons == ("INSTALLED_POWER_CHANGED",)
+    assert result.extra_kwp is None
+
+
+def test_constant_dc_matching_the_installed_power_keeps_the_formula() -> None:
+    unchanged = _assess(_with_dc(_year(), ["3.3"] * 12))
+    partial = _assess(_with_dc(_year(), [None] * 6 + ["3.3"] * 6))
+    assert unchanged.yield_kwh_per_kwp_year == D("1475")
+    assert partial.yield_kwh_per_kwp_year == D("1475")
+
+
 def test_money_unavailable_reasons() -> None:
     def reason(**changes: object) -> str | None:
         inputs = dataclasses.replace(MONEY, **changes) if changes else None  # type: ignore[arg-type]
@@ -772,3 +809,66 @@ def test_without_today_the_assessment_uses_the_plant_local_day(monkeypatch) -> N
     asyncio.run(run())
     asyncio.run(engine.dispose())
     assert seen == ["America/Manaus"]
+
+
+def test_service_takes_each_cycle_dc_from_daily_performance(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """E-12 de ponta a ponta: a potência de cada ciclo vem dos resultados
+    diários de desempenho; a usina passou de 2,2 para 3,3 kWp no meio."""
+    from mplacas.photovoltaic.db_models import DailyPvPerformanceRecord
+    from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
+    from mplacas.photovoltaic.poa import MODEL_VERSION as SOLAR_MODEL_VERSION
+
+    factory, engine = asyncio.run(_factory())
+    asyncio.run(_seed(factory, devices=1, installed_power_kwp=D("3.3")))
+    _install_fakes(monkeypatch, MONTHS)
+
+    async def seed_performance() -> None:
+        async with factory() as session:
+            for index, month in enumerate(MONTHS):
+                dc = D("2.2") if index < 6 else D("3.3")
+                session.add(
+                    DailyPvPerformanceRecord(
+                        plant_id=PLANT,
+                        observation_date=date.fromisoformat(f"{month}-15"),
+                        solar_model_version=SOLAR_MODEL_VERSION,
+                        performance_model_version=PERFORMANCE_MODEL_VERSION,
+                        climate_source="OPEN_METEO",
+                        performance_ratio_nature="TEST_PR",
+                        availability_nature="TEST_PROXY",
+                        uncertainty_percent=None,
+                        uncertainty_nature="NOT_QUANTIFIED",
+                        measured_energy_kwh=D("10"),
+                        dc_capacity_kwp=dc,
+                        poa_irradiation_kwh_m2=D("6"),
+                        final_yield_kwh_per_kwp=D("4"),
+                        reference_yield_hours=D("5"),
+                        performance_ratio=D("0.8"),
+                        temperature_corrected_performance_ratio=None,
+                        reporting_availability_ratio=D("1"),
+                        reporting_device_count=1,
+                        configured_device_count=1,
+                        reporting_capacity_kwp=dc,
+                        configured_device_capacity_kwp=dc,
+                        data_quality_status="FINAL",
+                        quality_flags=[],
+                        units_json={"performance_ratio": "ratio"},
+                        assumptions_json={},
+                    )
+                )
+            await session.commit()
+
+    asyncio.run(seed_performance())
+
+    async def run():  # type: ignore[no-untyped-def]
+        async with factory() as session:
+            return await expansion_service.get_expansion_assessment(
+                session, plant_id=PLANT, today=date(2026, 10, 25)
+            )
+
+    assessment, _context, _payback = asyncio.run(run())
+    asyncio.run(engine.dispose())
+    assert assessment.status == STATUS_EXPAND
+    assert assessment.reasons == ()
+    # 4800 kWh ÷ (181 dias × 2,2 + 184 dias × 3,3) kWp·dia × 365 ≈ 1743,
+    # não os 1455 com 3,3 kWp no ano todo.
+    assert assessment.yield_kwh_per_kwp_year == D("1743")

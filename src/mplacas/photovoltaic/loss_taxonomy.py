@@ -271,7 +271,9 @@ def _temperature(data: DailyLossTaxonomyInput) -> LossAssessment:
         level,
         _round(max(thermal_loss, Decimal(0))) if level != EvidenceLevel.NOT_DETECTED else None,
         ("STANDARD_VS_TEMPERATURE_CORRECTED_PR_DELTA",),
-        "thermal effect is modeled from daily ambient temperature and simplified NOCT",
+        # E-07: a média diária inclui a noite e a irradiância é a média das
+        # horas de sol; a célula sai mais fria do que nas horas de produção.
+        "thermal effect uses daily mean ambient (night included); thermal loss is biased low",
     )
 
 
