@@ -1,0 +1,87 @@
+# ADR-104 — Previsão da próxima fatura (INT-014)
+
+## Status
+
+Aceito (2026-12-12). Pedido do dono: "Planejar a previsão", "Tem que ser gratuitos",
+"Se for gratuito pode sim" e "Tome as decisões conforme as melhores práticas". Plano em
+`docs/PLANO_INT_014_PREVISAO.md`. Versão do modelo: `INT_014_FORECAST_V1`.
+
+## Contexto
+
+O backtesting (ADR-103) marca injeção e consumo como `NO_FORECAST_METHOD`. Ninguém dizia
+o que vem na próxima fatura nem como o saldo de créditos deve andar. As decisões do plano
+ficaram assim: começar só pela próxima fatura (o horizonte de 12 meses vem depois, quando
+houver medida de acerto); a tabela para guardar previsões é uma etapa separada, com
+migração só aditiva; mostrar kWh e saldo como números principais e o valor em reais como
+estimativa marcada, com a tarifa da última fatura.
+
+## Decisão
+
+Endpoint de leitura `GET /energy/forecast/latest?plant_id=…` (escopo `ReadPlant`,
+`Cache-Control: no-store`), calculado na hora. Sem DDL, sem escrita, sem job novo.
+
+### O ciclo previsto
+
+- Começa no dia seguinte à última leitura do medidor (fim do ciclo da última fatura
+  confirmada) e termina na leitura esperada: última leitura + mediana dos intervalos entre
+  as últimas 7 leituras.
+- Exige 3 faturas confirmadas. Se a leitura esperada passou há mais de 15 dias, a previsão
+  fica indisponível (`LATEST_BILL_MISSING`): a fatura nova não foi carregada e o ciclo seria
+  o errado. Até lá, só avisa (`EXPECTED_READING_PASSED`).
+
+### Produção (três cenários)
+
+Dia a dia, nesta ordem de fonte:
+
+1. dia passado com todos os aparelhos lendo (consolidado ou provisório): valor medido;
+2. dia passado sem leitura completa: irradiação observada gravada no banco;
+3. dia sem observação: previsão do tempo de 16 dias do Open-Meteo (inclui 7 dias para trás,
+   para cobrir o atraso do arquivo histórico);
+4. sem previsão: "normal" do período, P25/mediana/P75 da irradiação observada nos mesmos
+   dias (±7) dos anos anteriores, com pelo menos 10 amostras;
+5. sem normal: P25/mediana/P75 dos últimos 30 dias observados.
+
+Irradiação vira kWh pelo rendimento da usina como no ADR-082: kWh por kWh/m² dos últimos
+30 dias inteiramente consolidados (em até 90 dias), mínimo 5. Os cenários usam P25, mediana
+e P75 do rendimento. Dia medido é igual nos três.
+
+### Injeção, consumo e créditos
+
+- Injeção = produção × fração enviada (Σ registro do medidor ÷ Σ produção dos últimos 3
+  ciclos inteiramente medidos, até 1). Produção e injeção nunca se confundem.
+- Consumo puxado da rede, em kWh/dia × dias do ciclo: provável = mesmo mês do ano anterior
+  corrigido pela tendência (últimos 3 ciclos ÷ os mesmos 3 do ano anterior); sem os
+  ciclos do ano anterior, o mesmo mês sem correção; sem o mesmo mês, a média dos últimos 3
+  (`CONSUMPTION_NOT_SEASONAL`). Baixo e alto: menor e maior entre os candidatos.
+- Créditos: disponível = saldo da última fatura + injeção; compensado = mín(consumo,
+  disponível); saldo final = disponível − compensado; falta = consumo − compensado.
+- Pessimista = pouca produção com consumo alto; otimista = o contrário.
+
+### Valor em reais (estimativa marcada)
+
+Mesmo modelo de fatura do ADR-078: falta × tarifa cheia com tributos da última fatura +
+compensado × Fio B + iluminação pública. Sem bandeira, sem créditos não solares e sem
+custo de disponibilidade (aviso `MINIMUM_BILLING_NOT_MODELED` fica para a tela). Se o ano
+muda, o Fio B é ajustado pela parcela do art. 27 (`WIRE_B_SHARE_ADJUSTED`); depois de 2028
+não há regra e o valor fica indisponível (`WIRE_B_TRANSITION_UNKNOWN`).
+
+### Previsão do tempo (fonte gratuita)
+
+- `api.open-meteo.com/v1/forecast`, só `shortwave_radiation_sum` (MJ/m² ÷ 3,6). Sem chave
+  e sem cobrança; plano gratuito só para uso não comercial (termos conferidos em
+  12/12/2026). Dados CC BY 4.0: a resposta traz `weather_attribution` para a tela citar o
+  Open-Meteo.
+- Host acrescentado ao padrão de `MPLACAS_EXTERNAL_HTTP_ALLOWED_HOSTS` e conferido em tempo
+  de execução, como o BCB (ADR-079): fora da lista, a previsão usa só o normal do período e
+  registra `weather_forecast_egress_blocked` uma vez.
+- Uma tentativa, 8 s de limite, cache em memória de 3 h por usina e dia. Falha do provedor
+  não derruba a rota: aviso `WEATHER_FORECAST_UNAVAILABLE`.
+
+## Consequências
+
+- Antes da venda a clientes, a fonte de clima inteira (arquivo e previsão) precisa ser
+  revista para uma fonte sem restrição comercial.
+- O acerto só pode ser medido depois que as previsões forem guardadas (etapa 6 do plano,
+  PR separado com migração aditiva).
+- `cycle_service.load_window_readings` foi extraído de `load_cycle_inputs` sem mudar o que
+  ele lê; a impressão dos insumos do ciclo continua igual.

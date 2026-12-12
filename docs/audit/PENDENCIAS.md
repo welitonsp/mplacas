@@ -13,7 +13,7 @@
 3. DQ-003: tela de cadastro da potência AC comprovada em Minha usina.
 4. DQ-002: publicar a correção do cadastro (parser das marcas e data de comissionamento) no próximo deploy do backend.
 5. INT-002: tela de datas de operação. Reativações múltiplas auditadas e adiadas até o primeiro caso real; PR diário recalculado sempre sobre a DC gravada no dia; resta a taxonomia de perdas usar a AC com vigência (ver INT_002_ENERGY_INTEGRITY.md).
-6. INT-014: previsão de injeção, consumo e saldo de créditos planejada em `docs/PLANO_INT_014_PREVISAO.md` (12/12/2026); implementação espera as decisões do dono listadas no plano.
+6. INT-014: previsão da próxima fatura (produção, injeção, consumo, saldo de créditos e valor estimado) na rota `GET /energy/forecast/latest` (ADR-104, 12/12/2026). Faltam a tela na aba Dinheiro (aprovação visual do dono), a tabela para guardar previsões (PR separado, migração aditiva) e o horizonte de 12 meses (depois de medir o acerto). Antes da venda, trocar a fonte de clima por uma sem restrição comercial.
 7. Se um check obrigatório da proteção da main for renomeado ou removido, atualizar a regra junto.
 
 - Dias recuperados automaticamente (#372) recebem só a coleta; análise e alerta desses dias não são gerados (evita alertas atrasados).

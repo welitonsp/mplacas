@@ -217,13 +217,11 @@ async def analyze_confirmed_cycle(
     return analyze_cycle_inputs(inputs, expected_production_kwh=expected_production_kwh)
 
 
-async def load_cycle_inputs(
-    session: AsyncSession, *, confirmed_bill: ConfirmedBill
-) -> CycleInputs:
-    """Read immutable values once; the cache key and calculation share these inputs."""
-    bill = confirmed_bill.bill
-    window_start = bill.cycle_start - timedelta(days=REFERENCE_WINDOW_DAYS)
-    window_end = bill.cycle_end + timedelta(days=REFERENCE_WINDOW_DAYS)
+async def load_window_readings(
+    session: AsyncSession, *, plant_id: uuid.UUID, start: date, end: date
+) -> tuple[tuple[CycleEnergyReading, ...], tuple[DeviceOperatingPeriod, ...]]:
+    """Leituras diárias da usina numa janela e o período de operação de cada aparelho."""
+    window_start, window_end = start, end
     first_observed = (
         select(func.min(DailyEnergy.production_date))
         .where(DailyEnergy.device_id == Device.id, DailyEnergy.production_date <= window_end)
@@ -250,21 +248,10 @@ async def load_cycle_inputs(
                     DailyEnergy.production_date <= window_end,
                 ),
             )
-            .where(Device.plant_id == confirmed_bill.plant_id)
+            .where(Device.plant_id == plant_id)
             .order_by(Device.id, DailyEnergy.production_date)
         )
     ).all()
-    irradiation, irradiation_sources = await _irradiation_evidence_by_day(
-        session, plant_id=confirmed_bill.plant_id, start=window_start, end=window_end
-    )
-    tariff_class, _ = resolve_tariff_class(bill.tariff_class)
-    tariff = await full_tariff_without_taxes(
-        session,
-        distributor=bill.distributor,
-        cycle_start=bill.cycle_start,
-        cycle_end=bill.cycle_end,
-        tariff_class=tariff_class,
-    )
     # Roster affects calculations only on days with a reading in the window.
     # Earlier observations are equivalent once the device is already expected
     # on the first such day. Keep the fingerprint stable for unrelated backfills.
@@ -278,14 +265,39 @@ async def load_cycle_inputs(
         )
         for device_id, start, end, observed, _, _, _, _ in rows
     ))
+    readings = tuple(
+        CycleEnergyReading(device_id, production_date, energy, status, source)
+        for device_id, _, _, _, production_date, energy, status, source in rows
+        if production_date is not None and energy is not None and status is not None
+    )
+    return readings, periods
+
+
+async def load_cycle_inputs(
+    session: AsyncSession, *, confirmed_bill: ConfirmedBill
+) -> CycleInputs:
+    """Read immutable values once; the cache key and calculation share these inputs."""
+    bill = confirmed_bill.bill
+    window_start = bill.cycle_start - timedelta(days=REFERENCE_WINDOW_DAYS)
+    window_end = bill.cycle_end + timedelta(days=REFERENCE_WINDOW_DAYS)
+    readings, periods = await load_window_readings(
+        session, plant_id=confirmed_bill.plant_id, start=window_start, end=window_end
+    )
+    irradiation, irradiation_sources = await _irradiation_evidence_by_day(
+        session, plant_id=confirmed_bill.plant_id, start=window_start, end=window_end
+    )
+    tariff_class, _ = resolve_tariff_class(bill.tariff_class)
+    tariff = await full_tariff_without_taxes(
+        session,
+        distributor=bill.distributor,
+        cycle_start=bill.cycle_start,
+        cycle_end=bill.cycle_end,
+        tariff_class=tariff_class,
+    )
     return CycleInputs(
         confirmed_bill=confirmed_bill,
         operating_periods=periods,
-        readings=tuple(
-            CycleEnergyReading(device_id, production_date, energy, status, source)
-            for device_id, _, _, _, production_date, energy, status, source in rows
-            if production_date is not None and energy is not None and status is not None
-        ),
+        readings=readings,
         irradiation=tuple(sorted(irradiation.items())),
         irradiation_sources=tuple(sorted(irradiation_sources.items())),
         full_tariff=tariff,
