@@ -76,6 +76,17 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | Perdas | Classificação regravada em todos os dias do intervalo |
 | Alertas | Nenhum: o workflow não tem segredos do Telegram e não chama o envio |
 
+## Deploy do backend em produção (12/12/2026, 20h30)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dcetgqtg1s2s738mmnng`, autorizado pelo dono, commit `5746e2e` (main), status `live` |
+| Inicialização | Log do Render: `Application startup complete` 23:28:28 UTC; nenhum log de erro nem resposta 5xx desde o deploy |
+| Conteúdo novo | #402 (INT-014, ADR-104): previsão da próxima fatura em `GET /energy/forecast/latest`, previsão do tempo de 16 dias do Open-Meteo (host `api.open-meteo.com` no padrão da allowlist; o Render não define a variável) |
+| Migrations | `git diff a9d6003 5746e2e -- migrations` vazio: nenhuma DDL |
+| CI do PR | 12 verificações verdes; dois achados do Codex corrigidos no próprio PR (um ciclo por mês no refaturamento; créditos só com rateio de 100 % confirmado) |
+| Pins | Seis workflows de produção e o contrato avançados de `a9d6003` para `5746e2e` |
+
 ## Deploy do backend em produção (12/12/2026, 19h00)
 
 | Verificação | Resultado |

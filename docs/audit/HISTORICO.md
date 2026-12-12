@@ -47,3 +47,5 @@
 12/12/2026 (19h55): dono respondeu que a previsão tem de usar só fontes gratuitas. Termos do Open-Meteo conferidos e anotados no plano do INT-014: sem chave e sem cobrança, mas o plano gratuito é só para uso não comercial, o que também alcança a coleta de clima atual quando o MPlacas for vendido.
 
 12/12/2026 (20h40): dono pediu "Tome as decisões conforme as melhores práticas" sobre o plano do INT-014. Implementada a previsão da próxima fatura (ADR-104): motor puro com três cenários, previsão do tempo de 16 dias do Open-Meteo (gratuita, citada na resposta) e rota de leitura `GET /energy/forecast/latest`. Sem DDL, sem escrita e sem job novo.
+
+12/12/2026 (20h30): #402 (previsão da próxima fatura, ADR-104) mesclado e publicado no Render (`dep-dcetgqtg1s2s738mmnng`, `5746e2e`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados.
