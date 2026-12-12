@@ -27,3 +27,5 @@
 11/12/2026 (noite): #377 mesclado (`ed62dea`) — F-01 e F-09: uma regra única do ciclo que vale por mês para ROI/payback e painel do investidor. Não publicado (deploy manual pendente). F-10 registrado.
 
 11/12/2026 (noite): #376 mesclado (`bd6d7cc`). #378 (E-01/E-02, PR bruto como base única; baseline, taxonomia e expectativa V2, com semente do mês anterior na transição) aprovado pela revisão do especialista solar; E-13 registrado.
+
+11/12/2026 (21h21): deploy manual do dono, `6250949` em produção (inclui #370, #372–#374, #376–#378). Sem DDL; `/health` ok; sem erro nem 5xx nos logs. Pins avançados.
