@@ -382,16 +382,19 @@ def assess_expansion(
     dc_spread_changed = bool(known_dc) and (
         max(known_dc) - min(known_dc) > min(known_dc) * DC_CHANGE_TOLERANCE
     )
-    if all_dc_known and (
-        dc_spread_changed
-        or any(abs(dc - installed_kwp) > installed_kwp * DC_CHANGE_TOLERANCE for dc in known_dc)
-    ):
+    dc_differs_from_installed = any(
+        abs(dc - installed_kwp) > installed_kwp * DC_CHANGE_TOLERANCE for dc in known_dc
+    )
+    dc_changed = dc_spread_changed or dc_differs_from_installed
+    if all_dc_known and dc_changed:
         kwp_days = sum(
             (Decimal(c.cycle_days or 0) * (c.dc_capacity_kwp or Decimal("0")) for c in measured),
             Decimal("0"),
         )
         yield_year = production / kwp_days * _DAYS_PER_YEAR
-    elif dc_spread_changed:
+    elif dc_changed:
+        # Também quando os ciclos conhecidos concordam entre si mas não com a
+        # potência atual: os ciclos sem dado não podem entrar com a atual.
         return ExpansionAssessment(
             status=STATUS_EXPAND,
             reasons=("INSTALLED_POWER_CHANGED",),

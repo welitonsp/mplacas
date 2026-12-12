@@ -271,6 +271,16 @@ def test_power_change_with_unknown_cycles_blocks_the_size() -> None:
     assert result.extra_kwp is None
 
 
+def test_known_cycles_agreeing_on_an_older_power_also_block_the_size() -> None:
+    """Os ciclos conhecidos concordam entre si (2,2 kWp), mas a potência atual
+    é 3,3: os ciclos sem dado não podem entrar com a atual (revisão do #393)."""
+    cycles = _with_dc(_year(), [None] * 6 + ["2.2"] * 6)
+    result = _assess(cycles)
+    assert result.status == STATUS_EXPAND
+    assert result.reasons == ("INSTALLED_POWER_CHANGED",)
+    assert result.extra_kwp is None
+
+
 def test_constant_dc_matching_the_installed_power_keeps_the_formula() -> None:
     unchanged = _assess(_with_dc(_year(), ["3.3"] * 12))
     partial = _assess(_with_dc(_year(), [None] * 6 + ["3.3"] * 6))
