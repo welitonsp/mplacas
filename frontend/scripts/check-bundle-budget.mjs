@@ -115,6 +115,16 @@ const BUDGETS = [
     limitKb: 8,
   },
   {
+    // INT-014: "Próxima fatura" (ADR-104), sob demanda pela aba Dinheiro, com a
+    // própria leitura de `/energy/forecast/latest`. Medido 3,37 kB em
+    // 2026-12-12; mesma folga (~20%) das outras seções sob demanda. Sem
+    // categoria própria, caía em "demais chunks" (24,09 de 21,50 kB); nenhum
+    // teto existente alterado.
+    name: 'NextBillForecastSection',
+    match: /^NextBillForecastSection-.*\.js$/,
+    limitKb: 4,
+  },
+  {
     // Faturas de energia (importação em lote, "Confirmar todas", meses a
     // recalcular), sob demanda pelo Financeiro. Saiu do módulo em 2026-10-23,
     // quando a importação em lote levou o Financeiro a 15,09 kB (teto 15).

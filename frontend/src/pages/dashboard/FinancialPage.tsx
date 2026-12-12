@@ -36,6 +36,14 @@ const ExpansionSection = lazy(() =>
   import('../../components/ExpansionSection').then((module) => ({ default: module.ExpansionSection })),
 )
 
+// Próxima fatura (INT-014, ADR-104): chunk próprio, com a própria leitura de
+// `/energy/forecast/latest`, pelo mesmo motivo da ampliação.
+const NextBillForecastSection = lazy(() =>
+  import('../../components/NextBillForecastSection').then((module) => ({
+    default: module.NextBillForecastSection,
+  })),
+)
+
 // Aba Dinheiro (ADR-072, Etapa 3; reorganizada no ADR-083, etapa 2). Recursos:
 // `executive` (conta do ciclo, tarifas, créditos — `current_cycle.indicators` e
 // `reference_month`, que nomeia o ciclo dos números exibidos, achado F1),
@@ -178,6 +186,16 @@ export function FinancialPage() {
             referenceMonth={data.current_cycle.reference_month}
             financialReturn={financialReturn}
           />
+          <Suspense
+            fallback={
+              <div
+                className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] md:col-span-6 lg:col-span-12"
+                aria-hidden="true"
+              />
+            }
+          >
+            <NextBillForecastSection plantId={plantId} refreshKey={expansionRefresh} />
+          </Suspense>
           <Suspense
             fallback={
               <div

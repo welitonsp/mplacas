@@ -8,6 +8,7 @@ import {
   jsonResponse,
   singlePlant,
 } from '../../test/dashboardFixtures'
+import { forecastUnavailablePayload } from '../../test/forecastFixtures'
 
 // Base da API fixa para o teste. Desde a ADR-102 `env.ts` não valida mais
 // variável nenhuma (a base é sempre `/api`); o mock só torna as URLs
@@ -36,6 +37,7 @@ interface ApiMockOverrides {
   fetchInvestorPanel?: (plantId: string) => Promise<Response>
   fetchSavingsGaps?: (plantId: string) => Promise<Response>
   fetchExpansionAssessment?: (plantId: string) => Promise<Response>
+  fetchNextBillForecast?: (plantId: string) => Promise<Response>
   fetchMonthlyProductionHistory?: (plantId: string, limit?: number) => Promise<Response>
 }
 
@@ -86,6 +88,9 @@ function installApiMock(overrides: ApiMockOverrides = {}) {
     // Análise de ampliação (ADR-089), com a própria leitura.
     fetchExpansionAssessment:
       overrides.fetchExpansionAssessment ?? vi.fn(async () => jsonResponse(expansionUnavailablePayload)),
+    // Próxima fatura (INT-014), com a própria leitura.
+    fetchNextBillForecast:
+      overrides.fetchNextBillForecast ?? vi.fn(async () => jsonResponse(forecastUnavailablePayload)),
     // Conta ciclo a ciclo: histórico mensal (limite 12).
     fetchMonthlyProductionHistory:
       overrides.fetchMonthlyProductionHistory ?? vi.fn(async () => jsonResponse(cycleLedgerPayload)),
