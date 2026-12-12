@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +37,20 @@ class LossTaxonomyComputationSummary:
 
 #: Chuva diária acima disto conta como chuva de limpeza e encerra o período seco.
 CLEANING_RAIN_THRESHOLD_MM = Decimal("0.5")
+
+
+def _reference_thermal_factor(baseline: SeasonalPvBaselineRecord | None) -> Decimal | None:
+    """Efeito térmico típico gravado na linha de base (E-13); ausente nas antigas."""
+    if baseline is None or not isinstance(baseline.assumptions_json, dict):
+        return None
+    raw = baseline.assumptions_json.get("reference_thermal_factor")
+    if raw is None:
+        return None
+    try:
+        value = Decimal(str(raw))
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() and value > 0 else None
 
 
 def _consecutive_dry_days(
@@ -135,6 +149,7 @@ async def classify_and_persist_daily_losses(
             ),
             precipitation_sample_days=len(climate_rows),
             dry_days=dry_days,
+            baseline_reference_thermal_factor=_reference_thermal_factor(baseline),
         )
     )
     existing_records = {

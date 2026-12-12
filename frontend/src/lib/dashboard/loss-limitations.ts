@@ -22,6 +22,8 @@ const LIMITATION_PT: Readonly<Record<string, string>> = {
     'A chuva é só uma aproximação: não há registro de limpeza nem sensor de sujeira.',
   'rain is a proxy, no cleaning or soiling sensor; shortfall includes thermal anomaly':
     'A chuva é só uma aproximação e não há registro de limpeza nem sensor de sujeira; o déficit também inclui o efeito de o dia ter sido mais quente ou mais frio que o normal do mês.',
+  'rain is a proxy, no cleaning or soiling sensor; thermal anomaly vs reference removed':
+    'A chuva é só uma aproximação e não há registro de limpeza nem sensor de sujeira; o efeito de o dia ter sido mais quente ou mais frio que o normal do mês já foi descontado.',
   'thermal effect is modeled from daily ambient temperature and simplified NOCT':
     'O efeito do calor é estimado pela temperatura média do dia, com um modelo simplificado.',
   'thermal effect uses daily mean ambient (night included); thermal loss is biased low':

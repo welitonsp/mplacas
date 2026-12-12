@@ -82,3 +82,12 @@ As avaliações V2 ficam preservadas; a leitura mostra a V3 a partir do próximo
 Ainda na V3 (E-07), a limitação de `TEMPERATURE` declara o viés: a temperatura da célula vem da
 média ambiente do dia, que inclui a noite, e da irradiância média das horas de sol, sem vento; a
 célula e a perda térmica saem abaixo das das horas de produção.
+
+Ainda na V3 (E-13), a sujeira desconta a anomalia térmica do dia. A linha de base grava o efeito
+térmico típico dos dias da referência (mediana de PR bruto ÷ PR corrigido, em
+`assumptions_json.reference_thermal_factor`, sem mudar o esquema). O déficit da sujeira usa o PR
+corrigido do dia vezes esse fator, ou seja, o PR que o dia teria com o calor normal do mês: um dia
+claro muito quente deixa de parecer sujeira. Sem o fator (linha de base antiga ou referência sem
+temperatura) ou sem temperatura no dia, segue o déficit bruto e a limitação declara que ele inclui
+a anomalia. O desconto vale só para a sujeira; a perda sem explicação e a indisponibilidade seguem
+no déficit bruto.

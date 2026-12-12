@@ -52,6 +52,10 @@ class DailyLossTaxonomyInput:
     precipitation_sample_days: int = 0
     #: Dias secos seguidos até o dia avaliado (V3, E-08), não o total da janela.
     dry_days: int = 0
+    #: Efeito térmico típico dos dias da referência (PR bruto ÷ corrigido, V3,
+    #: E-13). Com ele, a sujeira compara o dia como se tivesse o calor normal
+    #: do mês.
+    baseline_reference_thermal_factor: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,10 +81,12 @@ def classify_daily_losses(data: DailyLossTaxonomyInput) -> tuple[LossAssessment,
         else None
     )
 
+    soiling_shortfall, thermal_removed = _soiling_shortfall(data, shortfall)
+
     communication = _communication(data)
     unavailability = _unavailability(data, shortfall)
     clipping = _clipping(data)
-    soiling = _soiling(data, shortfall, communication)
+    soiling = _soiling(data, soiling_shortfall, communication, thermal_removed=thermal_removed)
     shading = LossAssessment(
         LossCategory.SHADING,
         EvidenceLevel.NOT_ASSESSABLE,
@@ -217,10 +223,45 @@ def _clipping(data: DailyLossTaxonomyInput) -> LossAssessment:
     )
 
 
+_SOILING_LIMITATION_RAW = (
+    "rain is a proxy, no cleaning or soiling sensor; shortfall includes thermal anomaly"
+)
+_SOILING_LIMITATION_THERMAL_REMOVED = (
+    "rain is a proxy, no cleaning or soiling sensor; thermal anomaly vs reference removed"
+)
+
+
+def _soiling_shortfall(
+    data: DailyLossTaxonomyInput, shortfall: Decimal | None
+) -> tuple[Decimal | None, bool]:
+    """Déficit para a sujeira sem a anomalia térmica do dia (V3, E-13).
+
+    O PR corrigido do dia vezes o efeito térmico típico da referência é o PR
+    que o dia teria com o calor normal do mês. Um dia claro muito quente deixa
+    de parecer sujeira. Sem o fator da referência ou sem temperatura no dia,
+    segue o déficit bruto, e a limitação diz que ele inclui a anomalia.
+    """
+    factor = data.baseline_reference_thermal_factor
+    corrected = data.temperature_corrected_performance_ratio
+    median = data.baseline_median_performance_ratio
+    if (
+        factor is None
+        or factor <= 0
+        or corrected is None
+        or corrected <= 0
+        or median is None
+        or median <= 0
+    ):
+        return shortfall, False
+    return (corrected * factor / median - Decimal(1)) * Decimal(100), True
+
+
 def _soiling(
     data: DailyLossTaxonomyInput,
     shortfall: Decimal | None,
     communication: LossAssessment,
+    *,
+    thermal_removed: bool = False,
 ) -> LossAssessment:
     if data.precipitation_sample_days < 21:
         return LossAssessment(
@@ -239,8 +280,9 @@ def _soiling(
             LossCategory.SOILING,
             EvidenceLevel.POSSIBLE,
             _round(abs(shortfall)),
-            ("EXTENDED_DRY_PERIOD", "ROBUST_BASELINE_SHORTFALL"),
-            "rain is a proxy, no cleaning or soiling sensor; shortfall includes thermal anomaly",
+            ("EXTENDED_DRY_PERIOD", "ROBUST_BASELINE_SHORTFALL")
+            + (("THERMAL_ANOMALY_REMOVED",) if thermal_removed else ()),
+            _SOILING_LIMITATION_THERMAL_REMOVED if thermal_removed else _SOILING_LIMITATION_RAW,
         )
     return LossAssessment(
         LossCategory.SOILING,
