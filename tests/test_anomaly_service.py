@@ -165,7 +165,8 @@ async def test_low_irradiation_relative_to_local_median_is_diagnosed_from_loaded
 
         target_day = result.daily[-1]
         assert target_day.observation_date == date(2026, 7, 12)
-        assert target_day.assessment.level is AnomalyLevel.CRITICAL
+        # E-05: explained by low irradiation, capped at ATTENTION.
+        assert target_day.assessment.level is AnomalyLevel.ATTENTION
         codes = {diagnostic.code for diagnostic in target_day.assessment.diagnostics}
         assert "LOW_PRODUCTION_WITH_LOW_IRRADIATION" in codes
         assert "LOW_PRODUCTION_NOT_EXPLAINED_BY_LOW_IRRADIATION" not in codes
@@ -274,7 +275,8 @@ async def test_median_reaches_beyond_the_realistic_seven_day_operations_window()
         assert result.start_date == first_day
         target_day = result.daily[0]
         assert target_day.observation_date == first_day
-        assert target_day.assessment.level is AnomalyLevel.CRITICAL
+        # E-05: explained by low irradiation, capped at ATTENTION.
+        assert target_day.assessment.level is AnomalyLevel.ATTENTION
         codes = {diagnostic.code for diagnostic in target_day.assessment.diagnostics}
         assert "LOW_PRODUCTION_WITH_LOW_IRRADIATION" in codes
         assert "LOW_PRODUCTION_NOT_EXPLAINED_BY_LOW_IRRADIATION" not in codes
@@ -785,5 +787,160 @@ async def test_progressive_degradation_is_flagged_instead_of_looking_stable() ->
         # seus 30 dias anteriores. O sinal negativo consistente é o que a
         # referência antiga não produzia.
         assert all(value < 0 for value in deviations)
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_five_days_at_half_irradiation_never_exceed_attention_nor_count_streak() -> None:
+    """Aceite do E-05: cinco dias a 50% da irradiação, com produção a 40% do
+    esperado, ficam em ATTENTION e a sequência atual de anomalias é zero."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with factory() as session:
+        plant = Plant(name="Cloudy week plant", timezone="America/Sao_Paulo")
+        session.add(plant)
+        await session.flush()
+        device = Device(plant_id=plant.id, serial_number="CLOUDY-WEEK-001")
+        session.add(device)
+        await session.flush()
+
+        first_day = date(2026, 7, 8)
+        last_day = date(2026, 7, 12)
+        for offset in range(10, 0, -1):
+            sunny = first_day - timedelta(days=offset)
+            session.add(
+                DailyEnergy(
+                    device_id=device.id,
+                    production_date=sunny,
+                    energy_kwh=Decimal("10"),
+                    status=DataStatus.CONSOLIDATED,
+                )
+            )
+            session.add(
+                DailyClimateObservationRecord(
+                    plant_id=plant.id,
+                    observation_date=sunny,
+                    irradiation_kwh_m2=Decimal("6.0"),
+                    source="SYNTHETIC",
+                )
+            )
+        for offset in range(5):
+            cloudy = first_day + timedelta(days=offset)
+            session.add(
+                DailyEnergy(
+                    device_id=device.id,
+                    production_date=cloudy,
+                    energy_kwh=Decimal("4"),
+                    status=DataStatus.CONSOLIDATED,
+                )
+            )
+            session.add(
+                DailyClimateObservationRecord(
+                    plant_id=plant.id,
+                    observation_date=cloudy,
+                    irradiation_kwh_m2=Decimal("3.0"),
+                    source="SYNTHETIC",
+                )
+            )
+        await session.commit()
+
+        result = await analyze_recent_persisted_anomalies(
+            session,
+            plant_id=plant.id,
+            expected_daily_production_kwh=Decimal("10"),
+            days=5,
+            end_date=last_day,
+        )
+
+        assert result.days_analyzed == 5
+        assert result.current_streak_days == 0
+        assert result.worst_level is AnomalyLevel.ATTENTION
+        for item in result.daily:
+            assert item.assessment is not None
+            assert item.assessment.level is AnomalyLevel.ATTENTION
+            assert item.assessment.deviation_percent == Decimal("-60.0")
+            codes = {diagnostic.code for diagnostic in item.assessment.diagnostics}
+            assert codes == {"LOW_PRODUCTION_WITH_LOW_IRRADIATION"}
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_same_drop_with_normal_irradiation_stays_critical_and_counts_streak() -> None:
+    """Contraprova do E-05: a mesma queda com irradiação normal continua
+    CRITICAL e conta cinco dias na sequência."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with factory() as session:
+        plant = Plant(name="Sunny fault plant", timezone="America/Sao_Paulo")
+        session.add(plant)
+        await session.flush()
+        device = Device(plant_id=plant.id, serial_number="SUNNY-FAULT-001")
+        session.add(device)
+        await session.flush()
+
+        first_day = date(2026, 7, 8)
+        last_day = date(2026, 7, 12)
+        for offset in range(10, 0, -1):
+            sunny = first_day - timedelta(days=offset)
+            session.add(
+                DailyEnergy(
+                    device_id=device.id,
+                    production_date=sunny,
+                    energy_kwh=Decimal("10"),
+                    status=DataStatus.CONSOLIDATED,
+                )
+            )
+            session.add(
+                DailyClimateObservationRecord(
+                    plant_id=plant.id,
+                    observation_date=sunny,
+                    irradiation_kwh_m2=Decimal("6.0"),
+                    source="SYNTHETIC",
+                )
+            )
+        for offset in range(5):
+            cloudy = first_day + timedelta(days=offset)
+            session.add(
+                DailyEnergy(
+                    device_id=device.id,
+                    production_date=cloudy,
+                    energy_kwh=Decimal("4"),
+                    status=DataStatus.CONSOLIDATED,
+                )
+            )
+            session.add(
+                DailyClimateObservationRecord(
+                    plant_id=plant.id,
+                    observation_date=cloudy,
+                    irradiation_kwh_m2=Decimal("6.0"),
+                    source="SYNTHETIC",
+                )
+            )
+        await session.commit()
+
+        result = await analyze_recent_persisted_anomalies(
+            session,
+            plant_id=plant.id,
+            expected_daily_production_kwh=Decimal("10"),
+            days=5,
+            end_date=last_day,
+        )
+
+        assert result.days_analyzed == 5
+        assert result.current_streak_days == 5
+        assert result.worst_level is AnomalyLevel.CRITICAL
+        for item in result.daily:
+            assert item.assessment is not None
+            assert item.assessment.level is AnomalyLevel.CRITICAL
+            codes = {diagnostic.code for diagnostic in item.assessment.diagnostics}
+            assert codes == {"LOW_PRODUCTION_NOT_EXPLAINED_BY_LOW_IRRADIATION"}
 
     await engine.dispose()

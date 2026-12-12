@@ -201,6 +201,11 @@ def assess_daily_performance(
             )
         )
     elif low_irradiation:
+        # E-05: a drop explained by low irradiation is weather, not a fault.
+        # It stays visible as ATTENTION but never reaches ANOMALY/CRITICAL,
+        # so it neither raises an alert by itself nor extends the anomaly
+        # streak (which only counts ANOMALY/CRITICAL days).
+        level = AnomalyLevel.ATTENTION
         diagnostics.append(
             AnomalyDiagnostic(
                 code="LOW_PRODUCTION_WITH_LOW_IRRADIATION",
