@@ -129,7 +129,11 @@ async function interceptarApi(page: import('@playwright/test').Page) {
           array_azimuth_degrees: null,
           module_technology: 'MONOCRYSTALLINE_SILICON',
           commissioned_on: '2025-09-01',
-          devices: [],
+          // DQ-003: um inversor com potências declaradas, para a captura mostrar
+          // AC e DC lado a lado e o histórico de potência AC comprovada.
+          devices: [
+            { device_id: 'device-1', serial_number: 'INV-5K-0001', dc_capacity_kwp: '4.400', ac_capacity_kw: '5.000' },
+          ],
         },
         latitude: null,
         longitude: null,
@@ -155,6 +159,20 @@ async function interceptarApi(page: import('@playwright/test').Page) {
     ['**/energy/investor/latest*', investorAvailablePayload],
     ['**/energy/expansion/latest*', expansionAvailablePayload],
     ['**/energy/backtest/latest*', backtestAvailablePayload],
+    [
+      '**/devices/*/capacity-evidence',
+      [
+        {
+          id: 'evidence-1',
+          device_id: 'device-1',
+          valid_from: '2025-09-01',
+          valid_until: '2026-09-01',
+          max_ac_output_kw: '5.000',
+          evidence_ref: 'Datasheet do inversor e parecer de acesso',
+          timezone: 'America/Sao_Paulo',
+        },
+      ],
+    ],
     // Uma fatura aguardando conferência, para a captura mostrar o card
     // "Faturas de energia" do Financeiro no estado mais rico.
     [
@@ -429,6 +447,13 @@ test.describe('captura das telas', () => {
         // demanda (Suspense). Sem esperar, a captura saía com um vão vazio de
         // ~180 px no lugar delas (auditoria visual de 28/10/2026, achado 8).
         await expect(page.getByRole('heading', { name: 'Último dia contra o esperado' })).toBeVisible({ timeout: 15_000 })
+      }
+
+      if (modulo.nome === 'minha-usina') {
+        // Potência AC comprovada (DQ-003) carrega sob demanda e lê o histórico
+        // do inversor. Esperar o fim de todo esqueleto, não um texto da seção:
+        // a referência é capturada com o build base, que não tem a seção.
+        await expect(page.locator('.animate-pulse')).toHaveCount(0, { timeout: 15_000 })
       }
 
       expect(await textosPequenos(page), `texto abaixo de 12 px em ${modulo.nome}`).toEqual([])

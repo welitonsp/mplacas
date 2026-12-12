@@ -54,4 +54,29 @@ describe('plant-setup-contracts', () => {
     expect(() => parsePlantSetup({ ...valid, completed: -1 })).toThrow(/completed/)
     expect(() => parsePlantSetup({ ...valid, technical: null })).toThrow(/technical/)
   })
+
+  it('exposes each inverter with its declared DC and AC ratings (DQ-003)', () => {
+    const setup = parsePlantSetup({
+      ...valid,
+      technical: {
+        ...valid.technical,
+        devices: [{ device_id: 'd1', serial_number: 'INV', dc_capacity_kwp: '5.4', ac_capacity_kw: 5 }],
+      },
+    })
+
+    expect(setup.devices).toEqual([{ deviceId: 'd1', serialNumber: 'INV', dcCapacityKwp: '5.4', acCapacityKw: '5' }])
+    expect(setup.deviceCount).toBe(1)
+  })
+
+  it('rejects a malformed inverter instead of hiding it', () => {
+    const malformed = [
+      null,
+      { serial_number: 'INV' },
+      { device_id: 'd1', serial_number: '' },
+      { device_id: 'd1', serial_number: 'INV', ac_capacity_kw: {} },
+    ]
+    for (const device of malformed) {
+      expect(() => parsePlantSetup({ ...valid, technical: { ...valid.technical, devices: [device] } })).toThrow()
+    }
+  })
 })

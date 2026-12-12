@@ -145,6 +145,26 @@ const BUDGETS = [
     limitKb: 4.25,
   },
   {
+    // DQ-003: potência AC comprovada por inversor, carregada sob demanda em
+    // Minha usina. Medido 3,71 kB; teto com a mesma folga (~20%) do
+    // BacktestSection. Tirá-la do módulo da página baixou PlantSetupPage de
+    // 10,40 kB (acima do teto de 10,00) para 8,18 kB.
+    name: 'CapacityEvidenceSection',
+    match: /^CapacityEvidenceSection-.*\.js$/,
+    limitKb: 4.5,
+  },
+  {
+    // Contrato de Minha usina (`plant-setup-contracts`), chunk compartilhado
+    // com a Visão Geral. Saiu de "demais chunks" em 2026-12-12, por decisão do
+    // dono, quando o DQ-003 passou a ler a lista de inversores com as potências
+    // declaradas (0,86 → 0,91 kB) e a soma de "demais" chegou a 21,60 de
+    // 21,50 kB. Teto com a mesma folga (~20%) das seções sob demanda; nenhum
+    // teto existente alterado.
+    name: 'plant-setup-contracts',
+    match: /^plant-setup-contracts-.*\.js$/,
+    limitKb: 1.1,
+  },
+  {
     name: 'LoginPage',
     match: /^LoginPage-.*\.js$/,
     limitKb: 5,

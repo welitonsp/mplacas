@@ -293,3 +293,14 @@ confirmada a partir do app da marca e preenchimento automático (`autofill`).
 | Isolamento | Escrita exige ADMIN; inversor buscado com `plant_id` da usina; testes de outro inquilino e de inversor alheio já existentes |
 | Persistência | `CHECK (> 0)` em usina e inversor. Risco residual: no PostgreSQL `'NaN'::numeric > 0` é verdadeiro; todos os caminhos de escrita barram NaN na aplicação. Endurecer exigiria DDL em produção sem necessidade atual |
 | Registros existentes | Regras novas valem só na gravação; nada é reprocessado |
+
+## Incremento DQ-003 — tela de potência AC comprovada (11/12/2026)
+
+Seção "Potência AC comprovada" em Minha usina, sobre os endpoints do #364.
+
+- Por inversor: potências declaradas lado a lado, DC (placas ligadas a ele, kWp) e AC (nominal do inversor, kW), e o histórico cronológico das evidências.
+- Registro (só ADMIN; perfil de leitura vê o histórico): potência AC máxima em kW, documento que comprova, primeiro e último dia de vigência. A tela fala em último dia (inclusive) e envia `valid_until` = dia seguinte (exclusivo no backend), conversão num único ponto (`capacity-evidence-contracts.ts`).
+- Integridade: nenhum valor pré-preenchido a partir da potência nominal atual; nada é estendido a períodos passados; não há edição nem exclusão (o histórico só cresce).
+- Validação: local (valor > 0, até 3 casas, documento obrigatório, último dia não antes do primeiro, sobreposição com evidência existente) e do servidor, autoritativa: 409 sobreposição; 422 com código (`capacity_exceeds_device_ac_rating`, `capacity_exceeds_plant_ac_rating`, `capacity_implausible_for_installed_dc`) traduzido; 403 e 404.
+- Desempenho: seção carregada sob demanda (pedaço próprio, 3,71 kB; teto 4,50 kB). Sem ela no módulo, Minha usina caiu de 10,40 kB (acima do teto de 10,00 kB) para 8,18 kB.
+
