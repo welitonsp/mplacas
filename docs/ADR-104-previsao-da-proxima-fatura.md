@@ -25,7 +25,11 @@ Endpoint de leitura `GET /energy/forecast/latest?plant_id=…` (escopo `ReadPlan
 - Começa no dia seguinte à última leitura do medidor (fim do ciclo da última fatura
   confirmada) e termina na leitura esperada: última leitura + mediana dos intervalos entre
   as últimas 7 leituras.
-- Exige 3 faturas confirmadas. Se a leitura esperada passou há mais de 15 dias, a previsão
+- Uma fatura por mês: num refaturamento vale a que entrou por último (F-10).
+- Exige 3 faturas confirmadas e rateio de 100 % confirmado na última fatura, sem outro valor
+  nos últimos 3 ciclos. Com rateio ou autoconsumo remoto, parte da injeção vira crédito de
+  outras unidades e o saldo desta não fecharia: `SHARE_NOT_CONFIRMED`, a mesma regra do
+  ADR-089. Se a leitura esperada passou há mais de 15 dias, a previsão
   fica indisponível (`LATEST_BILL_MISSING`): a fatura nova não foi carregada e o ciclo seria
   o errado. Até lá, só avisa (`EXPECTED_READING_PASSED`).
 

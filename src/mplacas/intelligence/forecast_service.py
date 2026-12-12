@@ -106,6 +106,7 @@ def billing_context(bill: ConfirmedBill, savings_tariff: Decimal | None) -> Bill
         savings_tariff_brl_kwh=savings_tariff,
         wire_b_tariff_brl_kwh=data.wire_b_tariff_brl_kwh,
         public_lighting_brl=data.public_lighting_brl,
+        generation_share_percent=data.generation_share_percent,
     )
 
 
@@ -227,6 +228,7 @@ def _assemble(
             imported_kwh=bill.bill.imported_kwh,
             meter_export_kwh=bill.bill.generation_cycle_kwh,
             production_kwh=measured_by_bill.get(bill.id),
+            generation_share_percent=bill.bill.generation_share_percent,
         )
         for bill in bills
     )

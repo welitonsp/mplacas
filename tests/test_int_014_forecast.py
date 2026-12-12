@@ -85,6 +85,7 @@ def _billing(**overrides: object) -> BillingContext:
         "savings_tariff_brl_kwh": D("1.00"),
         "wire_b_tariff_brl_kwh": D("0.20"),
         "public_lighting_brl": D("30.00"),
+        "generation_share_percent": D("100"),
     }
     values.update(overrides)
     return BillingContext(**values)  # type: ignore[arg-type]
@@ -305,6 +306,20 @@ def test_wire_b_adjusts_on_year_change() -> None:
     assert result.wire_b_tariff_used_brl_kwh == D("0.250000")
 
 
+@pytest.mark.parametrize("share", [None, D("60")])
+def test_credits_need_confirmed_full_share(share: Decimal | None) -> None:
+    result = forecast_next_bill(_inputs(billing=_billing(generation_share_percent=share)))
+    assert not result.available
+    assert result.unavailable_reasons == ("SHARE_NOT_CONFIRMED",)
+
+
+def test_recent_rateio_blocks_credit_forecast() -> None:
+    cycles = list(_cycles(14))
+    cycles[-2] = replace(cycles[-2], generation_share_percent=D("50"))
+    result = forecast_next_bill(_inputs(cycles=tuple(cycles)))
+    assert result.unavailable_reasons == ("SHARE_NOT_CONFIRMED",)
+
+
 def test_credits_expiring_warning() -> None:
     result = forecast_next_bill(_inputs(billing=_billing(credits_expiring_30d_kwh=D("50"))))
     assert "CREDITS_EXPIRING" in result.warnings
@@ -413,6 +428,7 @@ def _bill(plant_id: uuid.UUID, month: str, n: int) -> UtilityBillRecord:
         tariff_without_taxes_brl_kwh=Decimal("0.700000"),
         wire_b_tariff_brl_kwh=Decimal("0.120000"),
         generation_cycle_kwh=Decimal("300"),
+        generation_share_percent=Decimal("100"),
         status=BillStatus.CONFIRMED,
         source_hash=str(n % 10) * 63 + chr(97 + n),
         reviewed_at=datetime(2026, 7, 1, tzinfo=UTC),

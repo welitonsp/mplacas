@@ -54,6 +54,7 @@ LATE_READING_TOLERANCE_DAYS = 15
 _KWH = Decimal("0.001")
 _RATIO = Decimal("0.0001")
 _BRL = Decimal("0.01")
+_FULL_SHARE = Decimal("100")
 
 
 class DaySource(StrEnum):
@@ -84,6 +85,8 @@ class PastCycle:
     # Produção do ciclo só quando inteiramente medida (sem dia estimado,
     # sem piso do medidor, sem aparelho parcial). ``None`` nos outros casos.
     production_kwh: Decimal | None
+    # Parcela da geração que fica nesta unidade (rateio, ADR-089).
+    generation_share_percent: Decimal | None = None
 
     @property
     def days(self) -> int:
@@ -102,6 +105,8 @@ class BillingContext:
     savings_tariff_brl_kwh: Decimal | None
     wire_b_tariff_brl_kwh: Decimal | None
     public_lighting_brl: Decimal
+    # Só 100 % confirmado na última fatura permite somar a injeção ao saldo.
+    generation_share_percent: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +345,13 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
     cycles = tuple(sorted(inputs.cycles, key=lambda c: c.cycle_end))
     if len(cycles) < MINIMUM_CYCLES or inputs.billing is None:
         return _unavailable("INSUFFICIENT_BILLS")
+    shares = [cycle.generation_share_percent for cycle in cycles[-RECENT_CYCLES:]]
+    if inputs.billing.generation_share_percent != _FULL_SHARE or any(
+        share is not None and share != _FULL_SHARE for share in shares
+    ):
+        # Rateio ou autoconsumo remoto: parte da injeção vira crédito de outras
+        # unidades, e o saldo desta não fecharia (mesma regra do ADR-089).
+        return _unavailable("SHARE_NOT_CONFIRMED")
     last = cycles[-1]
     start = last.cycle_end + timedelta(days=1)
     reading = expected_reading_date(cycles)
