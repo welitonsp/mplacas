@@ -37,3 +37,5 @@
 12/12/2026 (14h08): #385 (E-04, `e469989`) e #386 (E-05, `06f3547`) mesclados e publicados no Render a pedido do dono (`dep-dcenujek1f9s73auitt0`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados. Com isso todos os P1 da INT-AUD-2026-12 estão em produção.
 
 12/12/2026 (16h00): P2 da INT-AUD-2026-12 mesclados (#388, #389, #391, #392, #393, #394, #395; junto #371, #375 e #390) e publicados no Render a pedido do dono (`dep-dcepj3mgekts73ckloig`, `f2ca143`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados. Resta o E-06, que depende de decisão do dono.
+
+12/12/2026 (19h00): E-06 mesclado (#397) e publicado no Render a pedido do dono (`dep-dces3unf3r2c73ercu3g`, `a9d6003`): modelo solar V2 com a correlação diária de Erbs. Sem DDL. Pins avançados. O dono autorizou recalcular cerca de um ano de histórico sem alertas.
