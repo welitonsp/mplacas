@@ -758,3 +758,37 @@ async def test_resolve_expected_daily_production_reason_incomplete_inputs() -> N
         assert result.unavailable_reason == INCOMPLETE_EXPECTATION_INPUTS_REASON
         assert result.reference_complete_on is None
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_get_latest_baseline_reason_device_capacity_missing() -> None:
+    """E-04: dias FINAL sem disponibilidade (DC dos inversores ausente) não são
+    'sem histórico': o motivo aponta o cadastro."""
+    factory, engine = await _factory()
+    async with factory() as session:
+        plant = Plant(name="Plant", timezone="America/Sao_Paulo")
+        session.add(plant)
+        await session.flush()
+        session.add_all(
+            [
+                _performance_row(
+                    plant_id=plant.id,
+                    observation_date=date(2026, 1, 1) + timedelta(days=offset),
+                    reporting_availability_ratio=None,
+                )
+                for offset in range(3)
+            ]
+        )
+        await session.commit()
+
+        with pytest.raises(PhotovoltaicBaselineNotFoundError) as excinfo:
+            await get_latest_baseline(session, plant_id=plant.id, today=date(2026, 6, 1))
+        assert excinfo.value.reason == "DEVICE_CAPACITY_MISSING"
+        assert excinfo.value.reference_complete_on is None
+
+        resolution = await resolve_expected_daily_production(
+            session, plant_id=plant.id, today=date(2026, 6, 1)
+        )
+        assert resolution.expected is None
+        assert resolution.unavailable_reason == "DEVICE_CAPACITY_MISSING"
+    await engine.dispose()

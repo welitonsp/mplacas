@@ -91,6 +91,32 @@ def test_availability_is_unknown_without_per_device_capacity() -> None:
     )
 
 
+def test_single_inverter_without_capacity_assumes_the_plant_dc() -> None:
+    """E-04: inversor único sem DC usa a DC da usina, como premissa declarada."""
+    result = calculate_daily_performance(
+        _input(_device("A", capacity=None, energy="40.000"))
+    )
+
+    assert result.reporting_availability_ratio == Decimal("1")
+    assert result.configured_device_capacity_kwp == Decimal("10.000")
+    assert result.reporting_capacity_kwp == Decimal("10.000")
+    assert result.data_quality_status == "FINAL"
+    assert "SINGLE_DEVICE_CAPACITY_ASSUMED_FROM_PLANT" in result.quality_flags
+    assert (
+        "REPORTING_AVAILABILITY_UNAVAILABLE_MISSING_DEVICE_CAPACITY"
+        not in result.quality_flags
+    )
+
+
+def test_single_inverter_with_its_own_capacity_keeps_it() -> None:
+    result = calculate_daily_performance(
+        _input(_device("A", capacity="9.000", energy="40.000"))
+    )
+
+    assert result.configured_device_capacity_kwp == Decimal("9.000")
+    assert "SINGLE_DEVICE_CAPACITY_ASSUMED_FROM_PLANT" not in result.quality_flags
+
+
 def test_provisional_energy_keeps_pr_but_marks_quality() -> None:
     result = calculate_daily_performance(
         _input(_device("A", status="PROVISIONAL"), _device("B"))
