@@ -24,7 +24,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 | INT-002 | Parcial; #348 |
 | INT-003 | Parcial; #349–352 |
 | DQ-001 | Entrega incremental #349; revalidar |
-| DQ-002 | Implementado, aguardando deploy: inventário de 10 entradas, não finitos em fatura/ANEEL/BCB (#357) e cadastro de usina/inversor auditado (parser das marcas e data de comissionamento corrigidos; ver INT-003_DATA_GOVERNANCE.md) |
+| DQ-002 | Em produção (`6250949`, 11/12/2026): inventário de 10 entradas, não finitos em fatura/ANEEL/BCB (#357) e cadastro de usina/inversor auditado (parser das marcas e data de comissionamento corrigidos; ver INT-003_DATA_GOVERNANCE.md) |
 | DQ-003 | Parcial: cadastro administrativo por API com validação de unidade e consistência (#364); calibração só com evidência comprovada (o banco de produção não foi consultado para confirmar se há alguma). Tela de cadastro a construir |
 | DQ-004 | Concluído no código: relatórios novos gravam a linhagem (#359) e as exportações PDF/Excel/CSV a exibem (#363). Snapshots anteriores seguem sem linhagem por imutabilidade (decisão). Operacional pendente: deploy do backend |
 | DQ-005 | Parcial avançado; varredura de todos os consumidores de energia diária feita, única exceção corrigida no #360. Sem SQL textual sobre energia diária em `src/`. Resta a calibração por capacidade histórica (DQ-003) |
@@ -35,7 +35,7 @@ Legenda: histórico = informado em auditoria anterior, não revalidado; parcial 
 
 Classificação: **Concluído** = código na main, testes e CI aprovados e já em produção;
 **Concluído no código** = na main com CI aprovado, mas ainda não publicado no backend
-(produção roda `9cf21cd` desde 11/12/2026); **Parcial**; **Bloqueado** = depende de decisão ou acesso
+(produção roda `6250949` desde 11/12/2026, 21h21); **Parcial**; **Bloqueado** = depende de decisão ou acesso
 do dono; **Pendente**. Nada que esteja só na main é dado como concluído operacionalmente.
 
 | Item | Classificação | Entrega | Evidência objetiva |
@@ -43,11 +43,11 @@ do dono; **Pendente**. Nada que esteja só na main é dado como concluído opera
 | MPL-001 Deployment 502/503 | Concluído | histórico | Smokes do deploy frontend 11/12 (`/api/health` 200 JSON, refresh pelo proxy); `/ready` de produção com `database_ready: true` |
 | MPL-002 Proteção da main | Concluído | regra criada pelo dono; #358 (`d4a5564`) | API `branches/main/protection`: 9 checks obrigatórios, `enforce_admins`, sem push forçado; PR #358 bloqueado até o CI passar |
 | MPL-003, 005–013 | Concluído | histórico | Código e testes revalidados (145 testes focados, CI da main); ver linhas acima |
-| MPL-004 Cache | Implementado, aguardando deploy | #335 (`295f5a5`) + PR MPL-004 | Escopo recuperado; revalidado; `no-store` padrão. Navegador guarda só preferências, nenhum dado da API |
+| MPL-004 Cache | Em produção (`6250949`) | #335 (`295f5a5`) + PR MPL-004 | Escopo recuperado; revalidado; `no-store` padrão. Navegador guarda só preferências, nenhum dado da API |
 | INT-001 Lista de 22 achados | Encerrado como indisponível | — | Original não localizado (commits, PRs, branches, projeto, conversas). Auditoria nova INT-AUD-2026-12 em andamento: correções por PR, prioridade P1 |
 | INT-002 Integridade energética | Parcial | #348 e incrementos (`docs/INT_002_ENERGY_INTEGRITY.md`) | Em produção desde `ed322d7`. Restam reativações múltiplas, mudança histórica de potência e tela de datas de operação |
 | INT-003 / DQ-001 | Parcial | #349 | Contrato `INT_003_V1` e leitura de completude; não revalidado nesta sessão |
-| DQ-002 Inventário de entradas | Implementado, aguardando deploy | #357 (`8560d52`) | Inventário de 10 entradas (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB; #357 em produção desde `9cf21cd`; auditoria do cadastro em PR próprio (aguarda deploy). Risco residual: NaN não barrado pelo CHECK do banco, só pela aplicação |
+| DQ-002 Inventário de entradas | Em produção (`6250949`) | #357 (`8560d52`) | Inventário de 10 entradas (AUDITORIA_INTELIGENCIA.md); não finitos fechados em fatura/ANEEL/BCB; #357 em produção desde `9cf21cd`; auditoria do cadastro em PR próprio (aguarda deploy). Risco residual: NaN não barrado pelo CHECK do banco, só pela aplicação |
 | DQ-003 Capacidade AC | Parcial | #364 (`0f23eb4`) | Cadastro ADMIN por API com validação de unidade/consistência (422 com código); tela bloqueada pela política visual; produção não consultada sobre evidências existentes. Em produção desde `9cf21cd` |
 | DQ-004 Linhagem | Concluído no código | #359 (`0e1ca4c`), #363 (`333ecf7`) | Relatórios novos gravam `DQ_004_V1`; PDF/Excel/CSV exibem; antigos byte a byte iguais. Em produção desde `9cf21cd` |
 | DQ-005 Cobertura transversal | Concluído no código | #360 (`4d3e100`) | Varredura de todos os consumidores; única exceção corrigida; sem SQL textual sobre energia. Calibração depende de dados do DQ-003. Em produção desde `9cf21cd` |

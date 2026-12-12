@@ -64,6 +64,19 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
 
+## Deploy do backend em produção (11/12/2026, 21h21)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dce96r5bedkc73en2vr0`, manual pelo dono, commit `6250949` (main), status `live`; anterior `9cf21cd` desativado |
+| Conteúdo novo | #370 (DQ-002), #372 (recuperação de coleta), #373 (INT-002 potência histórica), #374 (MPL-004), #376 (docs), #377 (F-01/F-09), #378 (E-01/E-02) |
+| Migrations | `git diff 9cf21cd 6250949` sem arquivo de migration: nenhuma DDL (versões novas da baseline/taxonomia/expectativa usam colunas existentes) |
+| Inicialização | Log do Render: `Application startup complete` 00:21:51 UTC; instância anterior encerrada sem erro |
+| `/health` | `status ok`, versão 0.5.0 |
+| Logs | Nenhum log de erro e nenhuma resposta 5xx desde o deploy (consulta às 00:22 UTC) |
+| Pins | Oito workflows de produção e o contrato avançados de `9cf21cd` para `6250949` |
+| Pendente de observação | Primeira rodada diária após o deploy: semente da baseline V2 (log `seasonal_baseline_bootstrap`) e recuperação de dias faltantes (#372) |
+
 ## Deploy do backend em produção (11/12/2026, 16h27)
 
 | Verificação | Resultado |

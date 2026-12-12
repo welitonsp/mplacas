@@ -1,4 +1,4 @@
-# Pendências e próxima ação (atualizado em 11/12/2026, main `9cf21cd`, em produção)
+# Pendências e próxima ação (atualizado em 11/12/2026, main `6250949`, em produção)
 
 ## Exigem ação ou decisão do dono
 
@@ -6,7 +6,7 @@
 
 ## Técnicas, executáveis depois das decisões acima
 
-- INT-AUD-2026-12: F-01 e F-09 mesclados (#377, não publicados). Restam P1 E-01 a E-05 e F-02 (E-01/E-02 corrigidos no #378; E-13 registrado), depois os P2 (ver `INT_AUD_2026_12.md`).
+- INT-AUD-2026-12: F-01, F-09, E-01 e E-02 em produção (`6250949`). Restam P1 E-01 a E-05 e F-02 (E-13 registrado), depois os P2 (ver `INT_AUD_2026_12.md`).
 
 3. DQ-003: tela de cadastro da potência AC comprovada em Minha usina.
 4. DQ-002: publicar a correção do cadastro (parser das marcas e data de comissionamento) no próximo deploy do backend.
