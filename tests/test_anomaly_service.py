@@ -944,3 +944,49 @@ async def test_same_drop_with_normal_irradiation_stays_critical_and_counts_strea
             assert codes == {"LOW_PRODUCTION_NOT_EXPLAINED_BY_LOW_IRRADIATION"}
 
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_without_end_date_today_is_the_plant_local_day(monkeypatch) -> None:
+    """E-10: sem `end_date`, a janela termina no "hoje" do fuso da usina."""
+    import mplacas.intelligence.anomaly_service as anomaly_service
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    seen: list[str | None] = []
+
+    def fake_local_today(timezone: str | None, **_: object) -> date:
+        seen.append(timezone)
+        return date(2026, 7, 12)
+
+    monkeypatch.setattr(anomaly_service, "plant_local_today", fake_local_today)
+
+    async with factory() as session:
+        plant = Plant(name="Synthetic plant", timezone="America/Manaus")
+        session.add(plant)
+        await session.flush()
+        device = Device(plant_id=plant.id, serial_number="SYNTHETIC-E10-001")
+        session.add(device)
+        await session.flush()
+        session.add(
+            DailyEnergy(
+                device_id=device.id,
+                production_date=date(2026, 7, 12),
+                energy_kwh=Decimal("9"),
+                status=DataStatus.CONSOLIDATED,
+            )
+        )
+        await session.commit()
+
+        result = await analyze_recent_persisted_anomalies(
+            session,
+            plant_id=plant.id,
+            expected_daily_production_kwh=Decimal("10"),
+            days=1,
+        )
+
+    assert seen == ["America/Manaus"]
+    assert result.end_date == date(2026, 7, 12)
+    await engine.dispose()

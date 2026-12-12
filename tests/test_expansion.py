@@ -750,3 +750,25 @@ def test_payback_evaluated_in_december_starts_from_next_year_wire_b() -> None:
     assert december.lifetime_savings_brl is not None and november.lifetime_savings_brl is not None
     ratio = december.lifetime_savings_brl / november.lifetime_savings_brl
     assert D("0.97") < ratio < D("1.03")
+
+
+def test_without_today_the_assessment_uses_the_plant_local_day(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """F-03: sem `today`, a ampliação usa a data no fuso da usina."""
+    factory, engine = asyncio.run(_factory())
+    asyncio.run(_seed(factory, devices=1, timezone="America/Manaus"))
+    _install_fakes(monkeypatch, ["2026-08", "2026-09"])
+    seen: list[str | None] = []
+
+    def fake_local_today(timezone, **_):  # type: ignore[no-untyped-def]
+        seen.append(timezone)
+        return date(2026, 10, 25)
+
+    monkeypatch.setattr(expansion_service, "plant_local_today", fake_local_today)
+
+    async def run():  # type: ignore[no-untyped-def]
+        async with factory() as session:
+            return await expansion_service.get_expansion_assessment(session, plant_id=PLANT)
+
+    asyncio.run(run())
+    asyncio.run(engine.dispose())
+    assert seen == ["America/Manaus"]

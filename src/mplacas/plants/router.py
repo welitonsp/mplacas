@@ -266,7 +266,9 @@ async def update_plant_expansion_proposal(
         except PlantNotFoundError:
             raise _plant_not_found() from None
 
-        await service.update_expansion_proposal(plant, payload, today=date.today())
+        await service.update_expansion_proposal(
+            plant, payload, today=plant_local_today(plant.timezone)
+        )
         await AuditEventRepository(session).record(
             request,
             action="plant.expansion_proposal_updated",

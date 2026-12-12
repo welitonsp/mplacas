@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.read_repository import ConfirmedBillReadRepository
+from mplacas.core.plant_time import plant_local_today
 from mplacas.core.authorization import UNRESTRICTED_PLANT_SCOPE, PlantScope
 from mplacas.db.models import Device, Plant
 from mplacas.intelligence.expansion import (
@@ -84,7 +85,7 @@ async def get_expansion_assessment(
     session: AsyncSession,
     *,
     plant_id: uuid.UUID,
-    today: date,
+    today: date | None = None,
     plant_scope: PlantScope = UNRESTRICTED_PLANT_SCOPE,
     bcb_client: BcbSgsClient | None = None,
 ) -> tuple[ExpansionAssessment, tuple[str, ...], ExpansionPayback]:
@@ -98,6 +99,9 @@ async def get_expansion_assessment(
     plant = await session.get(Plant, plant_id)
     if plant is None:
         raise ExpansionPlantNotFoundError("plant not found")
+    # E-10/F-03: "hoje" é a data no fuso da usina, não a do processo.
+    if today is None:
+        today = plant_local_today(plant.timezone)
     devices = (await session.scalars(select(Device).where(Device.plant_id == plant_id))).all()
 
     history = await load_monthly_production_history(
