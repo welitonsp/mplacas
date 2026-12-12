@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import os
 import uuid
 from datetime import datetime
 
@@ -119,13 +118,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "_handle_collect_climate": _handle_collect_climate,
         "_handle_import_tariffs": _handle_import_tariffs,
         "_handle_rotate_provider_secrets": _handle_rotate_provider_secrets,
-        "_handle_meter_readings": _handle_meter_readings,
         "_handle_drain_collection": _handle_drain_collection,
         "_handle_drain_report_exports": _handle_drain_report_exports,
         "_handle_retention": _handle_retention,
         "_handle_daily_digest": _handle_daily_digest,
         "_handle_operational_watchdog": _handle_operational_watchdog,
-        "_handle_provider_claims_report": _handle_provider_claims_report,
         "_handle_purge_discontinued_plants": _handle_purge_discontinued_plants,
     })
 
@@ -189,11 +186,6 @@ def _handle_collect(args: argparse.Namespace) -> int:
     return 0
 
 
-def _handle_meter_readings(_args: argparse.Namespace) -> int:
-    asyncio.run(run_meter_readings())
-    return 0
-
-
 def _handle_drain_collection(_args: argparse.Namespace) -> int:
     asyncio.run(run_collection_drain())
     return 0
@@ -219,23 +211,6 @@ def _handle_operational_watchdog(_args: argparse.Namespace) -> int:
     return 0
 
 
-def _handle_provider_claims_report(args: argparse.Namespace) -> int:
-    # Relatório, não verificação: sai 0 com ou sem achados.
-    # No GitHub Actions o log é público: lá, sempre só os totais.
-    totals_only = args.totals_only or os.environ.get("GITHUB_ACTIONS") == "true"
-    try:
-        text = asyncio.run(run_provider_claims_report(totals_only=totals_only, apply=args.apply))
-    except Exception as exc:
-        if not totals_only:
-            raise
-        # Log público (GitHub Actions): só o tipo do erro. A mensagem de uma
-        # falha de conexão traz o endereço do banco.
-        print(f"error: {type(exc).__name__}")
-        return 1
-    print(text)
-    return 0
-
-
 def _handle_purge_discontinued_plants(args: argparse.Namespace) -> int:
     # Saída sempre só com contagens; falhas pelo caminho público de main().
     if args.apply and args.confirm_plant_count is None:
@@ -255,18 +230,6 @@ async def run_purge_discontinued_plants(
     return await providers.run_purge_discontinued_plants(
         apply=apply,
         confirm_plant_count=confirm_plant_count,
-        SessionFactory=SessionFactory,
-        set_platform_context=set_platform_context,
-    )
-
-
-async def run_provider_claims_report(
-    *, now: datetime | None = None, totals_only: bool = False, apply: bool = False
-) -> str:
-    return await providers.run_provider_claims_report(
-        now=now,
-        totals_only=totals_only,
-        apply=apply,
         SessionFactory=SessionFactory,
         set_platform_context=set_platform_context,
     )
@@ -311,15 +274,6 @@ async def run_collection(
         run_solar_collection=run_solar_collection,
         _record_provider_outcome=_record_provider_outcome,
         _missing_collection_days=missing_collection_days,
-    )
-
-
-async def run_meter_readings(*, now: datetime | None = None) -> None:
-    await collection.run_meter_readings(
-        now=now,
-        SessionFactory=SessionFactory,
-        set_platform_context=set_platform_context,
-        logger=logger,
     )
 
 

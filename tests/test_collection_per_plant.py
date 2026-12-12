@@ -379,49 +379,6 @@ async def test_task_of_a_plant_that_lost_its_connection_is_retried_then_failed(m
     assert await _devices_by_plant(factory) == {}
 
 
-async def test_each_brand_records_its_own_provider_and_source(monkeypatch) -> None:
-    """ADR-092: NEPViewer e Growatt lado a lado, cada uma com a sua marca gravada."""
-    from mplacas.db.models import DailyEnergy as EnergyRow
-
-    factory = await _factory()
-    await _connect(factory, PLANT_A, "casa@example.com")
-    await _connect(factory, PLANT_B, "sitio-growatt", provider="GROWATT")
-    seen: list[str] = []
-    brands: dict[str, str] = {}
-    _patch(
-        monkeypatch,
-        factory,
-        {
-            "casa@example.com": AccountProvider(["SN-1"]),
-            # Mesmo número em marcas diferentes não colide.
-            "sitio-growatt": AccountProvider(["SN-1"]),
-        },
-        seen,
-        brands,
-    )
-
-    await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
-
-    assert brands == {"casa@example.com": "NEPVIEWER", "sitio-growatt": "GROWATT"}
-    async with factory() as session:
-        rows = (
-            await session.execute(
-                select(Device.plant_id, Device.provider, EnergyRow.source).join(
-                    EnergyRow, EnergyRow.device_id == Device.id
-                )
-            )
-        ).all()
-    assert sorted((str(p), prov, src) for p, prov, src in rows) == sorted(
-        [
-            (str(PLANT_A), "NEPVIEWER", "NEPVIEWER_V2"),
-            (str(PLANT_B), "GROWATT", "GROWATT_CLASSIC"),
-        ]
-    )
-
-
-# --- Recuperação de dias sem coleta (rodada atrasada/descartada pelo agendador) ---
-
-
 async def _plant_days(factory, plant_id: uuid.UUID) -> set[date]:
     async with factory() as session:
         return set(
@@ -614,32 +571,3 @@ async def test_failed_catch_up_day_goes_to_the_retry_queue(monkeypatch) -> None:
     assert (DAY - timedelta(days=1)).isoformat() in queued
 
 
-async def test_growatt_token_connection_is_not_caught_up(monkeypatch) -> None:
-    """ADR-098: o token Growatt não serve histórico por dia; recuperar só gastaria chamadas."""
-    from datetime import timedelta
-
-    from mplacas.providers.accounts import GROWATT_TOKEN
-
-    factory = await _factory()
-    await _connect(factory, PLANT_A, "casa@example.com", provider=GROWATT_TOKEN)
-    async with factory() as session:
-        device = Device(plant_id=PLANT_A, provider=GROWATT_TOKEN, serial_number="GW-1")
-        session.add(device)
-        await session.flush()
-        session.add(
-            DailyEnergyRow(
-                device_id=device.id,
-                production_date=DAY - timedelta(days=3),
-                energy_kwh=Decimal("9"),
-            )
-        )
-        await session.commit()
-    provider = RecordingProvider(["GW-1"])
-    _patch(monkeypatch, factory, {"casa@example.com": provider}, [])
-
-    try:
-        await cloud_jobs.run_collection(target_date=DAY.isoformat(), now=NOW)
-    except Exception:  # noqa: BLE001 - o caminho do medidor não é o assunto aqui
-        pass
-
-    assert all(day >= DAY for day in provider.requested)

@@ -4,7 +4,6 @@ import { AUTO_FILL_LABELS } from '../lib/dashboard/onboarding-contracts'
 import {
   brandLabel,
   parseProviderAccount,
-  isGrowatt,
   providerAccountErrorMessage,
   type ProviderAccount,
 } from '../lib/dashboard/provider-account-contracts'
@@ -18,9 +17,7 @@ import { SectionTitle } from './SectionTitle'
 // da usina todo dia. Regras de segurança (skill secret-safe-ui):
 // - a senha só existe no estado deste componente, nunca em storage, URL ou log;
 // - o campo nunca vem preenchido e é limpo depois de salvar;
-// - o cliente digita o mesmo usuário e senha do app NEPViewer do celular (a
-//   integração Growatt foi encerrada: conexão Growatt que ainda existe aparece
-//   com o estado de hoje, mas sem "Trocar senha ou conta");
+// - o cliente digita o mesmo usuário e senha do app NEPViewer do celular;
 // - o servidor confere a conta no fabricante antes de guardar e nunca devolve
 //   login completo nem senha — a tela mostra só a dica mascarada.
 
@@ -66,9 +63,7 @@ function StatusSummary({ account }: { account: ProviderAccount }) {
       </p>
       <p className="mt-1 text-[13px] leading-5 text-[var(--color-text-secondary)]">
         {account.status === 'FALHA'
-          ? isGrowatt(account.provider)
-            ? `A leitura de ${lastFailure ?? 'hoje'} não deu certo.`
-            : `A leitura de ${lastFailure ?? 'hoje'} não deu certo. Se a senha mudou no aplicativo ${brandLabel(account.provider)}, informe a nova abaixo.`
+          ? `A leitura de ${lastFailure ?? 'hoje'} não deu certo. Se a senha mudou no aplicativo ${brandLabel(account.provider)}, informe a nova abaixo.`
           : lastSuccess
             ? `Última leitura em ${lastSuccess}.`
             : 'A primeira leitura acontece na próxima coleta, de madrugada.'}
@@ -151,10 +146,7 @@ export function ProviderConnectionSection({
 
   const account = resource.data
   const connected = account != null && account.status !== 'SEM_CONEXAO'
-  // Conexão Growatt ainda ativa: a marca não aceita mais conexão nova, então
-  // não há troca de senha/conta (seria reconectar numa marca encerrada).
-  const growatt = connected && isGrowatt(account.provider)
-  const canReplace = connected && !growatt
+  const canReplace = connected
   const showForm = account != null && (!connected || (editing && canReplace))
 
   async function handleRefreshProfile() {
@@ -259,19 +251,15 @@ export function ProviderConnectionSection({
                         Trocar senha ou conta
                       </button>
                     )}
-                    {/* Growatt desativada: o backend recusa reler (409), então nem
-                        oferece. */}
-                    {!growatt && (
-                      <button
-                        type="button"
-                        className={SECONDARY_BUTTON}
-                        onClick={handleRefreshProfile}
-                        disabled={refreshing}
-                        aria-busy={refreshing}
-                      >
-                        {refreshing ? 'Buscando...' : 'Buscar dados da usina na marca'}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className={SECONDARY_BUTTON}
+                      onClick={handleRefreshProfile}
+                      disabled={refreshing}
+                      aria-busy={refreshing}
+                    >
+                      {refreshing ? 'Buscando...' : 'Buscar dados da usina na marca'}
+                    </button>
                     {!confirmingRemoval && (
                       <button
                         type="button"
@@ -290,10 +278,7 @@ export function ProviderConnectionSection({
               {confirmingRemoval && (
                 <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--color-border)] px-3 py-3">
                   <p className="text-sm text-[var(--color-text-primary)]">
-                    Desconectar apaga a senha guardada e a produção deixa de ser buscada.
-                    {growatt &&
-                      ' A Growatt não aceita mais conexão nova: depois de desconectar, não será possível reconectar.'}{' '}
-                    Confirma?
+                    Desconectar apaga a senha guardada e a produção deixa de ser buscada. Confirma?
                   </p>
                   <div className="flex gap-2">
                     <button

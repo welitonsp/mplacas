@@ -65,18 +65,10 @@ export const PROVIDER_BRANDS: ReadonlyArray<{
   app: string
 }> = [{ value: 'NEPVIEWER', label: 'NEPViewer', app: 'NEPViewer' }]
 
-// Nome das marcas que a API ainda pode devolver numa conexão existente. Uma
-// usina conectada pela Growatt continua informando `GROWATT`/`GROWATT_TOKEN`
-// até o operador desativar a conexão; a tela mostra o nome, mas não oferece
-// reconectar nela.
+// Nome das marcas que a API pode devolver numa conexão. Só NEPViewer: a
+// Growatt saiu de vez (ADR-101) e nenhuma conexão dela existe mais.
 const PROVIDER_LABELS: Readonly<Record<string, string>> = {
   NEPVIEWER: 'NEPViewer',
-  GROWATT: 'Growatt',
-  GROWATT_TOKEN: 'Growatt',
-}
-
-export function isGrowatt(provider: string | null | undefined): boolean {
-  return provider === 'GROWATT' || provider === 'GROWATT_TOKEN'
 }
 
 export function brandLabel(provider: string | null | undefined): string {

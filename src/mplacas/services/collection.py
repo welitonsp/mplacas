@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mplacas.data_quality import DataQualityError, require_decimal, validate_daily_energy
-from mplacas.db.models import DailyEnergy, DataStatus, Device, MeterReading, Plant
+from mplacas.data_quality import DataQualityError, validate_daily_energy
+from mplacas.db.models import DataStatus, Device, Plant
 from mplacas.db.repositories.daily_energy import DailyEnergyRepository
 from mplacas.providers.accounts import family_members
 from mplacas.providers.base import ProviderSchemaError, SolarProvider
@@ -138,85 +138,6 @@ class SolarCollectionService:
             devices_seen=len(devices),
             records_received=received,
             records_changed=changed,
-        )
-
-    async def record_meter_totals(
-        self,
-        *,
-        plant_id: uuid.UUID,
-        totals: dict[str, Decimal],
-        covered_date: date,
-    ) -> CollectionResult:
-        """Guarda o total que fecha ``covered_date`` e deriva a produção dele (ADR-098).
-
-        ``covered_date`` é o dia já encerrado pelo sol quando o total foi lido
-        (``collection.meter.covered_date``). Com o total que fechou a véspera,
-        a diferença é a produção de ``covered_date``. Nada é inventado: sem a
-        véspera (primeira leitura, noite perdida) o dia fica sem dado; total
-        menor ou igual (troca de inversor, zeramento, lista ainda não
-        atualizada) também. Produção vinda do histórico da marca (outra fonte)
-        nunca é sobrescrita.
-        """
-        plant = await self._session.get(Plant, plant_id)
-        if plant is None:
-            raise CollectionPlantError("plant not found")
-        derived = 0
-        changed = 0
-        for total in totals.values():
-            require_decimal(total, "meter_total_kwh", minimum=Decimal(0),
-                            maximum=Decimal("99999999999.999"))
-        for serial, total in totals.items():
-            device = await self._get_or_create_device(
-                plant=plant, serial_number=serial, model_name="Usina Growatt"
-            )
-            current = await self._session.scalar(
-                select(MeterReading).where(
-                    MeterReading.device_id == device.id,
-                    MeterReading.reading_date == covered_date,
-                )
-            )
-            if current is None:
-                current = MeterReading(
-                    plant_id=plant_id,
-                    device_id=device.id,
-                    reading_date=covered_date,
-                    total_kwh=total,
-                    source=self._energy_source,
-                )
-                self._session.add(current)
-            elif total > current.total_kwh:
-                # várias leituras na mesma noite: fica a mais nova (maior)
-                current.total_kwh = total
-            await self._session.flush()
-            previous = await self._session.scalar(
-                select(MeterReading).where(
-                    MeterReading.device_id == device.id,
-                    MeterReading.reading_date == covered_date - timedelta(days=1),
-                )
-            )
-            # Total igual ao da véspera quase sempre é a Growatt ainda sem
-            # atualizar a lista: não vira um dia de 0 kWh "confirmado".
-            if previous is None or current.total_kwh <= previous.total_kwh:
-                continue
-            existing = await self._session.scalar(
-                select(DailyEnergy).where(
-                    DailyEnergy.device_id == device.id,
-                    DailyEnergy.production_date == covered_date,
-                )
-            )
-            if existing is not None and existing.source != self._energy_source:
-                continue
-            _, was_changed = await self._energy.upsert(
-                device_id=device.id,
-                production_date=covered_date,
-                energy_kwh=current.total_kwh - previous.total_kwh,
-                status=DataStatus.CONSOLIDATED,
-                source=self._energy_source,
-            )
-            derived += 1
-            changed += int(was_changed)
-        return CollectionResult(
-            devices_seen=len(totals), records_received=derived, records_changed=changed
         )
 
     async def _get_or_create_device(

@@ -222,8 +222,8 @@ def test_cloud_jobs_exposes_collect_climate_command() -> None:
 _STABLE_PRODUCTION_REF = "62509492cfeadd51aabaef1b19c18bbef861ec72"
 _PINNED_PRODUCTION_WORKFLOWS = {
     "backfill.yml", "climate-history.yml", "import-tariffs.yml",
-    "operational-jobs.yml", "meter-readings.yml", "provider-accounts.yml",
-    "provider-claims-report.yml", "purge-discontinued-plants.yml",
+    "operational-jobs.yml", "provider-accounts.yml",
+    "purge-discontinued-plants.yml",
 }
 
 

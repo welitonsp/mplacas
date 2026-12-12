@@ -27,13 +27,13 @@ GROWATT = "GROWATT"
 # Growatt pela OpenAPI oficial (token do app ShinePhone), ADR-094. O token vai
 # no lugar da senha; o "login" é derivado no servidor (nunca é o token).
 GROWATT_TOKEN = "GROWATT_TOKEN"
-# Marcas que o sistema ainda sabe ler (coleta agendada das conexões que já
-# existem). Não decide o que pode ser conectado: ver CONNECTABLE_PROVIDERS.
-SUPPORTED_PROVIDERS = frozenset({NEPVIEWER, GROWATT, GROWATT_TOKEN})
+# Marcas que o sistema sabe ler. A Growatt saiu de vez (ADR-101): o código dela
+# foi removido e as usinas dela apagadas; os nomes acima ficam só para recusar
+# conexão e para o comando de exclusão reconhecer dado antigo.
+SUPPORTED_PROVIDERS = frozenset({NEPVIEWER})
 # Única marca que aceita conexão nova (ADR-101: Growatt descontinuada).
 CONNECTABLE_PROVIDERS = frozenset({NEPVIEWER})
-# Marcas descontinuadas: conexões existentes seguem coletando até o comando do
-# operador desativá-las; nenhuma conexão nova, importação ou releitura (ADR-101).
+# Marcas descontinuadas (ADR-101): nenhuma conexão nova, importação ou releitura.
 DISCONTINUED_PROVIDERS = frozenset({GROWATT, GROWATT_TOKEN})
 _GROWATT_FAMILY = frozenset({GROWATT, GROWATT_TOKEN})
 _MAX_LOGIN = 254

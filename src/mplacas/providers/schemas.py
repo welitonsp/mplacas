@@ -24,16 +24,6 @@ class ProviderAccountView(BaseModel):
     devices_found: int | None = None
 
 
-class PlantNow(BaseModel):
-    provider: str
-    # kWh desde a instalação e kW no momento da leitura; None = a marca não informou
-    total_kwh: Decimal | None
-    current_power_kw: Decimal | None
-    read_at: datetime
-    # True: a marca falhou agora e esta é a última leitura boa (até 24 h)
-    stale: bool = False
-
-
 class FirstConnectionResult(BaseModel):
     plant_id: uuid.UUID
     plant_name: str
@@ -117,6 +107,3 @@ class HistoryImportResult(BaseModel):
     # dias com produção recebidos da marca e quantos mudaram no banco
     days_received: int
     days_changed: int
-    # False: a marca não libera o histórico desta conta; a produção diária vem
-    # da leitura do total toda madrugada (ADR-098)
-    history_available: bool = True

@@ -9,7 +9,7 @@ from mplacas.providers import router, schemas
 
 
 @pytest.mark.parametrize("name", [
-    "ProviderAccountView", "PlantNow", "FirstConnectionResult", "PlantDraft",
+    "ProviderAccountView", "FirstConnectionResult", "PlantDraft",
     "ConnectPreview", "PlantConfirmation", "ConnectConfirmation",
     "ProfileRefreshResult", "HistoryImportResult",
 ])

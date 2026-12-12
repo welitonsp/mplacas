@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   brandLabel,
-  isGrowatt,
   parseProviderAccount,
   PROVIDER_BRANDS,
   providerAccountErrorMessage,
@@ -57,9 +56,6 @@ describe('providerAccountErrorMessage', () => {
 describe('mensagens por marca', () => {
   it('usa o nome da marca escolhida', async () => {
     const response = () => new Response(JSON.stringify({ detail: 'provider_login_failed' }), { status: 422 })
-    expect(await providerAccountErrorMessage(response(), 'GROWATT')).toBe(
-      'A Growatt recusou o usuário ou a senha. Confira e tente de novo.',
-    )
     expect(await providerAccountErrorMessage(response(), 'NEPVIEWER')).toContain('A NEPViewer recusou')
     expect(brandLabel('OUTRA')).toBe('fabricante')
     expect(brandLabel(null)).toBe('fabricante')
@@ -72,10 +68,9 @@ describe('Growatt fora das telas de conexão', () => {
     expect(PROVIDER_BRANDS.map((brand) => brand.value)).toEqual(['NEPVIEWER'])
   })
 
-  it.each(['GROWATT', 'GROWATT_TOKEN'])('conexão %s existente continua sendo lida e nomeada', (provider) => {
+  it.each(['GROWATT', 'GROWATT_TOKEN'])('código %s antigo não quebra a leitura nem vira nome de marca', (provider) => {
     expect(parseProviderAccount({ ...BASE, provider }).provider).toBe(provider)
-    expect(brandLabel(provider)).toBe('Growatt')
-    expect(isGrowatt(provider)).toBe(true)
+    expect(brandLabel(provider)).toBe('fabricante')
   })
 
   it.each([

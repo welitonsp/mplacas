@@ -12,7 +12,6 @@ import pytest
 import mplacas.plants.autofill as autofill
 from mplacas.db.models import Plant
 from mplacas.providers.base import PlantProfile
-from mplacas.providers.growatt.client import GrowattClient
 from mplacas.providers.nepviewer.client import NepViewerClient
 from mplacas.providers.profile import parse_coordinate, parse_date, parse_kwp, parse_text
 
@@ -90,74 +89,10 @@ def _ok(back: dict) -> httpx.Response:
     return httpx.Response(200, json={"back": back})
 
 
-@pytest.mark.asyncio
-async def test_growatt_profile_reads_plant_settings_of_biggest_plant() -> None:
-    asked: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/newTwoLoginAPI.do":
-            return _ok({"success": True, "user": {"id": 42}})
-        if request.url.path == "/PlantListAPI.do":
-            return _ok(
-                {
-                    "data": [
-                        {"plantId": "1", "plantName": "Pequena", "nominalPower": "2000"},
-                        {"plantId": "2", "plantName": "Casa", "nominalPower": "5400"},
-                    ]
-                }
-            )
-        if request.url.path == "/newPlantAPI.do":
-            assert request.url.params["op"] == "getPlant"
-            asked.append(request.url.params["plantId"])
-            # sem envelope "back", como na biblioteca de referência
-            return httpx.Response(
-                200,
-                json={
-                    "plantName": "Usina do Rogério",
-                    "nominalPower": 5400,
-                    "plant_lat": "-17.7441",
-                    "plant_lng": "-48.6252",
-                    "city": "Caldas Novas",
-                    "createDateText": "2021-03-15",
-                },
-            )
-        return httpx.Response(404)
-
-    client = GrowattClient(account="u", password="p", transport=httpx.MockTransport(handler))
-    profile = await client.plant_profile()
-    await client.aclose()
-
-    assert asked == ["2"]
-    assert profile == PlantProfile(
-        name="Usina do Rogério",
-        installed_power_kwp=Decimal("5.400"),
-        latitude=Decimal("-17.744100"),
-        longitude=Decimal("-48.625200"),
-        city="Caldas Novas",
-        commissioned_on=None,  # data do cadastro na nuvem não é a da ligação
-    )
-
-
 def test_growatt_power_is_always_watts() -> None:
     assert parse_kwp("150000", unit="W") == Decimal("150.000")
     assert parse_kwp("150", unit="W") == Decimal("0.150")
     assert parse_kwp("150", unit="kW") == Decimal("150.000")
-
-
-@pytest.mark.asyncio
-async def test_growatt_profile_tolerates_empty_settings() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/newTwoLoginAPI.do":
-            return _ok({"success": True, "user": {"id": 42}})
-        if request.url.path == "/PlantListAPI.do":
-            return _ok({"data": [{"plantId": "9", "plantName": "Sítio", "nominalPower": "x"}]})
-        return httpx.Response(200, json={"plant_lat": "0", "plant_lng": "0", "city": ""})
-
-    client = GrowattClient(account="u", password="p", transport=httpx.MockTransport(handler))
-    profile = await client.plant_profile()
-    await client.aclose()
-
-    assert profile == PlantProfile(name="Sítio")
 
 
 @pytest.mark.asyncio
@@ -360,7 +295,7 @@ async def test_profile_failure_never_breaks_the_connection(monkeypatch) -> None:
 
     monkeypatch.setattr(provider_router, "build_client", lambda *a, **k: Broken())
     inspection = await provider_router.verify_with_provider(
-        "GROWATT", ProviderLogin(login="u", password="p")
+        "NEPVIEWER", ProviderLogin(login="u", password="p")
     )
     assert inspection.serials == ["GW-PLANT-1"]
     assert inspection.profile is None

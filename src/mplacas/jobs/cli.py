@@ -73,12 +73,6 @@ def build_parser(
     )
     rotate_secrets.set_defaults(handler=handlers["_handle_rotate_provider_secrets"])
 
-    meter = subparsers.add_parser(
-        "meter-readings",
-        help="read the lifetime total of Growatt plants without history access (ADR-098)",
-    )
-    meter.set_defaults(handler=handlers["_handle_meter_readings"])
-
     drain = subparsers.add_parser(
         "drain-collection",
         help="reprocess deferred solar collection tasks",
@@ -115,22 +109,6 @@ def build_parser(
         help="fail when the daily pipeline ledger is absent, delayed, stuck or failed",
     )
     watchdog.set_defaults(handler=handlers["_handle_operational_watchdog"])
-
-    claims = subparsers.add_parser(
-        "provider-claims-report",
-        help="read-only report of Growatt plants claimed by more than one connection",
-    )
-    claims.add_argument(
-        "--totals-only",
-        action="store_true",
-        help="print only the count per rule (no plant, organization or serial)",
-    )
-    claims.add_argument(
-        "--apply",
-        action="store_true",
-        help="before the report, insert the missing claims for active connections (insert only)",
-    )
-    claims.set_defaults(handler=handlers["_handle_provider_claims_report"])
 
     purge = subparsers.add_parser(
         "purge-discontinued-plants",
