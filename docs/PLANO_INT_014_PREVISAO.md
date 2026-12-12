@@ -1,0 +1,88 @@
+# Plano — Previsão de injeção, consumo e saldo de créditos (INT-014)
+
+Status: **plano, sem implementação** (12/12/2026, pedido do dono: "Planejar a previsão").
+Nada aqui muda código, banco ou workflows. Cada etapa abaixo só começa com o pedido do dono,
+e os pontos marcados como **decisão do dono** esperam a resposta dele.
+
+## O que falta hoje
+
+- O backtesting (ADR-103) mede o erro da produção estimada e da economia, mas marca injeção e
+  consumo como `NO_FORECAST_METHOD`: o MPlacas não tem método que preveja nenhum dos dois.
+- O "vale a pena ampliar" (ADR-089) olha os 12 ciclos **passados**. Ninguém diz o que vem na
+  próxima fatura nem como o saldo de créditos deve andar nos próximos meses. O saldo da usina
+  de referência zerou em out/2026 (ADR-089), então a pergunta prática passou a ser "quanto vou
+  pagar de energia da rede".
+
+## O que a previsão mostraria
+
+1. **Próxima fatura (ciclo em andamento).** Até a próxima leitura do medidor:
+   - produção do ciclo: o que o inversor já mediu + estimativa dos dias que faltam;
+   - energia enviada à rede (injeção do medidor);
+   - consumo puxado da rede;
+   - saldo de créditos estimado ao fim do ciclo e, se o saldo não cobrir, os kWh e o valor
+     aproximado a pagar (tarifa cheia com impostos da última fatura, sem reajuste).
+   Sempre com uma faixa (pessimista, provável, otimista), nunca um número só.
+2. **Próximos 12 meses, mês a mês.** As mesmas quatro grandezas por ciclo, o saldo acumulado
+   e o mês em que ele zera ou volta a crescer. Horizonte sazonal, sem previsão do tempo.
+
+O consumo total da casa (rede + autoconsumo) aparece só como derivado: o MPlacas não tem
+medidor de consumo diário, então o que se prevê de fato é o **consumo da rede** de cada ciclo,
+que é o que pesa na conta.
+
+## De onde vêm os dados
+
+| Grandeza | Fonte | Como |
+|---|---|---|
+| Produção dos dias já passados do ciclo | NEPViewer (diário) | Medida; dias sem leitura pelo estimador do ADR-082 |
+| Produção dos próximos 16 dias | Previsão do tempo Open-Meteo (gratuita, sem chave) × rendimento da usina | Mesma conta do ADR-082 (kWh por kWh/m², mediana dos dias consolidados anteriores), com a irradiação **prevista** |
+| Produção além de 16 dias | Histórico de irradiação Open-Meteo do mesmo período (desde ago/2024) × rendimento | Climatologia: mediana e quantis dos anos anteriores; a linha de base sazonal (ADR-060) confere o rendimento |
+| Injeção na rede | Faturas Equatorial (registro do medidor, ADR-078) | Fração enviada = injeção ÷ produção, por mês do ano quando houver dois anos, senão média dos 3 últimos ciclos |
+| Consumo da rede | Faturas Equatorial (`imported_kwh`) | Mesmo mês do ano anterior ajustado pela tendência dos últimos 3 ciclos; faixa pela dispersão histórica |
+| Saldo de créditos | Última fatura (`credit_balance_kwh`, créditos a vencer) | Saldo + injeção − consumo da rede, ciclo a ciclo; mínimo faturável como aviso (ADR-089) |
+| Valor em R$ | Tarifa da última fatura (ADR-080, ADR-087) | Sem reajuste e sem bandeira, como premissa declarada |
+
+Custo: zero. A previsão do Open-Meteo usa outro endereço (`api.open-meteo.com`), que precisa
+entrar na lista de saída do backend (config, sem custo).
+
+## Etapas de entrega, em ordem
+
+1. **Motor puro da próxima fatura** (`intelligence/forecast.py`): função sem banco que recebe
+   produção medida, irradiação prevista, histórico das faturas e devolve as quatro grandezas
+   com faixa e motivos de indisponibilidade (menos de 3 faturas, ciclo sem medidor, etc.).
+   Testes com dados sintéticos, sem dados reais. ADR novo.
+2. **Previsão do tempo de 16 dias**: adaptador Open-Meteo forecast ao lado do de arquivo
+   (ADR-020), com a mesma resiliência; liberar o endereço na lista de saída.
+   *Depende da decisão 2.*
+3. **Rota de leitura** `GET /energy/forecast/latest` (escopo `ReadPlant`, sem escrita),
+   calculada na hora a partir do que já está no banco. Sem DDL.
+4. **Tela**: card "Próxima fatura" e gráfico dos 12 meses na aba Dinheiro, com as premissas
+   à vista e o texto "estimativa". Mudança visual: precisa das capturas e do rótulo
+   `visual-change-approved`, que só o dono aplica.
+5. **Horizonte de 12 meses** no mesmo motor e na mesma rota (climatologia + consumo sazonal).
+6. **Guardar as previsões** em tabela própria, uma vez por dia, para o backtesting (ADR-103)
+   passar a medir o erro de injeção e consumo em vez de "indisponível". Exige tabela nova
+   (DDL) e um passo no job diário. *Depende da decisão 3.*
+
+As etapas 1 a 4 entregam a "próxima fatura" sem mexer no banco. As etapas 5 e 6 podem vir
+depois, separadas.
+
+## Riscos e limites declarados
+
+- Com poucas faturas, o consumo sazonal sai pouco confiável: a faixa fica larga e o motor diz
+  isso em vez de esconder.
+- Consumo muda por motivo que o sistema não vê (aparelho novo, gente a mais em casa, férias).
+  A previsão parte do histórico e avisa que não sabe disso.
+- A data da próxima leitura do medidor é estimada pelo ritmo dos ciclos anteriores; leitura
+  adiantada ou atrasada muda o ciclo.
+- Sem a etapa 6, não há como medir o acerto da previsão depois, porque hoje o MPlacas não
+  grava o que esperava na época (ADR-103).
+
+## Decisões do dono
+
+1. **Por onde começar:** só a próxima fatura primeiro (etapas 1 a 4) ou já com os 12 meses?
+   Sugestão: próxima fatura primeiro.
+2. **Previsão do tempo:** usar a previsão gratuita de 16 dias do Open-Meteo, liberando o
+   endereço novo na saída do backend? Sem ela, a próxima fatura usa só a média histórica.
+3. **Guardar as previsões:** pode criar a tabela nova no banco (etapa 6) para medir o acerto
+   depois?
+4. **Valor em reais:** mostrar também quanto deve vir a conta, ou só kWh e saldo de créditos?

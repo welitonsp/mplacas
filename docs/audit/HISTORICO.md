@@ -41,3 +41,5 @@
 12/12/2026 (19h00): E-06 mesclado (#397) e publicado no Render a pedido do dono (`dep-dces3unf3r2c73ercu3g`, `a9d6003`): modelo solar V2 com a correlação diária de Erbs. Sem DDL. Pins avançados. O dono autorizou recalcular cerca de um ano de histórico sem alertas.
 
 12/12/2026 (19h30): recálculo do histórico do E-06 a pedido do dono, pelo `climate-history` com `recalcular_analises` (execuções 49031301453 e 49032569378), sem alertas e sem nova coleta no NEPViewer: 15/08/2024 a 11/12/2026, 438 dias com PR na versão V2, linha de base em 377 dias (de 22/08/2025 em diante) e perdas regravadas. Sem falhas.
+
+12/12/2026 (19h45): a pedido do dono, plano da previsão de injeção, consumo e saldo de créditos (INT-014) em `docs/PLANO_INT_014_PREVISAO.md`. Só documento: sem código, DDL ou deploy.
