@@ -25,3 +25,5 @@
 11/12/2026 (19h): #373 e #374 mesclados. INT-001: relatório original registrado como indisponível; auditoria nova INT-AUD-2026-12 (21 achados, sem P0, 7 P1; F-10 acrescentado na revisão do #377). Tela de datas de operação (#375, empilhada no #371).
 
 11/12/2026 (noite): #377 mesclado (`ed62dea`) — F-01 e F-09: uma regra única do ciclo que vale por mês para ROI/payback e painel do investidor. Não publicado (deploy manual pendente). F-10 registrado.
+
+11/12/2026 (noite): #376 mesclado (`bd6d7cc`). #378 (E-01/E-02, PR bruto como base única; baseline, taxonomia e expectativa V2, com semente do mês anterior na transição) aprovado pela revisão do especialista solar; E-13 registrado.

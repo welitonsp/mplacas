@@ -425,3 +425,10 @@ O ponto de extensão para a Etapa 2.3 e para qualquer mudança futura de fórmul
 `EXPECTED_PRODUCTION_MODEL_VERSION` e um novo valor de `nature`. Nenhum outro arquivo
 precisa mudar para trocar a definição de "produção esperada" daqui em diante — que é, no
 fundo, o ganho estrutural que justifica este ADR.
+
+## Nota de histórico (11/12/2026)
+
+As versões citadas acima são as da época. Desde INT-AUD-2026-12 E-01/E-02, a expectativa é
+`MPLACAS_EXPECTED_DAILY_PRODUCTION_V2` sobre a baseline `MPLACAS_SEASONAL_PR_BASELINE_V2`, com PR
+bruto e POA sem correção na mesma base (ADR-060, adendo V2). A versão da expectativa continua
+independente da versão da baseline.

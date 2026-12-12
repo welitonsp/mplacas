@@ -394,7 +394,7 @@ def test_summary_returns_populated_expected_production_when_baseline_available(
                     observation_date=date(2027, 7, 1),
                     baseline_model_version=BASELINE_MODEL_VERSION,
                     performance_model_version=PERFORMANCE_MODEL_VERSION,
-                    metric_nature="TEMPERATURE_CORRECTED_PR_PREFERRED",
+                    metric_nature="RAW_PR_MODELED_POA",
                     clear_sky_index_nature="EMPIRICAL_SEASONAL_POA_P90",
                     season_key="MONTH_07",
                     reference_start_date=date(2026, 7, 1),
@@ -436,7 +436,7 @@ def test_summary_returns_populated_expected_production_when_baseline_available(
     assert body["expected_daily_production_kwh"] == "552.500"
     assert (
         body["expected_daily_production_model_version"]
-        == "MPLACAS_EXPECTED_DAILY_PRODUCTION_V1"
+        == "MPLACAS_EXPECTED_DAILY_PRODUCTION_V2"
     )
     assert body["expected_daily_production_nature"] == "SEASONAL_CLEAR_SKY_P90_ENVELOPE"
     assert body["expected_daily_production_unavailable_reason"] is None

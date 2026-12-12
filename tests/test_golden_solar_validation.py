@@ -13,7 +13,7 @@ from mplacas.photovoltaic.golden_validation import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CANDIDATE_DATASET = ROOT / "tests" / "golden" / "solar_loss_taxonomy_candidates_v1.json"
+CANDIDATE_DATASET = ROOT / "tests" / "golden" / "solar_loss_taxonomy_candidates_v2.json"
 
 
 def test_synthetic_candidate_dataset_is_deterministic_but_not_release_eligible() -> None:

@@ -22,7 +22,9 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 
-EXPECTED_PRODUCTION_MODEL_VERSION = "MPLACAS_EXPECTED_DAILY_PRODUCTION_V1"
+# V2 (INT-AUD-2026-12, E-01): mesma fórmula, agora coerente: a mediana de PR
+# vem da linha de base V2 (PR bruto), na mesma base do envelope de POA bruto.
+EXPECTED_PRODUCTION_MODEL_VERSION = "MPLACAS_EXPECTED_DAILY_PRODUCTION_V2"
 EXPECTED_PRODUCTION_NATURE = "SEASONAL_CLEAR_SKY_P90_ENVELOPE"
 
 
