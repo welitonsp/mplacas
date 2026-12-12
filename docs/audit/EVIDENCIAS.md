@@ -64,6 +64,16 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
 
+## Deploy do backend em produção (12/12/2026, 19h00)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dces3unf3r2c73ercu3g`, autorizado pelo dono, commit `a9d6003` (main) |
+| Conteúdo novo | #397 (E-06): modelo solar `MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2`, comando `recalculate-analyses` e opção `recalcular_analises` no `climate-history` |
+| Migrations | `git diff f2ca143 a9d6003 -- migrations` vazio: nenhuma DDL |
+| CI do PR | 13 verificações verdes; achado do Codex (runtime fixado sem o comando novo) respondido: é este avanço de pins |
+| Pins | Seis workflows de produção e o contrato avançados de `f2ca143` para `a9d6003` |
+
 ## Deploy do backend em produção (12/12/2026, 16h00)
 
 | Verificação | Resultado |
