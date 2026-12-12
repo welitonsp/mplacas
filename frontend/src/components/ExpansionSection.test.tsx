@@ -135,6 +135,12 @@ describe('ExpansionContent (ADR-089)', () => {
     renderContent({ reasons: ['INSTALLED_POWER_UNKNOWN'], extra_kwp: null, installed_kwp: null })
     expect(screen.getByRole('link', { name: 'Minha usina' })).toBeInTheDocument()
   })
+
+  it('potência mudou no período sem dados de todos os meses: não chuta o tamanho', () => {
+    renderContent({ reasons: ['INSTALLED_POWER_CHANGED'], extra_kwp: null })
+    expect(screen.getByText(/A potência das placas mudou no período/)).toBeInTheDocument()
+    expect(screen.queryByText(/Faltam meses de produção medida/)).not.toBeInTheDocument()
+  })
 })
 
 describe('retorno da proposta (ADR-089, etapa 2)', () => {

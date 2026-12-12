@@ -41,6 +41,9 @@ from mplacas.intelligence.investor_service import (
     counts_in_savings,
 )
 from mplacas.market.bcb import BcbSgsClient
+from mplacas.photovoltaic.db_models import DailyPvPerformanceRecord
+from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
+from mplacas.photovoltaic.poa import MODEL_VERSION as SOLAR_MODEL_VERSION
 from mplacas.market.service import last_closed_month, monthly_rates
 from mplacas.reports.history_service import (
     MAX_HISTORY_CYCLES,
@@ -79,6 +82,46 @@ def _metric(report: MonthlyEnergyReport, key: str) -> str | None:
         if metric.key == key:
             return metric.value if metric.value != "" else None
     return None
+
+
+async def _daily_dc_capacity(
+    session: AsyncSession, *, plant_id: uuid.UUID, cycles: list[dict[str, object]]
+) -> dict[date, Decimal]:
+    """Potência DC de cada dia com resultado de desempenho na janela (E-12)."""
+    bounds = [
+        date.fromisoformat(str(value))
+        for cycle in cycles
+        for value in (cycle.get("cycle_start"), cycle.get("cycle_end"))
+        if value
+    ]
+    if not bounds:
+        return {}
+    rows = await session.execute(
+        select(
+            DailyPvPerformanceRecord.observation_date,
+            DailyPvPerformanceRecord.dc_capacity_kwp,
+        ).where(
+            DailyPvPerformanceRecord.plant_id == plant_id,
+            DailyPvPerformanceRecord.performance_model_version == PERFORMANCE_MODEL_VERSION,
+            DailyPvPerformanceRecord.solar_model_version == SOLAR_MODEL_VERSION,
+            DailyPvPerformanceRecord.observation_date >= min(bounds),
+            DailyPvPerformanceRecord.observation_date <= max(bounds),
+        )
+    )
+    return {day: dc for day, dc in rows.all() if dc is not None and dc > 0}
+
+
+def _cycle_dc_capacity(
+    dc_by_day: dict[date, Decimal], *, start: object, end: object
+) -> Decimal | None:
+    """Média da potência DC dos dias do ciclo que têm resultado; ``None`` sem nenhum."""
+    if not start or not end:
+        return None
+    first, last = date.fromisoformat(str(start)), date.fromisoformat(str(end))
+    values = [dc for day, dc in dc_by_day.items() if first <= day <= last]
+    if not values:
+        return None
+    return sum(values, Decimal("0")) / Decimal(len(values))
 
 
 async def get_expansion_assessment(
@@ -134,6 +177,7 @@ async def get_expansion_assessment(
             by_month[month] = cycle
     ordered = [by_month[m] for m in sorted(by_month)]
 
+    dc_by_day = await _daily_dc_capacity(session, plant_id=plant_id, cycles=ordered)
     cycles: list[ExpansionCycle] = []
     for cycle in ordered:
         check = cycle["utility_check"]
@@ -172,6 +216,7 @@ async def get_expansion_assessment(
                 ),
                 generation_share_percent=bill.generation_share_percent if bill else None,
                 credit_balance_kwh=bill.credit_balance_kwh if bill else None,
+                dc_capacity_kwp=_cycle_dc_capacity(dc_by_day, start=start, end=end),
             )
         )
 

@@ -90,3 +90,12 @@ Decisão do dono: **guardar** o valor da proposta na usina.
 - Não calcula (`NOT_APPLICABLE`) fora de `AMPLIAR` com valor em reais; `PROPOSAL_MISSING`;
   `INVERTER_NOT_IN_PROPOSAL` quando a ampliação pede inversor novo e a proposta não o inclui;
   `MARKET_DATA_UNAVAILABLE` sem 12 meses seguidos de CDI/IPCA.
+
+## Atualização — 2026-12-12 (INT-AUD-2026-12, E-12)
+
+O rendimento anual usava a potência atual em todos os ciclos da janela. Agora cada ciclo leva a
+potência DC dos seus resultados diários de desempenho. Se a potência mudou na janela (ou difere
+da atual) e todos os ciclos têm o dado, a produção de cada ciclo é dividida pela potência dele
+antes de anualizar, para o ano não pender para a estação com mais placas. Se faltar o dado de
+algum ciclo, o tamanho da ampliação fica de fora com o motivo `INSTALLED_POWER_CHANGED`. Sem
+mudança, a conta segue como antes.

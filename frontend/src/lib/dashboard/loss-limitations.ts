@@ -24,6 +24,8 @@ const LIMITATION_PT: Readonly<Record<string, string>> = {
     'A chuva é só uma aproximação e não há registro de limpeza nem sensor de sujeira; o déficit também inclui o efeito de o dia ter sido mais quente ou mais frio que o normal do mês.',
   'thermal effect is modeled from daily ambient temperature and simplified NOCT':
     'O efeito do calor é estimado pela temperatura média do dia, com um modelo simplificado.',
+  'thermal effect uses daily mean ambient (night included); thermal loss is biased low':
+    'O efeito do calor é estimado pela temperatura média do dia, que inclui a noite, com um modelo simplificado; por isso tende a sair menor que o real.',
   'persistent loss signal is not a component-level root-cause diagnosis':
     'Uma perda que se repete não aponta, sozinha, qual componente é a causa.',
 }

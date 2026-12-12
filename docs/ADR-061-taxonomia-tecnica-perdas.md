@@ -78,3 +78,7 @@ categoria `TEMPERATURE` não muda: continua comparando o PR corrigido e o bruto 
   ser lidas (antes causavam "versão do modelo solar ambígua").
 
 As avaliações V2 ficam preservadas; a leitura mostra a V3 a partir do próximo cálculo diário.
+
+Ainda na V3 (E-07), a limitação de `TEMPERATURE` declara o viés: a temperatura da célula vem da
+média ambiente do dia, que inclui a noite, e da irradiância média das horas de sol, sem vento; a
+célula e a perda térmica saem abaixo das das horas de produção.

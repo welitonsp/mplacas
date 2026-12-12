@@ -72,6 +72,9 @@ FIRST_SCENARIO_YEAR = 2029
 # caiu) NÃO bloqueia: é justamente o sinal de consumo diurno maior — vira aviso.
 _PROBLEM_VERDICTS = frozenset({"LOSS", "IMPOSSIBLE"})
 _DAYS_PER_YEAR = Decimal("365")
+#: Diferença relativa de potência DC entre ciclos (ou frente à atual) a partir
+#: da qual a janela não teve a mesma potência o tempo todo (E-12).
+DC_CHANGE_TOLERANCE = Decimal("0.02")
 _ONE_DECIMAL = Decimal("0.1")
 _CENTS = Decimal("0.01")
 
@@ -89,6 +92,9 @@ class ExpansionCycle:
     production_well_below_expected: bool
     generation_share_percent: Decimal | None
     credit_balance_kwh: Decimal | None
+    # Potência DC (kWp) em vigor no ciclo, dos resultados diários de desempenho
+    # (E-12). ``None`` quando o ciclo não tem nenhum.
+    dc_capacity_kwp: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,8 +374,44 @@ def assess_expansion(
             **base,  # type: ignore[arg-type]
         )
     production = sum((c.production_kwh for c in measured if c.production_kwh), Decimal("0"))
-    days = sum((c.cycle_days or 0 for c in measured), 0)
-    yield_year = production / Decimal(days) * _DAYS_PER_YEAR / installed_kwp
+    # INT-AUD-2026-12 E-12: o rendimento usava a potência atual em toda a
+    # janela. Se a potência mudou dentro dela, cada ciclo entra com a sua; sem
+    # saber a de todos os ciclos, não dá para estimar o tamanho.
+    known_dc = [c.dc_capacity_kwp for c in measured if c.dc_capacity_kwp]
+    all_dc_known = len(known_dc) == len(measured)
+    dc_spread_changed = bool(known_dc) and (
+        max(known_dc) - min(known_dc) > min(known_dc) * DC_CHANGE_TOLERANCE
+    )
+    dc_differs_from_installed = any(
+        abs(dc - installed_kwp) > installed_kwp * DC_CHANGE_TOLERANCE for dc in known_dc
+    )
+    dc_changed = dc_spread_changed or dc_differs_from_installed
+    if all_dc_known and dc_changed:
+        # Cada ciclo normalizado pela sua potência antes de anualizar: somar
+        # kWh e kWp·dia pesaria o ano para a estação com mais placas.
+        kwh_per_kwp = sum(
+            (
+                (c.production_kwh or Decimal("0")) / (c.dc_capacity_kwp or Decimal("1"))
+                for c in measured
+            ),
+            Decimal("0"),
+        )
+        days = sum((c.cycle_days or 0 for c in measured), 0)
+        yield_year = kwh_per_kwp / Decimal(days) * _DAYS_PER_YEAR
+    elif dc_changed:
+        # Também quando os ciclos conhecidos concordam entre si mas não com a
+        # potência atual: os ciclos sem dado não podem entrar com a atual.
+        return ExpansionAssessment(
+            status=STATUS_EXPAND,
+            reasons=("INSTALLED_POWER_CHANGED",),
+            warnings=tuple(warnings),
+            measured_cycles=len(measured),
+            money=money,
+            **base,  # type: ignore[arg-type]
+        )
+    else:
+        days = sum((c.cycle_days or 0 for c in measured), 0)
+        yield_year = production / Decimal(days) * _DAYS_PER_YEAR / installed_kwp
     extra = (deficit / yield_year).quantize(_ONE_DECIMAL, rounding=ROUND_CEILING)
     inverter_status, ratio = inverter_check(
         installed_kwp=installed_kwp,

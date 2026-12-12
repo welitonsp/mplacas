@@ -23,6 +23,10 @@ MODEL_ASSUMPTIONS = {
     "input_granularity": "DAILY",
     "decomposition": "ERBS_DAILY",
     "transposition": "ISOTROPIC_SKY",
+    # INT-AUD-2026-12 E-07: temperatura média do dia (com a noite) e irradiância
+    # média das horas de sol, sem vento: a temperatura da célula e a perda
+    # térmica saem abaixo das das horas de produção.
+    "cell_temperature_bias": "LOW_DAILY_MEAN_AMBIENT_INCLUDES_NIGHT",
 }
 _SOLAR_CONSTANT_KW_M2 = 1.367
 _INTEGRATION_STEPS = 288
