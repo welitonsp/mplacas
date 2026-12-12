@@ -33,3 +33,5 @@
 12/12/2026: usina Growatt apagada em produção (`purge-discontinued-plants`, ADR-101). #380 mesclado (`2dffd66`, código da Growatt e leitura da madrugada removidos) e publicado no Render a pedido do dono (`dep-dcem8aifngtc73difreg`). Sem DDL. Pins avançados.
 
 12/12/2026 (13h07): #382 (F-02, `1ec41f0`) e #383 (E-03, `771c75c`) mesclados e publicados no Render a pedido do dono (`dep-dcen20ugekts73cde6o0`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados.
+
+12/12/2026 (14h08): #385 (E-04, `e469989`) e #386 (E-05, `06f3547`) mesclados e publicados no Render a pedido do dono (`dep-dcenujek1f9s73auitt0`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados. Com isso todos os P1 da INT-AUD-2026-12 estão em produção.
