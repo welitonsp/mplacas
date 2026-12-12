@@ -35,3 +35,5 @@
 12/12/2026 (13h07): #382 (F-02, `1ec41f0`) e #383 (E-03, `771c75c`) mesclados e publicados no Render a pedido do dono (`dep-dcen20ugekts73cde6o0`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados.
 
 12/12/2026 (14h08): #385 (E-04, `e469989`) e #386 (E-05, `06f3547`) mesclados e publicados no Render a pedido do dono (`dep-dcenujek1f9s73auitt0`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados. Com isso todos os P1 da INT-AUD-2026-12 estão em produção.
+
+12/12/2026 (16h00): P2 da INT-AUD-2026-12 mesclados (#388, #389, #391, #392, #393, #394, #395; junto #371, #375 e #390) e publicados no Render a pedido do dono (`dep-dcepj3mgekts73ckloig`, `f2ca143`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados. Resta o E-06, que depende de decisão do dono.
