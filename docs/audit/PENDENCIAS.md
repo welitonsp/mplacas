@@ -1,12 +1,14 @@
-# Pendências e próxima ação (atualizado em 12/12/2026, main `06f3547`, em produção)
+# Pendências e próxima ação (atualizado em 12/12/2026, main `f2ca143`, em produção)
 
 ## Exigem ação ou decisão do dono
 
-_Nenhuma no momento._ (O backfill de 30/11 a 10/12 rodou em 12/12: a usina NEPViewer recebeu os 11 dias; as falhas do run foram só da usina Growatt, apagada depois pelo ADR-101.)
+- INT-AUD-2026-12 E-06 (POA "Erbs diário" com coeficientes horários): a correção muda a versão do modelo solar e, com o filtro de versão do E-11, a linha de base, a produção esperada e os alertas ficam indisponíveis até o histórico ser recalculado. Decidir entre corrigir e recalcular o histórico em produção (backfill, requer autorização) ou adiar.
+
+(O backfill de 30/11 a 10/12 rodou em 12/12: a usina NEPViewer recebeu os 11 dias; as falhas do run foram só da usina Growatt, apagada depois pelo ADR-101.)
 
 ## Técnicas, executáveis depois das decisões acima
 
-- INT-AUD-2026-12: F-01, F-09, E-01 e E-02 em produção (`6250949`). F-02 (#382, `1ec41f0`), E-03 (#383, `771c75c`), E-04 (#385, `e469989`) e E-05 (#386, `06f3547`) em produção: todos os P1 tratados. P2 em andamento: E-10 e F-03 (#388, `78e5d91`), F-04 e F-06 (#389, `ac05bce`), F-05, F-07 e F-08 (#391, `ece7134`), E-08, E-09 e E-11 (#392, `df2a7f6`), E-07 e E-12 (#393, `8e37395`) e F-10 (#394, `b74fe49`) em `main`; E-13 corrigido no código; todos aguardam deploy do backend; resta E-06 (ver `INT_AUD_2026_12.md`).
+- INT-AUD-2026-12: F-01, F-09, E-01 e E-02 em produção (`6250949`). F-02 (#382, `1ec41f0`), E-03 (#383, `771c75c`), E-04 (#385, `e469989`) e E-05 (#386, `06f3547`) em produção: todos os P1 tratados. P2 em produção (`f2ca143`): E-10 e F-03 (#388), F-04 e F-06 (#389), F-05, F-07 e F-08 (#391), E-08, E-09 e E-11 (#392), E-07 e E-12 (#393), F-10 (#394) e E-13 (#395). Resta E-06, que aguarda decisão do dono (acima; ver `INT_AUD_2026_12.md`).
 
 3. DQ-003: tela de cadastro da potência AC comprovada em Minha usina.
 4. DQ-002: publicar a correção do cadastro (parser das marcas e data de comissionamento) no próximo deploy do backend.

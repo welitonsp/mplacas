@@ -64,6 +64,18 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
 
+## Deploy do backend em produção (12/12/2026, 16h00)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dcepj3mgekts73ckloig`, disparado a pedido do dono, commit `f2ca143` (main), status `live`; anterior `06f3547` desativado |
+| Conteúdo novo | #388 (E-10, F-03), #389 (F-04, F-06), #391 (F-05, F-07, F-08), #392 (E-08, E-09, E-11), #393 (E-07, E-12), #394 (F-10), #395 (E-13); também #371 (DQ-003), #375 (INT-002) e #390 (MPL-011, documentação) |
+| Migrations | `git diff 06f3547 f2ca143 -- migrations` vazio: nenhuma DDL. O fator térmico do E-13 vai em `assumptions_json` |
+| CI da main | CI, Security analysis e Deploy Frontend verdes em `f2ca143` |
+| Inicialização | Log do Render: `Application startup complete` 19:00:16 UTC |
+| Logs | Nenhum log de erro nem resposta 5xx desde o deploy |
+| Pins | Seis workflows de produção e o contrato avançados de `06f3547` para `f2ca143` |
+
 ## Deploy do backend em produção (12/12/2026, 14h08)
 
 | Verificação | Resultado |

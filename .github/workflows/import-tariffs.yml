@@ -67,7 +67,7 @@ jobs:
       # Runtime de produção: SHA promovido, independente de mudanças futuras na main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.sha || '06f3547e583ac88b311fcd03bf4363087250cfb4' }}
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'f2ca1435c35f69b6f96a7482197d9c69acebc46e' }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
