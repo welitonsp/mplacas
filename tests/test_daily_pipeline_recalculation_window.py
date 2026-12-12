@@ -31,7 +31,7 @@ def _solar(plant_id: uuid.UUID, observation_date: date) -> DailySolarModelResult
         plant_id=plant_id,
         observation_date=observation_date,
         climate_source="OPEN_METEO",
-        model_version="MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1",
+        model_version="MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2",
         latitude_degrees=Decimal("-17.744"),
         array_tilt_degrees=Decimal(20),
         array_azimuth_degrees=Decimal(0),

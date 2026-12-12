@@ -14,10 +14,12 @@ DNI, DHI, temperatura de módulo nem séries sub-horárias medidas na usina.
 
 ## Decisão
 
-O motor puro `MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1` aplica:
+O motor puro `MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2` aplica (a V1 usava, por engano, os coeficientes
+horários de Erbs sobre o índice de claridade diário; corrigido na INT-AUD-2026-12 E-06):
 
 1. geometria solar diária a partir de data e latitude;
-2. decomposição de GHI em componentes direta e difusa pela correlação diária de Erbs;
+2. decomposição de GHI em componentes direta e difusa pela correlação diária de Erbs (Duffie &
+   Beckman, eq. 2.12.1), com um ramo para ângulo do pôr do sol até 81,4° e outro acima disso;
 3. integração numérica da incidência direta no plano, respeitando inclinação e azimute definidos no
    ADR-057;
 4. transposição difusa isotrópica e reflexão do solo com albedo fixo de 0,20;
@@ -31,6 +33,12 @@ versão do modelo. O registro contém snapshot da latitude, orientação, tecnol
 componentes estimadas, POA, temperatura, fator térmico, equivalente POA ajustado à temperatura,
 premissas e flags de qualidade. Uma nova versão do
 modelo cria uma nova identidade e não altera silenciosamente resultados históricos de outra versão.
+
+Na troca da V1 para a V2, o histórico é refeito pelo workflow `climate-history` com
+`recalcular_analises`: grava o sol da V2 e recalcula PR, linha de base e perdas dos mesmos dias, sem
+alerta. As linhas de sol e PR da V1 ficam guardadas; a linha de base e as perdas desses dias são
+regravadas, porque a versão delas não muda. A primeira linha de PR da V2 herda a potência DC do dia
+gravada pela V1 (INT-002).
 
 A coleta climática calcula a projeção na mesma transação após persistir a observação. Configuração
 técnica incompleta ou GHI ausente não gera valores artificiais: a projeção é ignorada com motivo

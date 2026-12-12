@@ -47,3 +47,28 @@ def _handle_collect_climate(
         logger.error("climate_history_failures", extra={"failures": failures})
         return 1
     return 0
+
+
+def _handle_recalculate_analyses(
+    args: argparse.Namespace,
+    *,
+    _list_organization_plants: Callable[[uuid.UUID], Awaitable[list[tuple[uuid.UUID, str]]]],
+    logger: logging.Logger,
+) -> int:
+    """Recalcula PR, linha de base e perdas de um intervalo, sem alertas (E-06)."""
+    from mplacas.orchestration.history_recalculation import run_history_recalculation
+
+    start = date.fromisoformat(args.start_date)
+    end = date.fromisoformat(args.end_date)
+    if end < start:
+        raise ValueError("end date cannot be before start date")
+
+    async def _run() -> list[str]:
+        plants = await _list_organization_plants(DEFAULT_ORGANIZATION_ID)
+        return await run_history_recalculation(start=start, end=end, plants=plants)
+
+    failures = asyncio.run(_run())
+    if failures:
+        logger.error("history_recalculation_failures", extra={"failures": failures})
+        return 1
+    return 0

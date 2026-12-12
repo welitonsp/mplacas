@@ -14,7 +14,10 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 
-MODEL_VERSION = "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1"
+# V2 (INT-AUD-2026-12 E-06): a V1 usava os coeficientes horários de Erbs num
+# índice de claridade diário. A V2 usa a correlação diária de Erbs, com ramos
+# pelo ângulo do pôr do sol. Os resultados da V1 ficam gravados com a versão deles.
+MODEL_VERSION = "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2"
 GROUND_ALBEDO = Decimal("0.20")
 NOCT_C = Decimal("45.0")
 MODEL_ASSUMPTIONS = {
@@ -77,7 +80,7 @@ def calculate_daily_solar_model(data: DailySolarModelInput) -> DailySolarModelRe
     day_of_year = data.observation_date.timetuple().tm_yday
     declination = math.radians(23.45 * math.sin(2 * math.pi * (284 + day_of_year) / 365))
 
-    extraterrestrial, daylight_hours = _extraterrestrial_daily(
+    extraterrestrial, daylight_hours, sunset_hour_angle = _extraterrestrial_daily(
         latitude, declination, day_of_year
     )
     ghi = float(data.ghi_kwh_m2)
@@ -85,7 +88,7 @@ def calculate_daily_solar_model(data: DailySolarModelInput) -> DailySolarModelRe
         raise ValueError("positive GHI is inconsistent with polar night geometry")
 
     clearness_index = min(max(ghi / extraterrestrial, 0.0), 1.0) if extraterrestrial else 0.0
-    diffuse_fraction = _daily_diffuse_fraction(clearness_index)
+    diffuse_fraction = _daily_diffuse_fraction(clearness_index, sunset_hour_angle)
     diffuse = ghi * diffuse_fraction
     beam = max(ghi - diffuse, 0.0)
     beam_ratio = _daily_beam_transposition_ratio(latitude, declination, tilt, azimuth)
@@ -172,7 +175,7 @@ def _validate(data: DailySolarModelInput) -> None:
 
 def _extraterrestrial_daily(
     latitude: float, declination: float, day_of_year: int
-) -> tuple[float, float]:
+) -> tuple[float, float, float]:
     sunset_argument = -math.tan(latitude) * math.tan(declination)
     if sunset_argument >= 1:
         sunset_hour_angle = 0.0
@@ -191,16 +194,30 @@ def _extraterrestrial_daily(
             + sunset_hour_angle * math.sin(latitude) * math.sin(declination)
         )
     )
-    return max(irradiation, 0.0), 24 * sunset_hour_angle / math.pi
+    return max(irradiation, 0.0), 24 * sunset_hour_angle / math.pi, sunset_hour_angle
 
 
-def _daily_diffuse_fraction(clearness_index: float) -> float:
-    if clearness_index <= 0.22:
-        return 1 - 0.09 * clearness_index
-    if clearness_index <= 0.8:
-        kt = clearness_index
-        return 0.9511 - 0.1604 * kt + 4.388 * kt**2 - 16.638 * kt**3 + 12.336 * kt**4
-    return 0.165
+_ERBS_SUNSET_HOUR_ANGLE_BREAK = math.radians(81.4)
+
+
+def _daily_diffuse_fraction(clearness_index: float, sunset_hour_angle: float) -> float:
+    """Fração difusa diária pela correlação diária de Erbs (Duffie & Beckman, 2.12.1).
+
+    O ramo depende do ângulo horário do pôr do sol: até 81,4° (dias curtos) e
+    acima disso (dias longos). Os coeficientes horários de Erbs não valem para
+    um índice de claridade diário (INT-AUD-2026-12 E-06).
+    """
+    kt = clearness_index
+    if sunset_hour_angle <= _ERBS_SUNSET_HOUR_ANGLE_BREAK:
+        if kt < 0.715:
+            fraction = 1.0 - 0.2727 * kt + 2.4495 * kt**2 - 11.9514 * kt**3 + 9.3879 * kt**4
+        else:
+            fraction = 0.143
+    elif kt < 0.722:
+        fraction = 1.0 + 0.2832 * kt - 2.5557 * kt**2 + 0.8448 * kt**3
+    else:
+        fraction = 0.175
+    return min(max(fraction, 0.0), 1.0)
 
 
 def _daily_beam_transposition_ratio(

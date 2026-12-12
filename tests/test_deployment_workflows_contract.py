@@ -205,6 +205,10 @@ def test_climate_history_workflow_is_guarded_and_alert_free() -> None:
     # Sem análise nem alerta: nenhum segredo de Telegram ou do provedor solar.
     assert "TELEGRAM" not in workflow
     assert "NEP_PASSWORD" not in workflow
+    # E-06: o recálculo das análises é opcional e só roda quando pedido.
+    assert "recalcular_analises" in workflow
+    assert "if: ${{ inputs.recalcular_analises }}" in workflow
+    assert "recalculate-analyses" in workflow
 
 
 def test_cloud_jobs_exposes_collect_climate_command() -> None:

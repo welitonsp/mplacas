@@ -54,6 +54,14 @@ def build_parser(
     climate.add_argument("--end-date", required=True, help="YYYY-MM-DD, inclusive")
     climate.set_defaults(handler=handlers["_handle_collect_climate"])
 
+    recalculate = subparsers.add_parser(
+        "recalculate-analyses",
+        help="recalculate PR, seasonal baseline and losses for past days, no alerts (E-06)",
+    )
+    recalculate.add_argument("--start-date", required=True, help="YYYY-MM-DD")
+    recalculate.add_argument("--end-date", required=True, help="YYYY-MM-DD, inclusive")
+    recalculate.set_defaults(handler=handlers["_handle_recalculate_analyses"])
+
     tariffs = subparsers.add_parser(
         "import-tariffs",
         help="import homologated tariffs from ANEEL open data (ADR-088)",

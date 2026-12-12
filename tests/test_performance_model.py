@@ -47,7 +47,7 @@ def _input(*devices: DeviceDailyPerformanceInput, **overrides) -> DailyPerforman
         "plant_dc_capacity_kwp": Decimal("10.000"),
         "poa_irradiation_kwh_m2": Decimal("5.000"),
         "temperature_adjusted_poa_equivalent_kwh_m2": Decimal("4.600"),
-        "solar_model_version": "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1",
+        "solar_model_version": "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2",
         "climate_source": "OPEN_METEO",
         "devices": devices or (_device("A"), _device("B")),
     }
@@ -186,7 +186,7 @@ async def test_performance_result_is_persisted_idempotently_with_metadata() -> N
                 plant_id=plant.id,
                 observation_date=target,
                 climate_source="OPEN_METEO",
-                model_version="MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1",
+                model_version="MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2",
                 latitude_degrees=Decimal("-17.744"),
                 array_tilt_degrees=Decimal(20),
                 array_azimuth_degrees=Decimal(0),
@@ -258,7 +258,7 @@ async def _seed_performance_day(session, *, energy: str, status: DataStatus):
             plant_id=plant.id,
             observation_date=date(2026, 7, 15),
             climate_source="OPEN_METEO",
-            model_version="MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1",
+            model_version="MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2",
             latitude_degrees=Decimal("-17.744"),
             array_tilt_degrees=Decimal(20),
             array_azimuth_degrees=Decimal(0),
@@ -383,3 +383,39 @@ async def test_cleared_plant_capacity_still_skips_even_with_a_stored_day() -> No
         assert again.skip_reason == "plant DC capacity unavailable"
     await engine.dispose()
 
+
+
+async def test_new_solar_model_version_inherits_the_dc_capacity_of_the_day() -> None:
+    """E-06: trocar a versão do modelo solar não reescreve o passado com a DC atual."""
+    engine, factory = await _engine_factory()
+    async with factory() as session:
+        plant, _ = await _seed_performance_day(
+            session, energy="40.000", status=DataStatus.CONSOLIDATED
+        )
+        await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+        # A linha calculada passa a ser da versão anterior do modelo solar,
+        # gravada com a DC da época (10 kWp); depois a usina foi ampliada.
+        previous = await session.scalar(select(DailyPvPerformanceRecord))
+        assert previous is not None
+        previous.solar_model_version = "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1"
+        plant.installed_power_kwp = Decimal("15.000")
+        await session.flush()
+
+        summary = await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+
+        assert summary.inserted == 1
+        record = await session.scalar(
+            select(DailyPvPerformanceRecord).where(
+                DailyPvPerformanceRecord.solar_model_version
+                == "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2"
+            )
+        )
+        assert record is not None
+        assert record.dc_capacity_kwp == Decimal("10.000")
+        assert record.performance_ratio == Decimal("0.8000")
+        assert len((await session.scalars(select(DailyPvPerformanceRecord))).all()) == 2
+    await engine.dispose()

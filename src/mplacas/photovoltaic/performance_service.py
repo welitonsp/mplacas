@@ -82,11 +82,25 @@ async def calculate_and_persist_daily_performance(
     # da época. Recalcular (energia consolidada depois, POA corrigido) atualiza
     # energia, disponibilidade e PR, mas sobre a DC gravada no dia, nunca sobre a
     # atual: uma ampliação posterior não reescreve o PR do passado.
+    # E-06: a primeira linha de uma versão nova do modelo solar herda a DC do
+    # dia gravada pela versão anterior, para a troca de versão não reescrever o
+    # passado com a potência atual.
+    historical = existing or await session.scalar(
+        select(DailyPvPerformanceRecord)
+        .where(
+            DailyPvPerformanceRecord.plant_id == plant_id,
+            DailyPvPerformanceRecord.observation_date == observation_date,
+            DailyPvPerformanceRecord.performance_model_version
+            == PERFORMANCE_MODEL_VERSION,
+        )
+        .order_by(DailyPvPerformanceRecord.calculated_at.desc())
+        .limit(1)
+    )
     dc_capacity_kwp = (
-        existing.dc_capacity_kwp
-        if existing is not None
-        and is_nonnegative_finite(existing.dc_capacity_kwp)
-        and existing.dc_capacity_kwp > 0
+        historical.dc_capacity_kwp
+        if historical is not None
+        and is_nonnegative_finite(historical.dc_capacity_kwp)
+        and historical.dc_capacity_kwp > 0
         else plant.installed_power_kwp
     )
 
