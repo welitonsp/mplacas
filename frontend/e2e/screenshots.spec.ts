@@ -159,6 +159,7 @@ async function interceptarApi(page: import('@playwright/test').Page) {
     ['**/energy/investor/latest*', investorAvailablePayload],
     ['**/energy/expansion/latest*', expansionAvailablePayload],
     ['**/energy/backtest/latest*', backtestAvailablePayload],
+    ['**/device-operating-periods', [{ device_id: 'device-1', active_from: '2025-09-01', retired_on: null }]],
     [
       '**/devices/*/capacity-evidence',
       [

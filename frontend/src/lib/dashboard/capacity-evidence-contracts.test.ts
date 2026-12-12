@@ -59,3 +59,24 @@ describe('capacity evidence contract (DQ-003)', () => {
     expect(overlappingEvidence(existing, '2025-01-01', '2025-12-31')).toBeNull()
   })
 })
+
+describe('operating period contract (INT-002)', () => {
+  it('turns the exclusive retired_on into the inclusive last day', async () => {
+    const { parseOperatingPeriods } = await import('./operating-period-contracts')
+    expect(parseOperatingPeriods([{ device_id: 'd1', active_from: '2025-09-01', retired_on: '2026-01-01' }])).toEqual([
+      { deviceId: 'd1', firstDay: '2025-09-01', lastDay: '2025-12-31' },
+    ])
+    expect(parseOperatingPeriods([{ device_id: 'd1', active_from: null, retired_on: null }])).toEqual([
+      { deviceId: 'd1', firstDay: null, lastDay: null },
+    ])
+  })
+
+  it('rejects an end without a start or before it', async () => {
+    const { parseOperatingPeriods } = await import('./operating-period-contracts')
+    expect(() => parseOperatingPeriods([{ device_id: 'd1', active_from: null, retired_on: '2026-01-01' }])).toThrow()
+    expect(() =>
+      parseOperatingPeriods([{ device_id: 'd1', active_from: '2026-01-01', retired_on: '2026-01-01' }]),
+    ).toThrow()
+    expect(() => parseOperatingPeriods({})).toThrow()
+  })
+})

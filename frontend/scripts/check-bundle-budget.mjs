@@ -154,6 +154,13 @@ const BUDGETS = [
     limitKb: 4.5,
   },
   {
+    // INT-002: datas de operação por inversor, sob demanda em Minha usina.
+    // Medido 2,63 kB; mesma folga (~20%) das outras seções sob demanda.
+    name: 'OperatingPeriodSection',
+    match: /^OperatingPeriodSection-.*\.js$/,
+    limitKb: 3.25,
+  },
+  {
     // Contrato de Minha usina (`plant-setup-contracts`), chunk compartilhado
     // com a Visão Geral. Saiu de "demais chunks" em 2026-12-12, por decisão do
     // dono, quando o DQ-003 passou a ler a lista de inversores com as potências
