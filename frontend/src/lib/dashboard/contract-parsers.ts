@@ -14,22 +14,11 @@ import {
   type TrendDirection,
   type TrendMetric,
 } from './contract-models'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
+import { isRecord, requireString } from './onboarding-contracts'
 
 function requireRecord(source: Record<string, unknown>, key: string): Record<string, unknown> {
   const value = source[key]
   if (!isRecord(value)) throw new Error(`Resposta inválida da API: ${key}`)
-  return value
-}
-
-function requireString(source: Record<string, unknown>, key: string): string {
-  const value = source[key]
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new Error(`Resposta inválida da API: ${key}`)
-  }
   return value
 }
 

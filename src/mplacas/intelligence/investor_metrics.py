@@ -410,12 +410,19 @@ def project(
         irr_year = (_ONE + irr_m) ** 12 - _ONE if irr_m is not None else None
         irr_real = (_ONE + irr_year) / inflation - _ONE if irr_year is not None else None
 
-        payback_simple: int | None = None
+        # F-04: mesmo critério do payback "contando o CDI" — o cruzamento
+        # DEFINITIVO. A troca do inversor pode tornar o acumulado negativo de
+        # novo, e o primeiro cruzamento seria um payback que não se sustenta.
+        cumulative_flows: list[Decimal] = []
         cumulative = Decimal("0")
-        for k, flow in enumerate(flows):
+        for flow in flows:
             cumulative += flow
-            if payback_simple is None and k > 0 and cumulative >= 0:
+            cumulative_flows.append(cumulative)
+        payback_simple: int | None = None
+        for k in range(len(cumulative_flows) - 1, 0, -1):
+            if cumulative_flows[k] >= 0:
                 payback_simple = k
+            else:
                 break
         # "Contando o CDI": a partir de que mês as economias aplicadas no CDB
         # valem, líquidas, pelo menos o que o investimento teria rendido no CDB

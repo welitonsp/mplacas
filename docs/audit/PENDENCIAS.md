@@ -6,7 +6,7 @@ _Nenhuma no momento._ (O backfill de 30/11 a 10/12 rodou em 12/12: a usina NEPVi
 
 ## Técnicas, executáveis depois das decisões acima
 
-- INT-AUD-2026-12: F-01, F-09, E-01 e E-02 em produção (`6250949`). F-02 (#382, `1ec41f0`), E-03 (#383, `771c75c`), E-04 (#385, `e469989`) e E-05 (#386, `06f3547`) em produção: todos os P1 tratados. P2 em andamento: E-10 e F-03 corrigidos no código (aguardam PR, merge e deploy); restam os demais P2 (E-13 registrado) (ver `INT_AUD_2026_12.md`).
+- INT-AUD-2026-12: F-01, F-09, E-01 e E-02 em produção (`6250949`). F-02 (#382, `1ec41f0`), E-03 (#383, `771c75c`), E-04 (#385, `e469989`) e E-05 (#386, `06f3547`) em produção: todos os P1 tratados. P2 em andamento: E-10 e F-03 em `main` (#388, `78e5d91`); F-04 e F-06 corrigidos no código; todos aguardam deploy do backend; restam os demais P2 (E-13 registrado) (ver `INT_AUD_2026_12.md`).
 
 3. DQ-003: tela de cadastro da potência AC comprovada em Minha usina.
 4. DQ-002: publicar a correção do cadastro (parser das marcas e data de comissionamento) no próximo deploy do backend.

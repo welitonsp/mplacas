@@ -883,3 +883,38 @@ def test_unavailable_roi_has_no_marks(tenancy_setup, client: TestClient) -> None
     assert body["unavailable_reason"] == "INVESTMENT_NOT_REGISTERED"
     assert body["calculation_versions"] == []
     assert body["includes_pre_correction_cycles"] is False
+
+
+def test_enough_cycles_with_non_positive_average_is_not_insufficient_history(
+    tenancy_setup, client: TestClient
+) -> None:
+    # F-06: 6 ciclos com economia média ≤ 0 não são "histórico insuficiente";
+    # o motivo próprio diz que não há economia positiva para projetar payback.
+    factory = tenancy_setup
+    org_a, org_b = asyncio.run(
+        _seed(
+            factory,
+            investment_amount_brl=Decimal("10000.00"),
+            commissioned_on=date(2023, 12, 1),
+        )
+    )
+    token_a_read, _ = _tokens(org_a, org_b)
+    values = ("10.00", "-30.00", "5.00", "-20.00", "15.00", "-10.00")
+    for index, value in enumerate(values, start=1):
+        asyncio.run(
+            _add_snapshot(
+                factory,
+                plant_id=PLANT_A,
+                reference_month=f"2024-{index:02d}",
+                savings_value=value,
+            )
+        )
+    body = client.get(
+        "/energy/financial-return/latest",
+        headers={"Authorization": f"Bearer {token_a_read}"},
+        params={"plant_id": str(PLANT_A)},
+    ).json()
+    assert body["cycles_counted"] == 6
+    assert body["average_monthly_savings_brl"] == "-5.00"
+    assert body["payback_unavailable_reason"] == "NON_POSITIVE_SAVINGS"
+    assert body["payback_projection_months"] is None

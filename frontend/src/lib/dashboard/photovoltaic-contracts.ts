@@ -7,6 +7,11 @@
 // estrutura os campos já prontos que o servidor devolve, nunca compõe
 // grandezas físicas.
 import { toNumber } from '../format'
+import {
+  isRecord,
+  nullableString as optionalString,
+  requireString,
+} from './onboarding-contracts'
 
 // Os motivos derivados pelo backend quando ainda não existe um baseline
 // sazonal defensável (ADR-065, seção 6), mais `INCOMPLETE_EXPECTATION_INPUTS`
@@ -129,18 +134,6 @@ export interface PhotovoltaicSummaryResponse {
   expectedProduction: ExpectedDailyProduction
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function requireString(source: Record<string, unknown>, key: string): string {
-  const value = source[key]
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new Error(`Resposta inválida da API: ${key}`)
-  }
-  return value
-}
-
 function nullableString(source: Record<string, unknown>, key: string): string | null {
   const value = source[key]
   if (value === null) return null
@@ -153,12 +146,6 @@ function nullableString(source: Record<string, unknown>, key: string): string | 
 // payloads de teste/produção que ainda não emitem todos os campos opcionais.
 // O contrato do backend garante que campos nullable nunca são omitidos
 // (ADR-065 seção 3), mas o parser permanece defensivo mesmo assim.
-function optionalString(source: Record<string, unknown>, key: string): string | null {
-  const value = source[key]
-  if (value === undefined || value === null) return null
-  if (typeof value === 'string') return value
-  throw new Error(`Resposta inválida da API: ${key}`)
-}
 
 function parsePerformanceLatest(value: unknown): PhotovoltaicPerformanceLatest {
   if (!isRecord(value)) throw new Error('Resposta inválida da API: performance')
