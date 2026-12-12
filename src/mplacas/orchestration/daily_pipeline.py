@@ -363,9 +363,24 @@ async def recalculate_trailing_window(
         start_date=days[0] if days else None,
         end_date=days[-1] if days else None,
         days=len(days),
-        performance=PerformanceComputationSummary(*performance),
-        seasonal_baseline=SeasonalBaselineComputationSummary(*baseline),
-        loss_taxonomy=LossTaxonomyComputationSummary(*losses),
+        performance=PerformanceComputationSummary(
+            inserted=performance[0],
+            updated=performance[1],
+            unchanged=performance[2],
+            skipped=performance[3],
+        ),
+        seasonal_baseline=SeasonalBaselineComputationSummary(
+            inserted=baseline[0],
+            updated=baseline[1],
+            unchanged=baseline[2],
+            skipped=baseline[3],
+        ),
+        loss_taxonomy=LossTaxonomyComputationSummary(
+            inserted=losses[0],
+            updated=losses[1],
+            unchanged=losses[2],
+            skipped=losses[3],
+        ),
     )
 
 
