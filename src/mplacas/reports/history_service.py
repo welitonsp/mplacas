@@ -150,7 +150,8 @@ def _superseded_by_rebilling(reference_months: list[str]) -> list[bool]:
 
     Regra do refaturamento, a mesma de ``expansion_service`` ("o mais recente
     do refaturamento vence"): a lista de ciclos vem ordenada por mês e, dentro
-    do mês, por ``created_at`` do snapshot (``list_recent_for_plant``); o ÚLTIMO
+    do mês, pela entrada da fatura no sistema, com o id da fatura como
+    desempate (``list_recent_for_plant``, INT-AUD-2026-12 F-10); o ÚLTIMO
     ciclo de cada mês é o que vale, igual ao ``by_month[month] = cycle`` que
     sobrescreve na iteração daquele serviço.
     """

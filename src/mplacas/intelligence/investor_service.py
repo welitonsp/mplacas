@@ -136,8 +136,9 @@ def effective_cycle_savings(
 ) -> list[CycleSavings]:
     """Regra única do "ciclo que vale por mês" (INT-AUD-2026-12, F-01/F-09).
 
-    ``snapshots`` em ordem de mês e, dentro do mês, de criação
-    (``list_for_plant``). Num refaturamento vence o ciclo mais recente, seja
+    ``snapshots`` em ordem de mês e, dentro do mês, de entrada da fatura no
+    sistema, com o id da fatura como desempate (``list_for_plant``, F-10). Num
+    refaturamento vence a fatura que entrou por último, seja
     qual for o valor dele: se a fatura refeita não tem economia, o mês fica sem
     economia (nunca vale a da fatura superada). Mês da ligação e anteriores
     ficam fora (``counts_in_savings``). Valor ilegível ou não finito é ``None``.

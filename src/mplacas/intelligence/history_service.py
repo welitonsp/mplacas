@@ -158,7 +158,7 @@ async def compare_confirmed_cycle_with_previous(
         plant_scope=plant_scope,
     ).previous_before(
         plant_id=current_bill.plant_id,
-        cycle_end=current_bill.bill.cycle_end,
+        reference_month=current_bill.bill.reference_month,
     )
     if previous_bill is None:
         raise EnergyHistoryNotFoundError(
