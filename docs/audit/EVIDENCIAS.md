@@ -64,6 +64,18 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
 
+## Deploy do backend em produção (12/12/2026, 13h07)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dcen20ugekts73cde6o0`, disparado a pedido do dono, commit `771c75c` (main), status `live`; anterior `2dffd66` desativado |
+| Conteúdo novo | #382 (F-02: regra única `savings_quality` para ROI e painel do investidor), #383 (E-03: recálculo da janela móvel de 7 dias) |
+| Migrations | `git diff 2dffd66 771c75c -- migrations` vazio: nenhuma DDL |
+| CI da main | CI e Security analysis verdes em `771c75c`; Deploy Frontend verde em `1ec41f0` (#382); #383 não muda o frontend |
+| Inicialização | Log do Render: `Application startup complete` 16:07:13 UTC; instância anterior encerrada sem erro (`Application shutdown complete`) |
+| Logs | Nenhum log de erro nem resposta 5xx desde o deploy |
+| Pins | Seis workflows de produção e o contrato avançados de `2dffd66` para `771c75c` |
+
 ## Deploy do backend em produção (12/12/2026, 12h11)
 
 | Verificação | Resultado |
