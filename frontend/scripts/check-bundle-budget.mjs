@@ -154,6 +154,17 @@ const BUDGETS = [
     limitKb: 4.5,
   },
   {
+    // Contrato de Minha usina (`plant-setup-contracts`), chunk compartilhado
+    // com a Visão Geral. Saiu de "demais chunks" em 2026-12-12, por decisão do
+    // dono, quando o DQ-003 passou a ler a lista de inversores com as potências
+    // declaradas (0,86 → 0,91 kB) e a soma de "demais" chegou a 21,60 de
+    // 21,50 kB. Teto com a mesma folga (~20%) das seções sob demanda; nenhum
+    // teto existente alterado.
+    name: 'plant-setup-contracts',
+    match: /^plant-setup-contracts-.*\.js$/,
+    limitKb: 1.1,
+  },
+  {
     name: 'LoginPage',
     match: /^LoginPage-.*\.js$/,
     limitKb: 5,
