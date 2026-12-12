@@ -165,6 +165,7 @@ describe('ProductionHistorySection', () => {
     ['DEVICE_CAPACITY_MISSING', null, /falta a potência de cada inversor/] as const,
     ['REFERENCE_YEAR_INCOMPLETE', '2027-03-14', /disponível a partir de 14\/03\/2027/] as const,
     ['INSUFFICIENT_SEASONAL_SAMPLES', null, /amostras sazonais insuficientes/] as const,
+    ['STALE_BASELINE', null, /sem linha de base recente para este mês/] as const,
   ])(
     'mostra a mensagem específica para %s e não renderiza percentual nem linha tracejada (payload de anomalias chegou, sem expectativa e sem produção real nenhuma)',
     (reason, referenceCompleteOn, expectedMessage) => {

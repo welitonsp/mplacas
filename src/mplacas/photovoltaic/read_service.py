@@ -20,6 +20,8 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mplacas.core.plant_time import plant_local_today
+from mplacas.db.models import Plant
 from mplacas.photovoltaic.db_models import (
     DailyPvLossAssessmentRecord,
     DailyPvPerformanceRecord,
@@ -54,6 +56,18 @@ LOSSES_UNAVAILABLE_REASON = "NO_LOSS_ASSESSMENTS"
 #: Distinct from the three baseline-derived reasons above, which all mean
 #: "there is no baseline yet".
 INCOMPLETE_EXPECTATION_INPUTS_REASON = "INCOMPLETE_EXPECTATION_INPUTS"
+
+#: INT-AUD-2026-12 E-09: a expectativa do dia vem do baseline do mesmo mês do
+#: calendário (``season_key``) e de no máximo este número de dias atrás. O
+#: envelope P90 e a mediana do PR de um mês saem do ano de referência
+#: congelado, então um snapshot do mesmo mês de até ~13 meses ainda carrega os
+#: mesmos valores; o snapshot de outro mês (o do mês anterior, nos primeiros
+#: dias do mês) usaria o céu claro e o PR de outra época do ano.
+EXPECTATION_BASELINE_MAX_AGE_DAYS = 400
+
+#: Existe baseline defensável, mas nenhum do mês do dia dentro da idade máxima
+#: (E-09). Só aparece em ``expected_production_unavailable_reason``.
+STALE_BASELINE_REASON = "STALE_BASELINE"
 
 
 class PhotovoltaicPerformanceNotFoundError(LookupError):
@@ -194,6 +208,7 @@ async def _derive_baseline_unavailable_reason(
                 DailyPvPerformanceRecord.plant_id == plant_id,
                 DailyPvPerformanceRecord.performance_model_version
                 == PERFORMANCE_MODEL_VERSION,
+                DailyPvPerformanceRecord.solar_model_version == SOLAR_MODEL_VERSION,
                 DailyPvPerformanceRecord.data_quality_status == "FINAL",
                 DailyPvPerformanceRecord.reporting_availability_ratio.is_not(None),
                 DailyPvPerformanceRecord.reporting_availability_ratio
@@ -252,6 +267,60 @@ async def get_latest_baseline(
     raise PhotovoltaicBaselineNotFoundError(reason, reference_complete_on)
 
 
+async def _resolve_today(
+    session: AsyncSession, *, plant_id: uuid.UUID, today: date | None
+) -> date:
+    """O dia explícito, ou "hoje" no fuso da usina (E-09, mesma regra do E-10)."""
+    if today is not None:
+        return today
+    plant = await session.get(Plant, plant_id)
+    return plant_local_today(plant.timezone if plant is not None else None)
+
+
+def _season_key(day: date) -> str:
+    return f"MONTH_{day.month:02d}"
+
+
+def _baseline_fits_expectation(record: SeasonalPvBaselineRecord, *, today: date) -> bool:
+    # Sem limite superior: um snapshot posterior do mesmo mês (reprocessamento
+    # de um dia passado, ou o relógio do servidor à frente do fuso da usina)
+    # carrega o mesmo envelope e a mesma mediana do ano de referência.
+    return record.season_key == _season_key(today) and (
+        record.observation_date
+        >= today - timedelta(days=EXPECTATION_BASELINE_MAX_AGE_DAYS)
+    )
+
+
+async def _expectation_baseline(
+    session: AsyncSession,
+    *,
+    plant_id: uuid.UUID,
+    latest: SeasonalPvBaselineRecord,
+    today: date,
+) -> SeasonalPvBaselineRecord | None:
+    """Baseline que pode dar a produção esperada de ``today`` (E-09).
+
+    Reaproveita o mais recente quando ele já é do mês do dia e está dentro da
+    idade máxima (o caso comum, sem consulta a mais); senão procura o snapshot
+    mais recente do mesmo mês dentro da janela. ``None`` vira
+    ``STALE_BASELINE``.
+    """
+    if _baseline_fits_expectation(latest, today=today):
+        return latest
+    return await session.scalar(
+        select(SeasonalPvBaselineRecord)
+        .where(
+            SeasonalPvBaselineRecord.plant_id == plant_id,
+            SeasonalPvBaselineRecord.baseline_model_version == BASELINE_MODEL_VERSION,
+            SeasonalPvBaselineRecord.season_key == _season_key(today),
+            SeasonalPvBaselineRecord.observation_date
+            >= today - timedelta(days=EXPECTATION_BASELINE_MAX_AGE_DAYS),
+        )
+        .order_by(SeasonalPvBaselineRecord.observation_date.desc())
+        .limit(1)
+    )
+
+
 async def get_latest_losses(
     session: AsyncSession, *, plant_id: uuid.UUID
 ) -> tuple[DailyPvLossAssessmentRecord, ...]:
@@ -295,6 +364,7 @@ async def get_summary(
     Always resolves — never raises for a missing sub-result. Each block is
     nullable and paired with a reason code (ADR-065 section 4/5).
     """
+    today = await _resolve_today(session, plant_id=plant_id, today=today)
     performance: DailyPvPerformanceRecord | None
     performance_reason: str | None
     try:
@@ -326,24 +396,35 @@ async def get_summary(
         losses_reason = LOSSES_UNAVAILABLE_REASON
 
     # ADR-068 section 2: reuse the performance/baseline records already
-    # loaded above — no additional query. Mirrors
-    # `resolve_expected_daily_production`, but without re-querying.
+    # loaded above — no additional query when the latest baseline is of the
+    # day's month (E-09). Mirrors `resolve_expected_daily_production`.
     expected_production: ExpectedDailyProduction | None
     expected_production_reason: str | None
     if baseline is None:
         expected_production = None
         expected_production_reason = baseline_reason
     else:
-        expected_production = calculate_expected_daily_production(
-            dc_capacity_kwp=performance.dc_capacity_kwp if performance is not None else None,
-            clear_sky_poa_p90_kwh_m2=baseline.clear_sky_poa_p90_kwh_m2,
-            baseline_median_performance_ratio=baseline.baseline_median_performance_ratio,
+        expectation_baseline = await _expectation_baseline(
+            session, plant_id=plant_id, latest=baseline, today=today
         )
-        expected_production_reason = (
-            None
-            if expected_production is not None
-            else INCOMPLETE_EXPECTATION_INPUTS_REASON
-        )
+        if expectation_baseline is None:
+            expected_production = None
+            expected_production_reason = STALE_BASELINE_REASON
+        else:
+            expected_production = calculate_expected_daily_production(
+                dc_capacity_kwp=(
+                    performance.dc_capacity_kwp if performance is not None else None
+                ),
+                clear_sky_poa_p90_kwh_m2=expectation_baseline.clear_sky_poa_p90_kwh_m2,
+                baseline_median_performance_ratio=(
+                    expectation_baseline.baseline_median_performance_ratio
+                ),
+            )
+            expected_production_reason = (
+                None
+                if expected_production is not None
+                else INCOMPLETE_EXPECTATION_INPUTS_REASON
+            )
 
     return PhotovoltaicSummary(
         plant_id=plant_id,
@@ -372,12 +453,14 @@ async def resolve_expected_daily_production(
     `REFERENCE_YEAR_INCOMPLETE` / `INSUFFICIENT_SEASONAL_SAMPLES`), or
     `INCOMPLETE_EXPECTATION_INPUTS` when a defensible baseline exists but one
     of the three formula inputs is null or non-positive (e.g. no performance
-    record, so `dc_capacity_kwp` is unavailable).
+    record, so `dc_capacity_kwp` is unavailable), or `STALE_BASELINE` when no
+    baseline of the day's calendar month is recent enough (E-09).
 
     Like the rest of this module, this function assumes the caller already
     opened a session with tenant context applied; it performs no
     authorization of its own.
     """
+    today = await _resolve_today(session, plant_id=plant_id, today=today)
     performance: DailyPvPerformanceRecord | None
     try:
         performance = await get_latest_performance(session, plant_id=plant_id)
@@ -385,12 +468,22 @@ async def resolve_expected_daily_production(
         performance = None
 
     try:
-        baseline = await get_latest_baseline(session, plant_id=plant_id, today=today)
+        latest = await get_latest_baseline(session, plant_id=plant_id, today=today)
     except PhotovoltaicBaselineNotFoundError as exc:
         return ExpectedProductionResolution(
             expected=None,
             unavailable_reason=exc.reason,
             reference_complete_on=exc.reference_complete_on,
+        )
+
+    baseline = await _expectation_baseline(
+        session, plant_id=plant_id, latest=latest, today=today
+    )
+    if baseline is None:
+        return ExpectedProductionResolution(
+            expected=None,
+            unavailable_reason=STALE_BASELINE_REASON,
+            reference_complete_on=None,
         )
 
     expected = calculate_expected_daily_production(

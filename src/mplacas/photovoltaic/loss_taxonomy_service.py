@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +22,7 @@ from mplacas.photovoltaic.loss_taxonomy import (
     classify_daily_losses,
 )
 from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
+from mplacas.photovoltaic.poa import MODEL_VERSION as SOLAR_MODEL_VERSION
 from mplacas.photovoltaic.seasonal_baseline import BASELINE_MODEL_VERSION
 
 
@@ -30,6 +33,30 @@ class LossTaxonomyComputationSummary:
     unchanged: int
     skipped: int
     skip_reason: str | None = None
+
+
+#: Chuva diária acima disto conta como chuva de limpeza e encerra o período seco.
+CLEANING_RAIN_THRESHOLD_MM = Decimal("0.5")
+
+
+def _consecutive_dry_days(
+    rows: Sequence[DailyClimateObservationRecord], *, observation_date: date
+) -> int:
+    """Dias secos seguidos até ``observation_date``, desde a última chuva de limpeza.
+
+    INT-AUD-2026-12 E-08: antes contava os dias secos da janela de 30 dias,
+    mesmo intercalados com chuva. Um dia sem precipitação registrada também
+    encerra a contagem, porque não dá para afirmar que foi seco.
+    """
+    precipitation_by_day = {row.observation_date: row.precipitation_mm for row in rows}
+    streak = 0
+    day = observation_date
+    while True:
+        precipitation = precipitation_by_day.get(day)
+        if precipitation is None or precipitation > CLEANING_RAIN_THRESHOLD_MM:
+            return streak
+        streak += 1
+        day -= timedelta(days=1)
 
 
 async def classify_and_persist_daily_losses(
@@ -50,6 +77,8 @@ async def classify_and_persist_daily_losses(
                 DailyPvPerformanceRecord.observation_date == observation_date,
                 DailyPvPerformanceRecord.performance_model_version
                 == PERFORMANCE_MODEL_VERSION,
+                # E-11: só o PR calculado com o modelo solar atual.
+                DailyPvPerformanceRecord.solar_model_version == SOLAR_MODEL_VERSION,
             )
         )
     ).all()
@@ -79,11 +108,7 @@ async def classify_and_persist_daily_losses(
             )
         )
     ).all()
-    dry_days = sum(
-        1
-        for row in climate_rows
-        if row.precipitation_mm is not None and row.precipitation_mm <= 0.5
-    )
+    dry_days = _consecutive_dry_days(climate_rows, observation_date=observation_date)
     assessments = classify_daily_losses(
         DailyLossTaxonomyInput(
             performance_ratio=performance.performance_ratio,

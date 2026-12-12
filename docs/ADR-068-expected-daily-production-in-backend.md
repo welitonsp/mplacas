@@ -432,3 +432,13 @@ As versões citadas acima são as da época. Desde INT-AUD-2026-12 E-01/E-02, a 
 `MPLACAS_EXPECTED_DAILY_PRODUCTION_V2` sobre a baseline `MPLACAS_SEASONAL_PR_BASELINE_V2`, com PR
 bruto e POA sem correção na mesma base (ADR-060, adendo V2). A versão da expectativa continua
 independente da versão da baseline.
+
+## Adendo (INT-AUD-2026-12 E-09, 12/12/2026)
+
+A produção esperada de um dia usa o snapshot de baseline do **mesmo mês do calendário** do dia, de
+até 400 dias atrás. O envelope P90 e a mediana do PR de cada mês saem do ano de referência
+congelado, então o snapshot do mesmo mês do ano anterior ainda serve; o do mês anterior, que antes
+era usado nos primeiros dias do mês, traria o céu claro de outra época do ano. Sem snapshot que
+sirva, a expectativa fica indisponível com o quinto motivo, `STALE_BASELINE`, só em
+`expected_daily_production_unavailable_reason` (o bloco de baseline continua mostrando o snapshot
+mais recente). Sem data explícita, o "hoje" é o do fuso da usina.

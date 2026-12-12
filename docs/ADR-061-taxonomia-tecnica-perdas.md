@@ -65,3 +65,16 @@ Efeito declarado: o déficit inclui a anomalia térmica do dia em relação à m
 claro bem mais quente que o normal do mês pode cruzar −3% e marcar `SOILING` `POSSIBLE` na estação
 seca, e a limitação de `SOILING` diz isso. Descontar a anomalia térmica fica para o achado E-13. A
 categoria `TEMPERATURE` não muda: continua comparando o PR corrigido e o bruto do mesmo dia.
+
+## Adendo V3 (INT-AUD-2026-12 E-08 e E-11, 12/12/2026)
+
+`MPLACAS_DAILY_LOSS_TAXONOMY_V3` muda duas entradas, sem mexer nos limiares:
+
+- "Período seco prolongado" passa a ser 21 dias secos **seguidos** até o dia avaliado, contados
+  desde a última chuva acima de 0,5 mm. A V2 somava os dias secos da janela de 30 dias, mesmo
+  intercalados com chuva. Um dia sem precipitação registrada encerra a contagem, porque não dá
+  para afirmar que foi seco. A exigência de 21 dias com precipitação na janela continua.
+- O PR do dia vem só do modelo solar atual. Linhas de outra versão do POA no mesmo dia deixam de
+  ser lidas (antes causavam "versão do modelo solar ambígua").
+
+As avaliações V2 ficam preservadas; a leitura mostra a V3 a partir do próximo cálculo diário.

@@ -108,7 +108,7 @@ def _baseline_row(
         performance_model_version=PERFORMANCE_MODEL_VERSION,
         metric_nature="RAW_PR_MODELED_POA",
         clear_sky_index_nature="EMPIRICAL_SEASONAL_POA_P90",
-        season_key="MONTH_07",
+        season_key=f"MONTH_{observation_date.month:02d}",
         reference_start_date=observation_date - timedelta(days=365),
         reference_end_date=observation_date,
         baseline_sample_count=20,
