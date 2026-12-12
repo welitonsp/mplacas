@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -30,6 +31,9 @@ from mplacas.photovoltaic.seasonal_baseline import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass(frozen=True, slots=True)
 class SeasonalBaselineComputationSummary:
     inserted: int
@@ -53,8 +57,9 @@ async def calculate_and_persist_seasonal_baseline(
     The previous version always had last month's snapshot to fall back on in
     the first days of a month; without this, a new version would leave the
     expectation and the alerts unavailable until the current month gathers
-    enough clear-sky days (weeks, in the rainy season). Runs at most until one
-    snapshot of the current version exists; earlier-version rows are untouched.
+    enough clear-sky days (weeks, in the rainy season). Runs while the plant has
+    no snapshot of the current version, new plants included; earlier-version
+    rows are untouched.
     """
     await _bootstrap_previous_month(
         session, plant_id=plant_id, observation_date=observation_date
@@ -80,10 +85,19 @@ async def _bootstrap_previous_month(
     )
     if current_version_exists is not None:
         return
-    await _calculate_and_persist(
-        session,
-        plant_id=plant_id,
-        observation_date=observation_date.replace(day=1) - timedelta(days=1),
+    seed_date = observation_date.replace(day=1) - timedelta(days=1)
+    seeded = await _calculate_and_persist(
+        session, plant_id=plant_id, observation_date=seed_date
+    )
+    logger.info(
+        "seasonal_baseline_bootstrap",
+        extra={
+            "plant_id": str(plant_id),
+            "seed_date": seed_date.isoformat(),
+            "inserted": seeded.inserted,
+            "updated": seeded.updated,
+            "skipped": seeded.skipped,
+        },
     )
 
 
