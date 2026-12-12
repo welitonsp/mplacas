@@ -19,6 +19,8 @@ REFERENCE_IRRADIANCE_KW_M2 = Decimal("1.000")
 PERFORMANCE_RATIO_NATURE = "IEC_61724_STYLE_AC_PR_MODELED_POA"
 AVAILABILITY_NATURE = "CAPACITY_WEIGHTED_DAILY_REPORTING_PROXY"
 UNCERTAINTY_NATURE = "NOT_QUANTIFIED_SENSOR_CLASSES_UNAVAILABLE"
+MISSING_DEVICE_CAPACITY_FLAG = "REPORTING_AVAILABILITY_UNAVAILABLE_MISSING_DEVICE_CAPACITY"
+SINGLE_DEVICE_CAPACITY_ASSUMED_FLAG = "SINGLE_DEVICE_CAPACITY_ASSUMED_FROM_PLANT"
 PERFORMANCE_UNITS = {
     "measured_energy": "kWh_AC",
     "dc_capacity": "kWp_STC",
@@ -141,8 +143,18 @@ def calculate_daily_performance(data: DailyPerformanceInput) -> DailyPerformance
         capacity_difference = abs(configured_capacity - data.plant_dc_capacity_kwp)
         if capacity_difference > data.plant_dc_capacity_kwp * Decimal("0.01"):
             flags.append("DEVICE_CAPACITY_SUM_DIFFERS_FROM_PLANT")
+    elif len(data.devices) == 1:
+        # INT-AUD-2026-12 E-04: com um único inversor e sem a DC dele, a DC da
+        # usina é a dele. Premissa declarada na flag; sem ela a linha de base
+        # nunca se formaria (disponibilidade nula não entra na referência).
+        configured_capacity = data.plant_dc_capacity_kwp
+        reporting_capacity = (
+            configured_capacity if reporting_devices else Decimal(0)
+        )
+        reporting_availability = reporting_capacity / configured_capacity
+        flags.append(SINGLE_DEVICE_CAPACITY_ASSUMED_FLAG)
     else:
-        flags.append("REPORTING_AVAILABILITY_UNAVAILABLE_MISSING_DEVICE_CAPACITY")
+        flags.append(MISSING_DEVICE_CAPACITY_FLAG)
 
     missing_or_unavailable = any(
         device.energy_kwh is None
