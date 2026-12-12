@@ -19,8 +19,14 @@ Quando a diferença é deliberada, o mantenedor inspeciona as capturas e os diff
 do artefato `visual-regression-evidence` e aplica no PR o rótulo
 `visual-change-approved`. Regras:
 
-1. **Só o mantenedor aplica o rótulo**, depois de ver a evidência. Agentes e
-   automações nunca o aplicam.
+1. **A aprovação é sempre do mantenedor**, depois de ver a evidência. Ele
+   aplica o rótulo no GitHub ou aprova por escrito no chat do Claude (Claude
+   Duet), depois de ver as capturas ou um resumo do que mudou em cada tela.
+   Com essa aprovação escrita, um agente pode aplicar o rótulo no PR em nome
+   dele, só para o commit que foi mostrado, e registra no PR a data da
+   aprovação e o commit. Sem aprovação do mantenedor para aquele commit,
+   agentes e automações nunca aplicam o rótulo. (Mudança decidida pelo
+   mantenedor em 12/12/2026.)
 2. **A aprovação vale só para o commit visto.** Ela só conta no evento em que o
    próprio rótulo é aplicado (`labeled` com `visual-change-approved`) e só se o
    commit comparado for o head do PR naquele evento (segundo pai do merge de
