@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -521,7 +520,6 @@ async def latest_investor_panel(scoped: ReadPlant) -> dict[str, object]:
             panel = await get_investor_panel(
                 session,
                 plant_id=scoped.plant_id,
-                today=date.today(),
                 bcb_client=client,
                 plant_scope=scoped.principal.plant_scope,
             )
@@ -595,7 +593,6 @@ async def latest_expansion_assessment(scoped: ReadPlant) -> dict[str, object]:
             assessment, context, payback = await get_expansion_assessment(
                 session,
                 plant_id=scoped.plant_id,
-                today=date.today(),
                 plant_scope=scoped.principal.plant_scope,
                 bcb_client=client,
             )

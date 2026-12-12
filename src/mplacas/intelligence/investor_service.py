@@ -17,6 +17,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.read_repository import ConfirmedBillReadRepository
+from mplacas.core.plant_time import plant_local_today
 from mplacas.core.authorization import UNRESTRICTED_PLANT_SCOPE, PlantScope
 from mplacas.db.models import Plant
 from mplacas.intelligence.investor_metrics import (
@@ -208,7 +209,7 @@ async def get_investor_panel(
     session: AsyncSession,
     *,
     plant_id: uuid.UUID,
-    today: date,
+    today: date | None = None,
     bcb_client: BcbSgsClient | None,
     plant_scope: PlantScope = UNRESTRICTED_PLANT_SCOPE,
 ) -> InvestorPanel:
@@ -217,6 +218,9 @@ async def get_investor_panel(
     plant = await session.get(Plant, plant_id)
     if plant is None:
         raise InvestorPlantNotFoundError("plant not found")
+    # E-10/F-03: "hoje" é a data no fuso da usina, não a do processo.
+    if today is None:
+        today = plant_local_today(plant.timezone)
 
     snapshots = await MonthlyReportSnapshotRepository(
         session, plant_scope=plant_scope
