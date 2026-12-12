@@ -20,6 +20,8 @@ const LIMITATION_PT: Readonly<Record<string, string>> = {
     'Confirmar exigiria ver a potência do inversor travada no limite ao longo do dia.',
   'rain history is a proxy; cleaning events and soiling sensors are unavailable':
     'A chuva é só uma aproximação: não há registro de limpeza nem sensor de sujeira.',
+  'rain is a proxy, no cleaning or soiling sensor; shortfall includes thermal anomaly':
+    'A chuva é só uma aproximação e não há registro de limpeza nem sensor de sujeira; o déficit também inclui o efeito de o dia ter sido mais quente ou mais frio que o normal do mês.',
   'thermal effect is modeled from daily ambient temperature and simplified NOCT':
     'O efeito do calor é estimado pela temperatura média do dia, com um modelo simplificado.',
   'persistent loss signal is not a component-level root-cause diagnosis':

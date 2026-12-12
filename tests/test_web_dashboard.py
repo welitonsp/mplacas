@@ -16,3 +16,13 @@ def test_legacy_dashboard_assets_are_not_served() -> None:
     response = TestClient(app).get("/dashboard-assets/dashboard.js")
 
     assert response.status_code == 404
+
+
+def test_api_responses_are_never_stored_by_default() -> None:
+    """MPL-004: dados de inquilino e estado operacional não ficam em cache HTTP."""
+    client = TestClient(app)
+
+    assert client.get("/health").headers["cache-control"] == "no-store"
+    assert client.get("/plants").headers["cache-control"] == "no-store"  # 401 também
+    assert client.get("/rota-inexistente").headers["cache-control"] == "no-store"
+

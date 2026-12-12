@@ -74,7 +74,7 @@ def test_seasonal_baseline_detects_robust_long_term_degradation() -> None:
         target_date=date(2025, 7, 20),
     )
 
-    assert BASELINE_MODEL_VERSION == "MPLACAS_SEASONAL_PR_BASELINE_V1"
+    assert BASELINE_MODEL_VERSION == "MPLACAS_SEASONAL_PR_BASELINE_V2"
     assert result.season_key == "MONTH_07"
     assert result.baseline_median_performance_ratio == Decimal("0.8000")
     assert result.comparison_median_performance_ratio == Decimal("0.7500")
@@ -100,7 +100,8 @@ def test_future_and_degraded_comparison_rows_cannot_contaminate_frozen_baseline(
     assert result.comparison_median_performance_ratio == Decimal("0.7500")
 
 
-def test_corrected_pr_is_preferred_and_low_quality_rows_are_rejected() -> None:
+def test_raw_pr_is_the_single_basis_and_low_quality_rows_are_rejected() -> None:
+    """V2 (INT-AUD-2026-12, E-02): o PR bruto é a base, mesmo quando há o corrigido."""
     rows = list(_two_julys())
     rows = [
         _row(
@@ -122,8 +123,54 @@ def test_corrected_pr_is_preferred_and_low_quality_rows_are_rejected() -> None:
 
     result = calculate_seasonal_baseline(tuple(rows), target_date=date(2025, 7, 20))
 
-    assert result.baseline_median_performance_ratio == Decimal("0.8000")
-    assert result.comparison_median_performance_ratio == Decimal("0.7900")
+    assert result.baseline_median_performance_ratio == Decimal("0.7000")
+    assert result.comparison_median_performance_ratio == Decimal("0.7000")
+
+
+def test_missing_temperature_in_comparison_does_not_fake_degradation() -> None:
+    """E-02: referência com temperatura (corrigido 0,85, bruto 0,80) e comparação
+    sem temperatura com o mesmo desempenho físico (bruto 0,80) não é DEGRADED."""
+    reference = [
+        _row(
+            date(2024, 7, day),
+            poa=str(Decimal("5.5") + Decimal(day) / 100),
+            pr="0.8000",
+            corrected_pr="0.8500",
+        )
+        for day in range(1, 32)
+    ]
+    comparison = [_row(date(2025, 7, day), poa="6.000", pr="0.8000") for day in range(2, 21)]
+
+    result = calculate_seasonal_baseline(
+        tuple(reference + comparison), target_date=date(2025, 7, 20)
+    )
+
+    assert result.degradation_percent == Decimal("0.00")
+    assert result.degradation_status != "DEGRADED"
+
+
+def test_expected_production_uses_one_basis_for_pr_and_poa() -> None:
+    """E-01: PR corrigido 0,85 com f_T 0,92 (bruto 0,782), POA P90 6 e DC 10
+    dão 46,92 kWh, não 51,0 (corrigido × POA bruto)."""
+    from mplacas.photovoltaic.expected_production import calculate_expected_daily_production
+
+    reference = [
+        _row(date(2024, 7, day), poa="6.000", pr="0.7820", corrected_pr="0.8500")
+        for day in range(1, 32)
+    ]
+    comparison = [_row(date(2025, 7, day), poa="6.000", pr="0.7820") for day in range(2, 21)]
+    baseline = calculate_seasonal_baseline(
+        tuple(reference + comparison), target_date=date(2025, 7, 20)
+    )
+
+    expected = calculate_expected_daily_production(
+        dc_capacity_kwp=Decimal("10"),
+        clear_sky_poa_p90_kwh_m2=baseline.clear_sky_poa_p90_kwh_m2,
+        baseline_median_performance_ratio=baseline.baseline_median_performance_ratio,
+    )
+
+    assert expected is not None
+    assert expected.expected_daily_production_kwh == Decimal("46.92")
 
 
 def test_baseline_fails_closed_before_reference_year_is_complete() -> None:
@@ -238,3 +285,77 @@ async def test_seasonal_baseline_service_persists_idempotent_snapshot() -> None:
         assert record.assumptions_json["future_observations"] == "EXCLUDED"
 
     await engine.dispose()
+
+
+async def _bootstrap_fixture():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    session = factory()
+    session.add(
+        OrganizationRecord(
+            id=DEFAULT_ORGANIZATION_ID,
+            name="Default",
+            slug="default-seasonal-bootstrap",
+            active=True,
+        )
+    )
+    plant = Plant(name="Seasonal bootstrap plant")
+    session.add(plant)
+    await session.flush()
+    # Junho tem histórico de dois anos; julho de 2025 só tem três dias.
+    dated_ratios = (
+        [(date(2024, 6, day), "0.8000") for day in range(1, 31)]
+        + [(date(2025, 6, day), "0.7600") for day in range(2, 21)]
+        + [(date(2025, 7, day), "0.7600") for day in range(1, 4)]
+    )
+    for day, ratio in dated_ratios:
+        session.add_all(
+            [_performance_record(plant.id, day, ratio), _solar_record(plant.id, day)]
+        )
+    await session.flush()
+    return engine, session, plant
+
+
+@pytest.mark.asyncio
+async def test_new_model_version_seeds_previous_month_snapshot() -> None:
+    """INT-AUD-2026-12 R2: sem snapshot da versão atual, o mês anterior é
+    calculado antes, para a expectativa não sumir até o mês corrente juntar
+    dias de céu limpo."""
+    engine, session, plant = await _bootstrap_fixture()
+    try:
+        summary = await calculate_and_persist_seasonal_baseline(
+            session, plant_id=plant.id, observation_date=date(2025, 7, 3)
+        )
+        assert summary.skipped == 1  # julho ainda sem amostras
+
+        records = (await session.scalars(select(SeasonalPvBaselineRecord))).all()
+        assert [r.observation_date for r in records] == [date(2025, 6, 30)]
+        assert records[0].baseline_model_version == BASELINE_MODEL_VERSION
+        assert records[0].baseline_median_performance_ratio == Decimal("0.8000")
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_does_not_run_once_current_version_exists() -> None:
+    engine, session, plant = await _bootstrap_fixture()
+    try:
+        seeded = await calculate_and_persist_seasonal_baseline(
+            session, plant_id=plant.id, observation_date=date(2025, 6, 25)
+        )
+        assert seeded.inserted == 1
+
+        await calculate_and_persist_seasonal_baseline(
+            session, plant_id=plant.id, observation_date=date(2025, 7, 3)
+        )
+
+        dates = (
+            await session.scalars(select(SeasonalPvBaselineRecord.observation_date))
+        ).all()
+        assert dates == [date(2025, 6, 25)]  # sem 30/06: já havia snapshot V2
+    finally:
+        await session.close()
+        await engine.dispose()

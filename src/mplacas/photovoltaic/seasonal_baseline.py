@@ -7,8 +7,13 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 
-BASELINE_MODEL_VERSION = "MPLACAS_SEASONAL_PR_BASELINE_V1"
-BASELINE_METRIC_NATURE = "TEMPERATURE_CORRECTED_PR_PREFERRED"
+# V2 (INT-AUD-2026-12, E-01/E-02): a linha de base passa a usar sempre o PR
+# bruto. A V1 preferia o PR corrigido por temperatura e caía no bruto quando
+# faltava temperatura: misturava as duas bases na mesma mediana e, combinada
+# com o POA sem correção na produção esperada, inflava a expectativa ~5-9%.
+BASELINE_MODEL_VERSION = "MPLACAS_SEASONAL_PR_BASELINE_V2"
+PERFORMANCE_RATIO_BASIS = "RAW_AC_PR_MODELED_POA"
+BASELINE_METRIC_NATURE = "RAW_PR_MODELED_POA"
 CLEAR_SKY_INDEX_NATURE = "EMPIRICAL_SEASONAL_POA_P90"
 REFERENCE_WINDOW_DAYS = 366
 MINIMUM_BASELINE_SAMPLES = 12
@@ -36,7 +41,10 @@ class SeasonalPerformanceObservation:
 
     @property
     def selected_performance_ratio(self) -> Decimal:
-        return self.temperature_corrected_performance_ratio or self.performance_ratio
+        """Base única: PR bruto, o mesmo da irradiação (POA) sem correção usada
+        no envelope e na produção esperada. Existe em todo dia; o corrigido
+        depende de temperatura, que pode faltar (V2, E-01/E-02)."""
+        return self.performance_ratio
 
 
 @dataclass(frozen=True, slots=True)

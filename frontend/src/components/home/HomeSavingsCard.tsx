@@ -5,6 +5,7 @@ import type { FinancialReturnResponse } from '../../lib/dashboard/financial-retu
 import {
   financialReturnUnavailableMessage,
   isPaybackAlreadyReached,
+  isPreliminaryEstimate,
 } from '../../lib/dashboard/financial-return-contracts'
 import { formatCurrency, formatCycleLabel, formatNumber, toNumber } from '../../lib/format'
 import { DASHBOARD_FINANCIAL_PATH } from '../../routes'
@@ -46,6 +47,12 @@ function ReturnProgress({ result }: { result: FinancialReturnResponse | null }) 
       <p className="text-xs text-[var(--color-text-secondary)]">
         {`${formatCurrency(result.accumulated_savings_brl)} economizados de ${formatCurrency(result.investment_amount_brl)} investidos`}
       </p>
+      {/* F-02: o mesmo retorno marcado como estimativa; o detalhe fica na aba Dinheiro. */}
+      {isPreliminaryEstimate(result) && (
+        <p className="text-xs text-[var(--color-warning-text)]">
+          Estimativa preliminar: veja os avisos na aba Dinheiro.
+        </p>
+      )}
       {reached && netGain != null && netGain > 0 && (
         <p className="text-xs font-semibold text-[var(--color-success-text)]">{`Lucro de ${formatNumber(netGain, 0)}% sobre o investimento`}</p>
       )}

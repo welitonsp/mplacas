@@ -67,7 +67,7 @@ def _baseline_record(**overrides: object) -> SeasonalPvBaselineRecord:
         "observation_date": date(2027, 7, 1),
         "baseline_model_version": "MPLACAS_SEASONAL_PR_BASELINE_V1",
         "performance_model_version": "MPLACAS_IEC61724_DAILY_PR_V1",
-        "metric_nature": "TEMPERATURE_CORRECTED_PR_PREFERRED",
+        "metric_nature": "RAW_PR_MODELED_POA",
         "clear_sky_index_nature": "EMPIRICAL_SEASONAL_POA_P90",
         "season_key": "MONTH_07",
         "reference_start_date": date(2026, 7, 1),
@@ -201,7 +201,7 @@ def test_serialize_baseline_produces_expected_shape() -> None:
     assert payload["degradation_percent"] == "-5.88"
     assert payload["annualized_degradation_percent"] == "-5.90"
     assert payload["degradation_status"] == "DEGRADED"
-    assert payload["metric_nature"] == "TEMPERATURE_CORRECTED_PR_PREFERRED"
+    assert payload["metric_nature"] == "RAW_PR_MODELED_POA"
     assert payload["clear_sky_index_nature"] == "EMPIRICAL_SEASONAL_POA_P90"
     assert payload["quality_flags"] == [
         "BASELINE_REFERENCE_WINDOW_FROZEN",

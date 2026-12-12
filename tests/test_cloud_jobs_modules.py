@@ -19,13 +19,11 @@ _COMMANDS = {
     "collect-climate": "_handle_collect_climate",
     "import-tariffs": "_handle_import_tariffs",
     "rotate-provider-secrets": "_handle_rotate_provider_secrets",
-    "meter-readings": "_handle_meter_readings",
     "drain-collection": "_handle_drain_collection",
     "drain-report-exports": "_handle_drain_report_exports",
     "retention": "_handle_retention",
     "daily-digest": "_handle_daily_digest",
     "operational-watchdog": "_handle_operational_watchdog",
-    "provider-claims-report": "_handle_provider_claims_report",
     "purge-discontinued-plants": "_handle_purge_discontinued_plants",
 }
 

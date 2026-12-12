@@ -1,7 +1,7 @@
 {
   "schema_version": "MPLACAS_SOLAR_GOLDEN_V1",
   "dataset_id": "solar-loss-taxonomy-synthetic-candidates-v1",
-  "description": "Synthetic regression candidates; not field evidence and not expert approved.",
+  "description": "HISTORICAL ONLY: valid for loss taxonomy V1 (corrected-basis baseline). Superseded by solar_loss_taxonomy_candidates_v2.json; not loaded by tests and not valid under the V2 code. Synthetic regression candidates; not field evidence and not expert approved.",
   "expert_review": {
     "status": "PENDING",
     "reviewer_role": null,

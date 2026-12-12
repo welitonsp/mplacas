@@ -21,12 +21,14 @@ import { toNumber } from '../format'
 // tela não consome — não validamos esses campos.
 export type BaselineUnavailableReason =
   | 'NO_PERFORMANCE_HISTORY'
+  | 'DEVICE_CAPACITY_MISSING'
   | 'REFERENCE_YEAR_INCOMPLETE'
   | 'INSUFFICIENT_SEASONAL_SAMPLES'
   | 'INCOMPLETE_EXPECTATION_INPUTS'
 
 const BASELINE_UNAVAILABLE_REASONS: ReadonlySet<string> = new Set([
   'NO_PERFORMANCE_HISTORY',
+  'DEVICE_CAPACITY_MISSING',
   'REFERENCE_YEAR_INCOMPLETE',
   'INSUFFICIENT_SEASONAL_SAMPLES',
   'INCOMPLETE_EXPECTATION_INPUTS',
@@ -183,25 +185,10 @@ function parseBaselineLatest(value: unknown): PhotovoltaicBaselineLatest {
   }
 }
 
-function parseBaselineUnavailableReason(value: unknown): BaselineUnavailableReason | null {
-  if (typeof value === 'string' && BASELINE_UNAVAILABLE_REASONS.has(value)) {
-    return value as BaselineUnavailableReason
-  }
-  return null
-}
-
-function parsePerformanceUnavailableReason(value: unknown): PerformanceUnavailableReason | null {
-  if (typeof value === 'string' && PERFORMANCE_UNAVAILABLE_REASONS.has(value)) {
-    return value as PerformanceUnavailableReason
-  }
-  return null
-}
-
-function parseLossesUnavailableReason(value: unknown): LossesUnavailableReason | null {
-  if (typeof value === 'string' && LOSSES_UNAVAILABLE_REASONS.has(value)) {
-    return value as LossesUnavailableReason
-  }
-  return null
+// Um só leitor para os três motivos de indisponibilidade: valor fora do
+// conjunto conhecido vira `null`, nunca lança exceção.
+function parseReason<T extends string>(value: unknown, known: ReadonlySet<string>): T | null {
+  return typeof value === 'string' && known.has(value) ? (value as T) : null
 }
 
 function isLossCategory(value: unknown): value is LossCategory {
@@ -251,7 +238,7 @@ function parseExpectedDailyProduction(
   payload: Record<string, unknown>,
   referenceCompleteOn: string | null
 ): ExpectedDailyProduction {
-  const reason = parseBaselineUnavailableReason(payload.expected_daily_production_unavailable_reason)
+  const reason = parseReason<BaselineUnavailableReason>(payload.expected_daily_production_unavailable_reason, BASELINE_UNAVAILABLE_REASONS)
   const kwh = toNumber(optionalString(payload, 'expected_daily_production_kwh'))
   const modelVersion = optionalString(payload, 'expected_daily_production_model_version')
   const nature = optionalString(payload, 'expected_daily_production_nature')
@@ -276,14 +263,14 @@ export function parsePhotovoltaicSummary(payload: unknown): PhotovoltaicSummaryR
   return {
     plant_id: requireString(payload, 'plant_id'),
     performance: performance === null || performance === undefined ? null : parsePerformanceLatest(performance),
-    performance_unavailable_reason: parsePerformanceUnavailableReason(
+    performance_unavailable_reason: parseReason<PerformanceUnavailableReason>(
       payload.performance_unavailable_reason
-    ),
+    , PERFORMANCE_UNAVAILABLE_REASONS),
     baseline: baseline === null || baseline === undefined ? null : parseBaselineLatest(baseline),
-    baseline_unavailable_reason: parseBaselineUnavailableReason(payload.baseline_unavailable_reason),
+    baseline_unavailable_reason: parseReason<BaselineUnavailableReason>(payload.baseline_unavailable_reason, BASELINE_UNAVAILABLE_REASONS),
     reference_complete_on: referenceCompleteOn,
     losses: losses === null || losses === undefined ? null : parseLosses(losses),
-    losses_unavailable_reason: parseLossesUnavailableReason(payload.losses_unavailable_reason),
+    losses_unavailable_reason: parseReason<LossesUnavailableReason>(payload.losses_unavailable_reason, LOSSES_UNAVAILABLE_REASONS),
     expectedProduction: parseExpectedDailyProduction(payload, referenceCompleteOn),
   }
 }
@@ -319,6 +306,8 @@ export function baselineUnavailableMessage(
   switch (reason) {
     case 'NO_PERFORMANCE_HISTORY':
       return 'Produção esperada ainda não disponível — histórico de desempenho insuficiente para esta usina.'
+    case 'DEVICE_CAPACITY_MISSING':
+      return 'Produção esperada ainda não disponível — falta a potência de cada inversor.'
     case 'REFERENCE_YEAR_INCOMPLETE':
     {
       const since = referenceCompleteOn ? readingsStartDate(referenceCompleteOn) : null

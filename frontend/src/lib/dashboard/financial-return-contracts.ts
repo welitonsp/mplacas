@@ -42,6 +42,12 @@ export interface FinancialReturnResponse {
   payback_projection_months: number | null
   unavailable_reason: FinancialReturnUnavailableReason | null
   payback_unavailable_reason: FinancialReturnUnavailableReason | null
+  // Marcas da estimativa, as mesmas do painel do investidor (INT-AUD-2026-12,
+  // F-02): a economia somada pode vir de cálculo antigo ou de um piso.
+  calculation_versions: string[]
+  includes_pre_correction_cycles: boolean
+  pre_injection_fix: boolean
+  bill_tariff_floor: boolean
 }
 
 // Espelha `PlantFinancialConfigurationView` (`plants/router.py`) — usado tanto
@@ -113,7 +119,29 @@ export function parseFinancialReturn(payload: unknown): FinancialReturnResponse 
     payback_unavailable_reason: parseFinancialReturnUnavailableReason(
       payload.payback_unavailable_reason
     ),
+    // Ausentes (backend anterior ao F-02) viram "sem marca": nunca inventa aviso.
+    calculation_versions: Array.isArray(payload.calculation_versions)
+      ? payload.calculation_versions.filter((v): v is string => typeof v === 'string')
+      : [],
+    includes_pre_correction_cycles: payload.includes_pre_correction_cycles === true,
+    pre_injection_fix: payload.pre_injection_fix === true,
+    bill_tariff_floor: payload.bill_tariff_floor === true,
   }
+}
+
+// Marcas que mudam a leitura do ROI (F-02). As frases ficam em
+// `savings-estimate.ts`, só nos módulos que as mostram (orçamento de bundle).
+export function financialReturnEstimateFlags(result: FinancialReturnResponse): {
+  preInjectionFix: boolean
+  billTariffFloor: boolean
+} {
+  if (result.unavailable_reason !== null) return { preInjectionFix: false, billTariffFloor: false }
+  return { preInjectionFix: result.pre_injection_fix, billTariffFloor: result.bill_tariff_floor }
+}
+
+export function isPreliminaryEstimate(result: FinancialReturnResponse): boolean {
+  const flags = financialReturnEstimateFlags(result)
+  return flags.preInjectionFix || flags.billTariffFloor
 }
 
 export function parseFinancialConfiguration(payload: unknown): PlantFinancialConfiguration {

@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import type { InvestorPanel } from '../lib/dashboard/investor-contracts'
+import { savingsEstimateCautions } from '../lib/dashboard/savings-estimate'
 import { formatCurrency, formatCycleLabel, formatNumber, toNumber } from '../lib/format'
 import { DASHBOARD_SETUP_PATH } from '../routes'
 import { Card } from './Card'
@@ -180,16 +181,8 @@ function InvestorPanelContent({ panel }: { panel: InvestorPanel }) {
       `A projeção parte de ${baselineCycles} ${baselineCycles === 1 ? 'fatura confirmada' : 'faturas confirmadas'}: ainda não cobre as estações do ano e pode mudar bastante. Fica firme com 12 meses de faturas.`,
     )
   }
-  if (panel.preInjectionFix) {
-    cautions.push(
-      'Parte das faturas foi calculada por uma versão anterior do cálculo (antes da correção da energia injetada e da tarifa cheia) e tende a subestimar a economia.',
-    )
-  }
-  if (panel.billTariffFloor) {
-    cautions.push(
-      'Em parte das faturas não há tarifa homologada cadastrada para o ciclo: a economia usa o preço da própria fatura e é um valor mínimo (piso), podendo ser maior na realidade.',
-    )
-  }
+  // Mesmas frases do "Retorno do investimento" (F-02): a mesma economia.
+  cautions.push(...savingsEstimateCautions(panel))
 
   return (
     <div className="space-y-4">

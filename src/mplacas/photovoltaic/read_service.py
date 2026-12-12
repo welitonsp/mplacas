@@ -202,6 +202,20 @@ async def _derive_baseline_unavailable_reason(
         )
     ).one()
     if not count or min_observation_date is None:
+        # INT-AUD-2026-12 E-04: dias FINAL existem, mas sem disponibilidade
+        # (potência DC dos inversores ausente em usina com mais de um): a
+        # linha de base não se forma por falta de cadastro, não de histórico.
+        missing_capacity_days = await session.scalar(
+            select(func.count(DailyPvPerformanceRecord.id)).where(
+                DailyPvPerformanceRecord.plant_id == plant_id,
+                DailyPvPerformanceRecord.performance_model_version
+                == PERFORMANCE_MODEL_VERSION,
+                DailyPvPerformanceRecord.data_quality_status == "FINAL",
+                DailyPvPerformanceRecord.reporting_availability_ratio.is_(None),
+            )
+        )
+        if missing_capacity_days:
+            return "DEVICE_CAPACITY_MISSING", None
         return "NO_PERFORMANCE_HISTORY", None
 
     reference_end = min_observation_date + timedelta(days=REFERENCE_WINDOW_DAYS - 1)
@@ -354,11 +368,11 @@ async def resolve_expected_daily_production(
     added beyond what those two already run. The result carries one of four
     unavailability codes when `expected` is `None`: the three baseline-derived
     codes from `_derive_baseline_unavailable_reason`
-    (`NO_PERFORMANCE_HISTORY` / `REFERENCE_YEAR_INCOMPLETE` /
-    `INSUFFICIENT_SEASONAL_SAMPLES`), or `INCOMPLETE_EXPECTATION_INPUTS` when
-    a defensible baseline exists but one of the three formula inputs is null
-    or non-positive (e.g. no performance record, so `dc_capacity_kwp` is
-    unavailable).
+    (`NO_PERFORMANCE_HISTORY` / `DEVICE_CAPACITY_MISSING` /
+    `REFERENCE_YEAR_INCOMPLETE` / `INSUFFICIENT_SEASONAL_SAMPLES`), or
+    `INCOMPLETE_EXPECTATION_INPUTS` when a defensible baseline exists but one
+    of the three formula inputs is null or non-positive (e.g. no performance
+    record, so `dc_capacity_kwp` is unavailable).
 
     Like the rest of this module, this function assumes the caller already
     opened a session with tenant context applied; it performs no

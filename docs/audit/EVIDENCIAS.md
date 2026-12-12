@@ -64,6 +64,55 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
 
+## Deploy do backend em produção (12/12/2026, 14h08)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dcenujek1f9s73auitt0`, disparado a pedido do dono, commit `06f3547` (main), status `live`; anterior `771c75c` desativado |
+| Conteúdo novo | #384 (pins e homologação), #385 (E-04: DC da usina para inversor único e motivo `DEVICE_CAPACITY_MISSING`), #386 (E-05: queda explicada por baixa irradiação limitada a ATTENTION e fora da sequência) |
+| Migrations | `git diff 771c75c 06f3547 -- migrations` vazio: nenhuma DDL |
+| CI da main | CI e Security analysis verdes em `06f3547`; Deploy Frontend verde em `e469989` (#385); #386 não muda o frontend |
+| Inicialização | Log do Render: `Application startup complete` 17:08:17 UTC |
+| Logs | Nenhum log de erro nem resposta 5xx desde o deploy |
+| Pins | Seis workflows de produção e o contrato avançados de `771c75c` para `06f3547` |
+
+## Deploy do backend em produção (12/12/2026, 13h07)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dcen20ugekts73cde6o0`, disparado a pedido do dono, commit `771c75c` (main), status `live`; anterior `2dffd66` desativado |
+| Conteúdo novo | #382 (F-02: regra única `savings_quality` para ROI e painel do investidor), #383 (E-03: recálculo da janela móvel de 7 dias) |
+| Migrations | `git diff 2dffd66 771c75c -- migrations` vazio: nenhuma DDL |
+| CI da main | CI e Security analysis verdes em `771c75c`; Deploy Frontend verde em `1ec41f0` (#382); #383 não muda o frontend |
+| Inicialização | Log do Render: `Application startup complete` 16:07:13 UTC; instância anterior encerrada sem erro (`Application shutdown complete`) |
+| Logs | Nenhum log de erro nem resposta 5xx desde o deploy |
+| Pins | Seis workflows de produção e o contrato avançados de `2dffd66` para `771c75c` |
+
+## Deploy do backend em produção (12/12/2026, 12h11)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dcem8aifngtc73difreg`, disparado a pedido do dono, commit `2dffd66` (main), status `live`; anterior `6250949` desativado |
+| Conteúdo novo | #379 (pins e homologação), #380 (remoção do código da Growatt, ADR-101 passo 4) |
+| Migrations | `git diff 6250949 2dffd66` sem arquivo de migration: nenhuma DDL |
+| CI da main | CI, Security analysis e Deploy Frontend verdes em `2dffd66` |
+| Inicialização | Log do Render: `Application startup complete` 15:12:25 UTC; instância anterior encerrada sem erro |
+| Logs | Nenhum log de erro desde o deploy (só avisos do pip no build) |
+| Pins | Seis workflows de produção e o contrato avançados de `6250949` para `2dffd66` (`meter-readings` e `provider-claims-report` saíram no #380) |
+
+## Deploy do backend em produção (11/12/2026, 21h21)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dce96r5bedkc73en2vr0`, manual pelo dono, commit `6250949` (main), status `live`; anterior `9cf21cd` desativado |
+| Conteúdo novo | #370 (DQ-002), #372 (recuperação de coleta), #373 (INT-002 potência histórica), #374 (MPL-004), #376 (docs), #377 (F-01/F-09), #378 (E-01/E-02) |
+| Migrations | `git diff 9cf21cd 6250949` sem arquivo de migration: nenhuma DDL (versões novas da baseline/taxonomia/expectativa usam colunas existentes) |
+| Inicialização | Log do Render: `Application startup complete` 00:21:51 UTC; instância anterior encerrada sem erro |
+| `/health` | `status ok`, versão 0.5.0 |
+| Logs | Nenhum log de erro e nenhuma resposta 5xx desde o deploy (consulta às 00:22 UTC) |
+| Pins | Oito workflows de produção e o contrato avançados de `9cf21cd` para `6250949` |
+| Pendente de observação | Primeira rodada diária após o deploy: semente da baseline V2 (log `seasonal_baseline_bootstrap`) e recuperação de dias faltantes (#372) |
+
 ## Deploy do backend em produção (11/12/2026, 16h27)
 
 | Verificação | Resultado |
@@ -75,3 +124,19 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | INT-014 | `GET /energy/backtest/latest` responde 401 sem credencial (rota inexistente responde 404); presente em `/openapi.json` |
 | Logs | Nenhum log de aplicação warning/error e nenhuma resposta 5xx desde o deploy |
 | Pins | Oito workflows de produção e o contrato avançados de `ed322d7` para `9cf21cd` |
+
+## MPL-004 — auditoria de cache (11/12/2026)
+
+Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MPL-004 — complete cache invalidation", 10/12/2026), invalidação do cache do painel executivo por impressão digital das entradas completas do ciclo atual e do anterior, com oito casos de regressão.
+
+| Verificação | Resultado |
+|---|---|
+| Entradas da impressão digital | `CycleInputs`: fatura, leituras (energia e status), irradiação e origem, tarifa efetiva, períodos de operação. Entradas posteriores ao #335: linhagem DQ-004 reutiliza a mesma impressão digital; evidência DQ-003 atua na gravação das leituras, não no cálculo do painel |
+| Memória | LRU em processo, 128 entradas |
+| Concorrência | Sem `await` entre consulta e gravação do cache; processo único no Render |
+| Isolamento | Chave inclui usina e fatura; faturas lidas com escopo de autorização antes do cache |
+| Desatualização | Impressão digital recalculada a cada requisição (custa leituras, evita dado velho) |
+| HTTP | **Endurecido:** respostas sem `Cache-Control` passam a sair com `no-store` (antes só relatórios, backtesting, clientes e provedores). Risco anterior baixo (requisições com `Authorization`, sem validadores) |
+| Navegador | Só preferências em `localStorage` (usina selecionada, período, tema, sinal de sessão); nenhum dado da API; usina selecionada apagada ao sair |
+| Serviços pagos | Nenhum (sem Redis) |
+
