@@ -542,6 +542,35 @@ async def test_forecast_scope_and_empty_plant(session: AsyncSession) -> None:
     assert forecast.unavailable_reasons == ("INSUFFICIENT_BILLS",)
 
 
+async def test_rebilled_month_counts_once_and_the_newest_bill_wins(
+    session: AsyncSession,
+) -> None:
+    plant = await _plant(session)
+    original = (
+        await session.scalars(
+            select(UtilityBillRecord).where(UtilityBillRecord.reference_month == "2026-06")
+        )
+    ).one()
+    original.created_at = datetime(2026, 7, 1, tzinfo=UTC)
+    # Refaturamento de junho: ciclo mais curto e saldo diferente, entrou depois.
+    rebill = _bill(plant.id, "2026-06", 20)
+    rebill.cycle_end = date(2026, 6, 28)
+    rebill.billed_days = 28
+    rebill.credit_balance_kwh = Decimal("700")
+    rebill.created_at = datetime(2026, 7, 5, tzinfo=UTC)
+    session.add(rebill)
+    await session.commit()
+
+    forecast = await get_next_bill_forecast(
+        session, plant_id=plant.id, today=TODAY, weather=_weather
+    )
+
+    assert forecast.available
+    assert forecast.reference_month == "2026-07"
+    assert forecast.cycle_start == date(2026, 6, 29)
+    assert forecast.credit_balance_start_kwh == D("700")
+
+
 def test_partial_device_day_is_not_measured() -> None:
     first, second = uuid.uuid4(), uuid.uuid4()
     day = date(2026, 7, 1)

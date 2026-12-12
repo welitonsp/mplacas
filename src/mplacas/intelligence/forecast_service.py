@@ -146,8 +146,9 @@ async def get_next_bill_forecast(
     if plant is None:
         raise ForecastPlantNotFoundError("plant not found")
 
+    # Um ciclo por mês: num refaturamento vale a fatura que entrou por último.
     bills = (
-        await ConfirmedBillReadRepository(session, plant_scope=plant_scope).list_for_plant(
+        await ConfirmedBillReadRepository(session, plant_scope=plant_scope).effective_for_plant(
             plant_id=plant_id
         )
     )[-MAX_BILLS:]
