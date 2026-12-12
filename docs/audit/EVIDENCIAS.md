@@ -64,6 +64,18 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
 
+## Recálculo do histórico do E-06 (12/12/2026, 19h30)
+
+| Verificação | Resultado |
+|---|---|
+| Autorização | Dono, no chat, para o último ano e depois para todo o histórico |
+| Execuções | `climate-history` 49031301453 (12/12/2025 a 11/12/2026) e 49032569378 (15/08/2024 a 11/12/2026), ambas com sucesso, runtime `a9d6003` |
+| Clima | 850 dias do Open-Meteo regravados; sol projetado na versão V2 |
+| PR | 438 dias com PR V2; 49 dias sem PR (sem energia ou sem POA); linhas V1 preservadas |
+| Linha de base | 377 dias, de 22/08/2025 a 11/12/2026: antes disso o primeiro ano de referência não está completo |
+| Perdas | Classificação regravada em todos os dias do intervalo |
+| Alertas | Nenhum: o workflow não tem segredos do Telegram e não chama o envio |
+
 ## Deploy do backend em produção (12/12/2026, 19h00)
 
 | Verificação | Resultado |

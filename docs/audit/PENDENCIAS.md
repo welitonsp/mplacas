@@ -2,7 +2,7 @@
 
 ## Exigem ação ou decisão do dono
 
-- INT-AUD-2026-12 E-06: correção em produção (#397, `a9d6003`). O dono autorizou recalcular cerca de um ano de histórico (12/12/2025 a 11/12/2026) pelo workflow `climate-history` com `recalcular_analises`, sem alertas; regrava a linha de base e as perdas desses dias. Dias anteriores a 12/12/2025, se tiverem dados, ficam na versão antiga até nova decisão.
+- INT-AUD-2026-12 E-06: concluído. Correção em produção (#397, `a9d6003`) e histórico de 15/08/2024 a 11/12/2026 recalculado em 12/12/2026 pelo `climate-history` com `recalcular_analises`, sem alertas (autorizado pelo dono). Linha de base disponível de 22/08/2025 em diante, incluindo dezembro de 2026.
 
 (O backfill de 30/11 a 10/12 rodou em 12/12: a usina NEPViewer recebeu os 11 dias; as falhas do run foram só da usina Growatt, apagada depois pelo ADR-101.)
 
