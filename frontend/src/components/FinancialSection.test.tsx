@@ -53,6 +53,10 @@ function buildFinancialReturn(
       payback_projection_months: null,
       unavailable_reason: 'INVESTMENT_NOT_REGISTERED',
       payback_unavailable_reason: 'INVESTMENT_NOT_REGISTERED',
+      calculation_versions: [],
+      includes_pre_correction_cycles: false,
+      pre_injection_fix: false,
+      bill_tariff_floor: false,
     },
     status: 'success',
     error: null,
@@ -305,6 +309,10 @@ describe('FinancialSection', () => {
             payback_projection_months: 42,
             unavailable_reason: null,
             payback_unavailable_reason: null,
+            calculation_versions: [],
+            includes_pre_correction_cycles: false,
+            pre_injection_fix: false,
+            bill_tariff_floor: false,
           },
         })}
       />
