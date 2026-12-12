@@ -41,8 +41,28 @@ que é o que pesa na conta.
 | Saldo de créditos | Última fatura (`credit_balance_kwh`, créditos a vencer) | Saldo + injeção − consumo da rede, ciclo a ciclo; mínimo faturável como aviso (ADR-089) |
 | Valor em R$ | Tarifa da última fatura (ADR-080, ADR-087) | Sem reajuste e sem bandeira, como premissa declarada |
 
-Custo: zero. A previsão do Open-Meteo usa outro endereço (`api.open-meteo.com`), que precisa
-entrar na lista de saída do backend (config, sem custo).
+## Só fontes gratuitas (resposta do dono, 12/12/2026: "Tem que ser gratuitos")
+
+Todas as fontes acima são gratuitas e já estão no MPlacas, exceto a previsão de 16 dias, que
+usa outro endereço do Open-Meteo (`api.open-meteo.com`) a liberar na lista de saída do backend.
+
+Termos do Open-Meteo conferidos em 12/12/2026 (open-meteo.com/en/terms e /en/pricing):
+
+- Sem chave e sem cadastro; não há como gerar cobrança. Quem passa dos limites é bloqueado,
+  não cobrado.
+- Limites: 600 chamadas por minuto, 5.000 por hora, 10.000 por dia e 300.000 por mês. A
+  previsão precisa de uma chamada por usina por dia, muito abaixo disso.
+- Dados sob licença CC-BY 4.0: a tela precisa citar o Open-Meteo como fonte.
+- **O plano gratuito é só para uso não comercial.** Os termos tratam como comercial um site ou
+  app com assinatura ou anúncio. Para a usina do próprio dono, sem venda, está dentro. Quando o
+  MPlacas for vendido a clientes, o uso deixa de caber no plano gratuito, e isso vale também
+  para a coleta de clima que já existe hoje (`archive-api.open-meteo.com`, ADR-020), não só
+  para a previsão.
+
+Consequência para o plano: a previsão de 16 dias entra só enquanto o uso for não comercial.
+Sem ela, a "próxima fatura" usa a média histórica do mesmo período e continua funcionando; a
+faixa só fica um pouco mais larga. Antes da venda, a fonte de clima inteira precisa ser revista
+para uma fonte pública sem restrição comercial (ponto aberto, fora deste plano).
 
 ## Etapas de entrega, em ordem
 
@@ -81,8 +101,9 @@ depois, separadas.
 
 1. **Por onde começar:** só a próxima fatura primeiro (etapas 1 a 4) ou já com os 12 meses?
    Sugestão: próxima fatura primeiro.
-2. **Previsão do tempo:** usar a previsão gratuita de 16 dias do Open-Meteo, liberando o
-   endereço novo na saída do backend? Sem ela, a próxima fatura usa só a média histórica.
+2. ~~Previsão do tempo~~ Respondida: só fontes gratuitas. A previsão de 16 dias do Open-Meteo
+   entra enquanto o uso for não comercial (ver "Só fontes gratuitas"); antes da venda a clientes,
+   a fonte de clima precisa ser revista.
 3. **Guardar as previsões:** pode criar a tabela nova no banco (etapa 6) para medir o acerto
    depois?
 4. **Valor em reais:** mostrar também quanto deve vir a conta, ou só kWh e saldo de créditos?

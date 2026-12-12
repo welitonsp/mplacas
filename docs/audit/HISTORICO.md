@@ -43,3 +43,5 @@
 12/12/2026 (19h30): recálculo do histórico do E-06 a pedido do dono, pelo `climate-history` com `recalcular_analises` (execuções 49031301453 e 49032569378), sem alertas e sem nova coleta no NEPViewer: 15/08/2024 a 11/12/2026, 438 dias com PR na versão V2, linha de base em 377 dias (de 22/08/2025 em diante) e perdas regravadas. Sem falhas.
 
 12/12/2026 (19h45): a pedido do dono, plano da previsão de injeção, consumo e saldo de créditos (INT-014) em `docs/PLANO_INT_014_PREVISAO.md`. Só documento: sem código, DDL ou deploy.
+
+12/12/2026 (19h55): dono respondeu que a previsão tem de usar só fontes gratuitas. Termos do Open-Meteo conferidos e anotados no plano do INT-014: sem chave e sem cobrança, mas o plano gratuito é só para uso não comercial, o que também alcança a coleta de clima atual quando o MPlacas for vendido.
