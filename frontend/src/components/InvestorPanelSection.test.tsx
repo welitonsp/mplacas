@@ -206,4 +206,10 @@ describe('InvestorPanelSection', () => {
     target.remove()
     importButton.remove()
   })
+
+  it('F-08: GD II com fatura de 2029+ explica que a projeção está suspensa', () => {
+    renderSection({ ...investorUnavailablePayload, unavailable_reason: 'TRANSITION_ENDED' })
+    expect(screen.getByText('Projeção suspensa a partir de 2029')).toBeInTheDocument()
+    expect(screen.queryByText(/Banco Central indisponíveis/)).not.toBeInTheDocument()
+  })
 })

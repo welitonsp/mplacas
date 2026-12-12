@@ -9,6 +9,12 @@ export function fail(key: string): never {
   throw new Error(`Resposta inválida da API: ${key}`)
 }
 
+export function requireRecord(source: Record<string, unknown>, key: string): Record<string, unknown> {
+  const value = source[key]
+  if (!isRecord(value)) fail(key)
+  return value
+}
+
 export function requireString(source: Record<string, unknown>, key: string): string {
   const value = source[key]
   if (typeof value !== 'string' || value.trim() === '') fail(key)

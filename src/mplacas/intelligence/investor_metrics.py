@@ -49,6 +49,8 @@ WIRE_B_SHARE_BY_YEAR: dict[int, Decimal] = {
     2028: Decimal("0.90"),
 }
 WIRE_B_SHARE_FROM_2029 = Decimal("1.00")
+# Último ano com parcela do Fio B definida no art. 27 (F-08).
+LAST_TRANSITION_YEAR = max(WIRE_B_SHARE_BY_YEAR)
 GD_II_CUTOFF = date(2023, 1, 7)
 
 

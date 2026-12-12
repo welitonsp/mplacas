@@ -7,6 +7,7 @@ export type InvestorUnavailableReason =
   | 'COMMISSIONING_DATE_MISSING'
   | 'NO_CONSOLIDATED_SAVINGS'
   | 'MARKET_DATA_UNAVAILABLE'
+  | 'TRANSITION_ENDED'
 
 export interface InvestorRealized {
   asOfMonth: string
@@ -86,6 +87,7 @@ const REASONS: readonly InvestorUnavailableReason[] = [
   'COMMISSIONING_DATE_MISSING',
   'NO_CONSOLIDATED_SAVINGS',
   'MARKET_DATA_UNAVAILABLE',
+  'TRANSITION_ENDED',
 ]
 
 type Rec = Record<string, unknown>

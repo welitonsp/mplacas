@@ -21,6 +21,8 @@ from mplacas.core.plant_time import plant_local_today
 from mplacas.core.authorization import UNRESTRICTED_PLANT_SCOPE, PlantScope
 from mplacas.db.models import Plant
 from mplacas.intelligence.investor_metrics import (
+    GD_II_CUTOFF,
+    LAST_TRANSITION_YEAR,
     InvestorPremises,
     Projection,
     RealizedComparison,
@@ -49,6 +51,10 @@ class InvestorUnavailableReason(str, enum.Enum):
     COMMISSIONING_DATE_MISSING = "COMMISSIONING_DATE_MISSING"
     NO_CONSOLIDATED_SAVINGS = "NO_CONSOLIDATED_SAVINGS"
     MARKET_DATA_UNAVAILABLE = "MARKET_DATA_UNAVAILABLE"
+    # F-08: GD II com fatura de 2029 em diante — o Fio B do art. 17 ainda não
+    # tem regra, então não dá para deduzir a tarifa do Fio B pleno (mesma
+    # barreira da ampliação).
+    TRANSITION_ENDED = "TRANSITION_ENDED"
 
 
 class InvestorPlantNotFoundError(LookupError):
@@ -313,6 +319,12 @@ async def get_investor_panel(
         cdi_by_month=cdi,
         as_of_month=as_of,
     )
+    if (
+        commissioned_on >= GD_II_CUTOFF
+        and wire_b_year is not None
+        and wire_b_year > LAST_TRANSITION_YEAR
+    ):
+        return unavailable(InvestorUnavailableReason.TRANSITION_ENDED)
     year, month = (int(part) for part in commissioned_month.split("-"))
     months_since = (today.year - year) * 12 + (today.month - month)
     projection = project(

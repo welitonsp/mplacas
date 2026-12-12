@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from enum import StrEnum
 
 from mplacas.billing.models import BillingReconciliation, UtilityBill, reconcile_bill
+from mplacas.reports.utility_check import credit_unit_value_brl
 
 
 _ONE_DECIMAL = Decimal("0.1")
@@ -181,6 +182,11 @@ def analyze_energy_cycle(
         Decimal("0"),
         bill.total_amount_brl - bill.public_lighting_brl,
     )
+    # F-07: na economia entra o componente SEM piso. Quando créditos não
+    # solares (ADR-085) deixam o total abaixo da iluminação, o piso zero
+    # apagaria a parte desses créditos que já foi descontada da conta "sem a
+    # usina", e a economia sairia menor do que é.
+    energy_component_for_savings = bill.total_amount_brl - bill.public_lighting_brl
     # Créditos da fatura que não vêm das placas (interrupção; Bônus de Itaipu
     # por decisão conservadora) não podem virar economia da usina (ADR-085):
     # entram dos dois lados — a conta "sem a usina" também os teria.
@@ -231,14 +237,13 @@ def analyze_energy_cycle(
             reconciliation.estimated_total_consumption_kwh * (savings_tariff + flag_tariff)
             - non_energy_credits
         )
-        estimated_savings_brl = (hypothetical_grid_cost - energy_component).quantize(
+        estimated_savings_brl = (hypothetical_grid_cost - energy_component_for_savings).quantize(
             Decimal("0.01"),
             rounding=ROUND_HALF_UP,
         )
         savings_unavailable_reason = None
 
     cents = Decimal("0.01")
-    tariff = bill.tariff_with_taxes_brl_kwh
     bill_without_solar_brl: Decimal | None = None
     if estimated_savings_brl is not None and savings_tariff is not None:
         bill_without_solar_brl = (
@@ -246,18 +251,16 @@ def analyze_energy_cycle(
             + bill.public_lighting_brl
             - non_energy_credits
         ).quantize(cents, rounding=ROUND_HALF_UP)
-    # Um kWh de crédito, quando usado, evita a tarifa cheia mas ainda paga o
-    # Fio B da parcela compensada (Lei 14.300). Valor líquido = tarifa − Fio B
-    # quando a fatura traz o Fio B; sem ele, a tarifa cheia (teto).
-    # A referência é a mesma tarifa da conta "sem a usina" (ADR-080): quando o
-    # crédito acaba, o kWh volta a ser comprado à tarifa cheia.
-    credit_reference = savings_tariff if savings_tariff is not None else tariff
-    credit_unit_value = (
-        credit_reference - bill.wire_b_tariff_brl_kwh
-        if credit_reference is not None
-        and bill.wire_b_tariff_brl_kwh is not None
-        and bill.wire_b_tariff_brl_kwh < credit_reference
-        else credit_reference
+    # F-05: uma só regra para o valor do kWh de crédito, a mesma do histórico
+    # e da conferência da distribuidora (`reports.utility_check`, ADR-084):
+    # tarifa cheia homologada + bandeira − Fio B, e só quando a fatura refeita
+    # com esses preços fecha com a real. Sem isso, nulo — nunca a tarifa da
+    # própria fatura como teto presumido.
+    credit_unit_value = credit_unit_value_brl(
+        savings_tariff_brl_kwh=savings_tariff,
+        flag_tariff_brl_kwh=bill.flag_tariff_brl_kwh,
+        bill=bill,
+        savings_tariff_source=savings_tariff_source,
     )
     credit_balance_value_brl = (
         (bill.credit_balance_kwh * credit_unit_value).quantize(cents, rounding=ROUND_HALF_UP)

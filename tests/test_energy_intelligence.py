@@ -196,8 +196,10 @@ def test_bill_with_and_without_solar_and_model_check_on_real_scee_bill() -> None
     # antiga (consumo × tarifa − componente de energia), agora com o consumo
     # certo.
     assert result.estimated_savings_brl == Decimal("264.00")
-    # Créditos: valor líquido do Fio B = 17,98 × (0,787589 − 0,175126) = 11,01.
-    assert result.credit_balance_value_brl == Decimal("11.01")
+    # Créditos (F-05): sem tarifa cheia homologada, a tarifa da própria fatura
+    # não vale como preço do kWh de crédito; o valor fica nulo, como no
+    # histórico e na conferência da distribuidora.
+    assert result.credit_balance_value_brl is None
     # A identidade economia = sem usina − pago vale.
     assert result.bill_without_solar_brl - result.total_amount_brl == result.estimated_savings_brl
     # Conferência: 0 não compensado + 221 × 0,175126 (= 38,70) + 30,21 = 68,91;
