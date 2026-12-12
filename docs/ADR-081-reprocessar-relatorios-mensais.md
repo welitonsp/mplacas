@@ -114,3 +114,19 @@ externos, classe tarifária) são preenchidos se estiverem vazios, com as mesmas
 identidade e plausibilidade. Se a leitura atual divergir de algo já gravado (o leitor mudou
 desde a importação), nada é alterado e a resposta é o reenvio comum (`already_imported`), não
 409. Fatura pendente ou rejeitada reenviada segue como antes.
+
+## Atualização — 2026-12-12 (INT-AUD-2026-12, F-10)
+
+Com dois ciclos confirmados no mesmo mês (refaturamento), valia o snapshot gravado por último.
+Como o recálculo grava uma revisão nova, recalcular a fatura antiga fazia ela passar à frente
+da fatura que a substituiu. Agora vale a fatura que **entrou por último no sistema**
+(`utility_bills.created_at`), com o id da fatura como desempate; a hora da gravação do snapshot
+só desempata snapshots sem fatura (a chave estrangeira impede isso em produção). A mesma regra
+vale para a lista do ROI e do painel do investidor, para o histórico mensal e para o último
+relatório. A data de emissão da fatura não é guardada; guardá-la mudaria o esquema, por isso a
+entrada no sistema é o critério.
+
+O ciclo anterior de um relatório passou a ser o **mês de referência anterior** (dentro dele, a
+mesma regra), não mais a fatura de fim de ciclo imediatamente anterior. Antes, uma fatura refeita
+com fim de ciclo posterior ao da original tinha como "anterior" a própria fatura substituída, e o
+relatório falhava. Snapshots já gravados não mudam.

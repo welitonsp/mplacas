@@ -846,6 +846,9 @@ async def _seed_month(
         bill.total_amount_brl = total
         if cycle_start is not None:
             bill.cycle_start = cycle_start
+        if created_at is not None:
+            # F-10: o refaturamento que vale é a fatura que entrou por último.
+            bill.created_at = created_at
         session.add(bill)
         await session.flush()
         record = _snapshot_record(

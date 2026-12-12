@@ -12,9 +12,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from mplacas.billing.db_models import UtilityBillRecord
 from mplacas.billing.read_repository import ConfirmedBillReadRepository
 from mplacas.core.authorization import PlantScope, UNRESTRICTED_PLANT_SCOPE
 from mplacas.intelligence.cycle_service import EnergyCycleNotFoundError
+from mplacas.reports.cycle_order import cycle_order
 from mplacas.reports.db_models import MonthlyReportSnapshotRecord
 from mplacas.reports.contract import (
     MonthlyEnergyReport,
@@ -129,6 +131,7 @@ def _is_latest_revision() -> ColumnElement[bool]:
     )
 
 
+
 class MonthlyReportSnapshotRepository:
     def __init__(
         self,
@@ -163,11 +166,11 @@ class MonthlyReportSnapshotRepository:
             return None
         record = await self._session.scalar(
             select(MonthlyReportSnapshotRecord)
-            .where(MonthlyReportSnapshotRecord.plant_id == plant_id, _is_latest_revision())
-            .order_by(
-                desc(MonthlyReportSnapshotRecord.reference_month),
-                desc(MonthlyReportSnapshotRecord.created_at),
+            .outerjoin(
+                UtilityBillRecord, UtilityBillRecord.id == MonthlyReportSnapshotRecord.bill_id
             )
+            .where(MonthlyReportSnapshotRecord.plant_id == plant_id, _is_latest_revision())
+            .order_by(*cycle_order(newest_first=True))
             .limit(1)
         )
         return _to_snapshot(record) if record is not None else None
@@ -187,11 +190,12 @@ class MonthlyReportSnapshotRepository:
         records = (
             await self._session.scalars(
                 select(MonthlyReportSnapshotRecord)
-                .where(MonthlyReportSnapshotRecord.plant_id == plant_id, _is_latest_revision())
-                .order_by(
-                    MonthlyReportSnapshotRecord.reference_month,
-                    MonthlyReportSnapshotRecord.created_at,
+                .outerjoin(
+                    UtilityBillRecord,
+                    UtilityBillRecord.id == MonthlyReportSnapshotRecord.bill_id,
                 )
+                .where(MonthlyReportSnapshotRecord.plant_id == plant_id, _is_latest_revision())
+                .order_by(*cycle_order(newest_first=False))
             )
         ).all()
         return tuple(_to_snapshot(record) for record in records)
@@ -213,11 +217,12 @@ class MonthlyReportSnapshotRepository:
         records = (
             await self._session.scalars(
                 select(MonthlyReportSnapshotRecord)
-                .where(MonthlyReportSnapshotRecord.plant_id == plant_id, _is_latest_revision())
-                .order_by(
-                    desc(MonthlyReportSnapshotRecord.reference_month),
-                    desc(MonthlyReportSnapshotRecord.created_at),
+                .outerjoin(
+                    UtilityBillRecord,
+                    UtilityBillRecord.id == MonthlyReportSnapshotRecord.bill_id,
                 )
+                .where(MonthlyReportSnapshotRecord.plant_id == plant_id, _is_latest_revision())
+                .order_by(*cycle_order(newest_first=True))
                 .limit(limit)
             )
         ).all()

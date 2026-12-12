@@ -60,7 +60,7 @@ async def build_monthly_report_for_bill(
     if current_bill is None:
         raise EnergyCycleNotFoundError("confirmed bill not found for plant")
     previous_bill = await repository.previous_before(
-        plant_id=current_bill.plant_id, cycle_end=current_bill.bill.cycle_end
+        plant_id=current_bill.plant_id, reference_month=current_bill.bill.reference_month
     )
     current_inputs = await load_cycle_inputs(session, confirmed_bill=current_bill)
     previous_inputs = (

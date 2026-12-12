@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import date
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -106,8 +105,15 @@ class ConfirmedBillReadRepository:
         self,
         *,
         plant_id: uuid.UUID,
-        cycle_end: date,
+        reference_month: str,
     ) -> ConfirmedBill | None:
+        """Ciclo anterior para comparar: o mês de referência anterior mais recente.
+
+        Outra fatura do mesmo mês é um refaturamento, não o ciclo anterior
+        (INT-AUD-2026-12, F-10). Dentro do mês anterior vale a fatura que
+        entrou por último no sistema, com o id como desempate, a mesma regra
+        do ciclo que vale por mês.
+        """
         if not self._plant_scope.allows(plant_id):
             return None
         record = await self._session.scalar(
@@ -115,11 +121,12 @@ class ConfirmedBillReadRepository:
             .where(
                 UtilityBillRecord.plant_id == plant_id,
                 UtilityBillRecord.status == BillStatus.CONFIRMED,
-                UtilityBillRecord.cycle_end < cycle_end,
+                UtilityBillRecord.reference_month < reference_month,
             )
             .order_by(
-                desc(UtilityBillRecord.cycle_end),
+                desc(UtilityBillRecord.reference_month),
                 desc(UtilityBillRecord.created_at),
+                desc(UtilityBillRecord.id),
             )
             .limit(1)
         )
