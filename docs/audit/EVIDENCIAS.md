@@ -64,6 +64,18 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
 
+## Deploy do backend em produção (12/12/2026, 14h08)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dcenujek1f9s73auitt0`, disparado a pedido do dono, commit `06f3547` (main), status `live`; anterior `771c75c` desativado |
+| Conteúdo novo | #384 (pins e homologação), #385 (E-04: DC da usina para inversor único e motivo `DEVICE_CAPACITY_MISSING`), #386 (E-05: queda explicada por baixa irradiação limitada a ATTENTION e fora da sequência) |
+| Migrations | `git diff 771c75c 06f3547 -- migrations` vazio: nenhuma DDL |
+| CI da main | CI e Security analysis verdes em `06f3547`; Deploy Frontend verde em `e469989` (#385); #386 não muda o frontend |
+| Inicialização | Log do Render: `Application startup complete` 17:08:17 UTC |
+| Logs | Nenhum log de erro nem resposta 5xx desde o deploy |
+| Pins | Seis workflows de produção e o contrato avançados de `771c75c` para `06f3547` |
+
 ## Deploy do backend em produção (12/12/2026, 13h07)
 
 | Verificação | Resultado |
