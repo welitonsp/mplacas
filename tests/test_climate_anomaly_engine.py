@@ -63,8 +63,11 @@ def test_distinguishes_low_irradiation_context() -> None:
         )
     )
 
-    assert result.level is AnomalyLevel.CRITICAL
+    # E-05: a 55% drop on a low-irradiation day is capped at ATTENTION.
+    assert result.level is AnomalyLevel.ATTENTION
+    assert result.deviation_percent == Decimal("-55.0")
     assert result.diagnostics[0].code == "LOW_PRODUCTION_WITH_LOW_IRRADIATION"
+    assert result.diagnostics[0].level is AnomalyLevel.ATTENTION
 
 
 def test_low_irradiation_needs_a_stable_median_to_explain_a_drop() -> None:
@@ -160,3 +163,18 @@ def test_rejects_invalid_threshold_order() -> None:
             attention_threshold_percent=Decimal("40"),
             anomaly_threshold_percent=Decimal("20"),
         )
+
+
+def test_low_irradiation_never_lowers_a_normal_day() -> None:
+    result = assess_daily_performance(
+        DailyPerformanceInput(
+            actual_production_kwh=Decimal("19"),
+            expected_production_kwh=Decimal("20"),
+            irradiation_kwh_m2=Decimal("1.2"),
+            irradiation_median_kwh_m2=Decimal("5.0"),
+            irradiation_sample_days=10,
+        )
+    )
+
+    assert result.level is AnomalyLevel.NORMAL
+    assert result.diagnostics[0].code == "PERFORMANCE_WITHIN_EXPECTED_RANGE"
