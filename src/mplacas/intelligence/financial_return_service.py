@@ -25,10 +25,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.core.authorization import PlantScope, UNRESTRICTED_PLANT_SCOPE
 from mplacas.db.models import Plant
-from mplacas.intelligence.investor_service import commissioning_month, counts_in_savings
+from mplacas.intelligence.investor_service import (
+    SavingsQuality,
+    commissioning_month,
+    effective_cycle_savings,
+    savings_quality,
+)
 from mplacas.reports.snapshot import MonthlyReportSnapshotRepository
 
-_SAVINGS_METRIC_KEY = "estimated_savings_brl"
 _MINIMUM_CYCLES_FOR_PAYBACK = 6
 
 
@@ -71,6 +75,15 @@ class FinancialReturnResult:
     payback_projection_months: int | None
     unavailable_reason: FinancialReturnUnavailableReason | None
     payback_unavailable_reason: FinancialReturnUnavailableReason | None
+    # Marcas da estimativa (INT-AUD-2026-12, F-02): as mesmas do painel do
+    # investidor, para o ROI nunca mostrar economia estimada como realizada.
+    calculation_versions: tuple[str, ...] = ()
+    pre_injection_fix: bool = False
+    bill_tariff_floor: bool = False
+
+    @property
+    def includes_pre_correction_cycles(self) -> bool:
+        return self.pre_injection_fix or self.bill_tariff_floor
 
 
 def _expected_cycles(commissioned_on: date, end_reference_month: str) -> int:
@@ -85,15 +98,16 @@ def _expected_cycles(commissioned_on: date, end_reference_month: str) -> int:
 def _accumulate_savings(
     snapshots: tuple,
     commissioned_month: str | None = None,
-) -> tuple[Decimal, int, str | None]:
-    """Sum ``estimated_savings_brl`` across ``snapshots``.
+) -> tuple[Decimal, int, str | None, SavingsQuality]:
+    """Sum ``estimated_savings_brl`` over the cycle that counts for each month.
 
-    Snapshots without the metric (materialized before it was projected) or
-    with an empty value are skipped entirely — they neither sum nor count,
-    by design (ADR-067). Returns the accumulated total, the count of
-    snapshots that contributed, and the reference month of the most recent
-    snapshot overall (regardless of whether it contributed), used as the
-    upper bound for ``cycles_expected``.
+    One cycle per month (``effective_cycle_savings``: the latest rebilling
+    wins, whatever its value). Cycles without a usable value (metric absent,
+    empty, unreadable or non-finite) neither sum nor count (ADR-067). Returns
+    the accumulated total, the number of MONTHS that contributed, the most
+    recent month among all winning cycles (with or without value), used as the
+    upper bound for ``cycles_expected``, and the quality marks of the summed
+    cycles (``savings_quality``, the same rule of the investor panel).
 
     Snapshots do mês da ligação (ou anteriores) ficam fora de tudo, pela regra
     única ``counts_in_savings`` do painel do investidor (ADR-079).
@@ -101,24 +115,18 @@ def _accumulate_savings(
     accumulated = Decimal("0")
     counted = 0
     latest_reference_month: str | None = None
-    for snapshot in snapshots:
-        report = snapshot.report
-        if not counts_in_savings(report.reference_month, commissioned_month):
+    # Regra única com o painel do investidor e o histórico: um ciclo por mês
+    # (refaturamento mais recente vence) e valor ilegível fora da conta
+    # (INT-AUD-2026-12, F-01/F-09).
+    cycles = effective_cycle_savings(snapshots, commissioned_month)
+    for cycle in cycles:
+        if latest_reference_month is None or cycle.reference_month > latest_reference_month:
+            latest_reference_month = cycle.reference_month
+        if cycle.value is None:
             continue
-        if (
-            latest_reference_month is None
-            or report.reference_month > latest_reference_month
-        ):
-            latest_reference_month = report.reference_month
-        metric = next(
-            (item for item in report.metrics if item.key == _SAVINGS_METRIC_KEY),
-            None,
-        )
-        if metric is None or metric.value == "":
-            continue
-        accumulated += Decimal(metric.value)
+        accumulated += cycle.value
         counted += 1
-    return accumulated, counted, latest_reference_month
+    return accumulated, counted, latest_reference_month, savings_quality(cycles)
 
 
 async def get_latest_financial_return(
@@ -167,8 +175,8 @@ async def get_latest_financial_return(
     snapshots = await MonthlyReportSnapshotRepository(
         session, plant_scope=plant_scope
     ).list_for_plant(plant_id=plant_id)
-    accumulated_savings_brl, cycles_counted, latest_reference_month = _accumulate_savings(
-        snapshots, commissioning_month(commissioned_on)
+    accumulated_savings_brl, cycles_counted, latest_reference_month, quality = (
+        _accumulate_savings(snapshots, commissioning_month(commissioned_on))
     )
 
     cycles_expected = (
@@ -236,4 +244,7 @@ async def get_latest_financial_return(
         payback_projection_months=payback_projection_months,
         unavailable_reason=None,
         payback_unavailable_reason=payback_unavailable_reason,
+        calculation_versions=quality.calculation_versions,
+        pre_injection_fix=quality.pre_injection_fix,
+        bill_tariff_floor=quality.bill_tariff_floor,
     )

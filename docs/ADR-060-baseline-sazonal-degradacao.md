@@ -46,3 +46,23 @@ de referência; não devem ser absorvidas silenciosamente pelo modelo atual.
 A série passa a suportar triagem conservadora de degradação de longo prazo, com rastreabilidade dos
 dados aceitos/excluídos. SOL-05 poderá consumir `degradation_status`, mas não deve atribuir causa técnica
 sem evidências adicionais.
+
+## Adendo V2 — base única de PR (INT-AUD-2026-12 E-01/E-02, 11/12/2026)
+
+`MPLACAS_SEASONAL_PR_BASELINE_V2` substitui o item "PR corrigido por temperatura quando
+disponível, com fallback" por **PR bruto (AC) em todas as amostras**, com POA modelado sem
+correção (`performance_ratio_basis = RAW_AC_PR_MODELED_POA`, `metric_nature = RAW_PR_MODELED_POA`).
+Na V1 a referência e a comparação podiam ficar em bases diferentes (corrigida num lado, bruta no
+outro quando faltava temperatura), o que gerava degradação falsa, e a expectativa multiplicava PR
+corrigido por POA sem correção (~5–9% otimista).
+
+- Expectativa: P_dc × POA P90 × mediana bruta do mês. A mediana já embute a perda térmica típica
+  dos dias claros do mês. Resíduo: os dias no P90 de POA tendem a ser mais quentes que o dia
+  mediano, então a expectativa fica ~1% otimista.
+- Degradação: compara o mesmo mês civil em anos diferentes. Um ano mais quente que o de referência
+  aparece como pequena queda (±1–2 °C ≈ 0,4–0,9% de PR), abaixo dos limites WATCH −3% e DEGRADED −5%.
+- Transição: linhas V1 e V2 convivem (a unicidade inclui a versão), e nada da V1 é alterado.
+  Enquanto a usina não tem snapshot V2, o cálculo diário calcula antes o último dia do mês anterior
+  a partir dos registros diários já gravados. Assim, a expectativa não fica indisponível por semanas
+  na estação chuvosa. Na primeira rodada após o deploy, a expectativa é resolvida antes do pipeline,
+  então só essa rodada sai sem alerta.

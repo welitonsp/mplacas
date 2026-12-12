@@ -19,4 +19,19 @@
 11/12/2026 (16h30): #367 mesclado (`dc3574b`). Inspeção das capturas do #362 achou a coluna de erro fora da tela no celular; corrigido (erro abaixo da barra em tela estreita) junto com o mock ausente que deixava um teste intermitente. Capturas novas conferidas; aprovação aplicada a pedido do dono para o commit `2544887`, reconhecida pela política; #362 mesclado (`f5d922b`) e frontend publicado. Backend ainda em `ed322d7`: a seção do INT-014 mostra erro até o deploy.
 11/12/2026 (16h30): dono fez o deploy manual do backend (`9cf21cd`). Produção homologada: /health e /ready ok, rota do INT-014 presente, sem erros nos logs. Pins dos workflows de produção avançados para `9cf21cd`.
 11/12/2026 (17h): nova missão de continuidade do dono (etapas 1–7). DQ-002: auditoria do cadastro de usina/inversor; corrigidos o parser numérico das marcas (truncava expoente e milhar) e a data de comissionamento futura aceita pela API. Limite AC×DC no cadastro avaliado e descartado (nominal AC maior que DC é legítimo).
-11/12/2026 (17h30): #370 (DQ-002) mesclado (`b336144`). DQ-003: seção de potência AC comprovada em Minha usina, carregada sob demanda para manter o orçamento do bundle sem subir tetos existentes.
+11/12/2026 (17h10): dono notou que o último dado era de 09/12. Causa: o agendador do GitHub roda o ciclo de 06:07 com 8 a 17 h de atraso; a rodada que traria 10/12 ainda não tinha ocorrido. Achado maior: o ciclo coleta só o "ontem" do momento em que roda, então atraso que passa da meia-noite pula o dia sem recuperação — 30/11/2026 nunca foi coletado (logs das rodadas). Correção: o ciclo diário passa a recuperar, numa janela de 7 dias, dias da usina sem nenhuma leitura (só coleta, sem análise/alerta). Backfill de 30/11 e 10/12 negado ao agente pelo controle de permissões: ação do dono.
+11/12/2026 (18h): #372 mesclado (`3734c49`), com as ressalvas da revisão (para em senha recusada/bloqueio, ignora dias já na fila, exclui Growatt por token). INT-002: auditoria de períodos múltiplos (adiado, falha segura) e de histórico de potência; o PR diário passa a recalcular dias já gravados sobre a DC da época (1ª versão congelava o dia; revisão reprovou e foi corrigida).
+11/12/2026 (18h30): MPL-004 — escopo original recuperado (#335) e revalidado; `Cache-Control: no-store` passa a ser padrão em toda a API.
+11/12/2026 (19h): #373 e #374 mesclados. INT-001: relatório original registrado como indisponível; auditoria nova INT-AUD-2026-12 (21 achados, sem P0, 7 P1; F-10 acrescentado na revisão do #377). Tela de datas de operação (#375, empilhada no #371).
+
+11/12/2026 (noite): #377 mesclado (`ed62dea`) — F-01 e F-09: uma regra única do ciclo que vale por mês para ROI/payback e painel do investidor. Não publicado (deploy manual pendente). F-10 registrado.
+
+11/12/2026 (noite): #376 mesclado (`bd6d7cc`). #378 (E-01/E-02, PR bruto como base única; baseline, taxonomia e expectativa V2, com semente do mês anterior na transição) aprovado pela revisão do especialista solar; E-13 registrado.
+
+11/12/2026 (21h21): deploy manual do dono, `6250949` em produção (inclui #370, #372–#374, #376–#378). Sem DDL; `/health` ok; sem erro nem 5xx nos logs. Pins avançados.
+
+12/12/2026: usina Growatt apagada em produção (`purge-discontinued-plants`, ADR-101). #380 mesclado (`2dffd66`, código da Growatt e leitura da madrugada removidos) e publicado no Render a pedido do dono (`dep-dcem8aifngtc73difreg`). Sem DDL. Pins avançados.
+
+12/12/2026 (13h07): #382 (F-02, `1ec41f0`) e #383 (E-03, `771c75c`) mesclados e publicados no Render a pedido do dono (`dep-dcen20ugekts73cde6o0`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados.
+
+12/12/2026 (14h08): #385 (E-04, `e469989`) e #386 (E-05, `06f3547`) mesclados e publicados no Render a pedido do dono (`dep-dcenujek1f9s73auitt0`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados. Com isso todos os P1 da INT-AUD-2026-12 estão em produção.

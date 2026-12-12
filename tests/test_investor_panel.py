@@ -368,3 +368,43 @@ def test_real_series_is_deflated_from_today(monkeypatch) -> None:
     exp2 = year2.cdi_path_brl / inflation ** (Decimal(11) / 12)
     assert abs(year1.cdi_path_real_brl - exp1) < Decimal("0.02")
     assert abs(year2.cdi_path_real_brl - exp2) < Decimal("0.02")
+
+
+def test_rebilled_month_uses_only_the_winning_cycle(monkeypatch) -> None:
+    """INT-AUD-2026-12 F-01: num refaturamento só o ciclo vencedor conta, inclusive
+    para versões e piso; refeita sem economia deixa o mês sem economia."""
+    loser = _snapshot("2026-10", "100.00", "0.3.0")
+    loser.report.metrics = loser.report.metrics + (
+        SimpleNamespace(key="savings_tariff_source", value="BILL_TARIFF"),
+    )
+    winner = _snapshot("2026-10", "120.00", "0.4.0")
+    winner.report.metrics = winner.report.metrics + (
+        SimpleNamespace(key="savings_tariff_source", value="DISTRIBUTOR_FULL_TARIFF"),
+    )
+    other = _snapshot("2026-11", "130.00", "0.4.0")
+    other.report.metrics = other.report.metrics + (
+        SimpleNamespace(key="savings_tariff_source", value="DISTRIBUTOR_FULL_TARIFF"),
+    )
+
+    panel = _panel(
+        monkeypatch,
+        (loser, winner, other),
+        investment_amount_brl=Decimal("11200.00"),
+        commissioned_on=date(2025, 9, 1),
+    )
+
+    assert panel.cycles_counted == 2
+    assert panel.calculation_versions == ("0.4.0",)
+    assert panel.includes_pre_correction_cycles is False
+
+    empty_winner = _snapshot("2026-10", "", "0.4.0")
+    panel = _panel(
+        monkeypatch,
+        (loser, empty_winner, other),
+        investment_amount_brl=Decimal("11200.00"),
+        commissioned_on=date(2025, 9, 1),
+    )
+
+    assert panel.cycles_counted == 1
+    assert panel.includes_pre_correction_cycles is False
+

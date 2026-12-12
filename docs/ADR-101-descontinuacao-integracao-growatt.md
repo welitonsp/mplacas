@@ -113,3 +113,18 @@ que só aplica com `confirmacao` = `EXCLUIR`).
   comparada), para a reexecução do workflow não falhar.
 - Idempotente: a segunda execução seleciona 0 e não muda nada. O log público só mostra
   contagens e nomes de classe de exceção.
+
+## Execução (12/12/2026)
+
+- A exclusão definitiva rodou em produção: a simulação selecionou 1 usina, o `--apply`
+  apagou exatamente essa usina e uma nova simulação passou a selecionar 0. A usina da
+  NEPViewer não foi tocada.
+- **Passo 4 concluído:** saíram o cliente Growatt (`providers/growatt/`), a leitura da
+  madrugada (`collection/meter.py`, job e workflow `meter-readings`), a leitura "agora"
+  (`GET /plants/{id}/provider-account/now`, `live_reading.py` e o cartão do Início), o
+  relatório `provider-claims-report`, o login por token e o campo `history_available` da
+  importação de histórico. `SUPPORTED_PROVIDERS` passa a ser só `NEPVIEWER`.
+- Ficam de propósito: as constantes `GROWATT`/`GROWATT_TOKEN` (para recusar conexão e para
+  o comando de exclusão reconhecer dado antigo), o comando e o workflow
+  `purge-discontinued-plants` (rede de segurança idempotente), a tabela `meter_readings` e
+  as migrações, e as regras do `.gitleaks.toml` que cobrem o histórico do repositório.

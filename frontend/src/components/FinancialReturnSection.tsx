@@ -1,10 +1,12 @@
 import type { FinancialReturnResponse } from '../lib/dashboard/financial-return-contracts'
 import {
   coverageLabel,
+  financialReturnEstimateFlags,
   financialReturnUnavailableMessage,
   isPaybackAlreadyReached,
   paybackUnavailableMessage,
 } from '../lib/dashboard/financial-return-contracts'
+import { savingsEstimateCautions } from '../lib/dashboard/savings-estimate'
 import { clampPercent, formatCurrency, formatNumber, toNumber } from '../lib/format'
 import { Card } from './Card'
 
@@ -50,6 +52,7 @@ export function FinancialReturnSection({
   const netGain = toNumber(financialReturn.net_gain_percent ?? null)
   const barPercent = clampPercent(roiPercent ?? 0)
   const coverage = coverageLabel(financialReturn)
+  const cautions = savingsEstimateCautions(financialReturnEstimateFlags(financialReturn))
   const paybackReached = isPaybackAlreadyReached(financialReturn)
   const paybackLabel = paybackReached
     ? 'Recuperado'
@@ -82,6 +85,27 @@ export function FinancialReturnSection({
             <p className="mt-1 text-xs leading-5 text-gray-500">{paybackSupportingText}</p>
           </div>
         </div>
+
+        {/* Aviso ACIMA dos números, como no painel "Usina × CDI": economia
+            estimada nunca aparece como realizada (INT-AUD-2026-12, F-02). */}
+        {cautions.length > 0 && (
+          <div
+            role="note"
+            aria-label="Avisos sobre o retorno do investimento"
+            className="mt-4 rounded-[var(--radius-card)] border border-[var(--color-warning)]/40 bg-[var(--color-warning-light)] px-4 py-3 text-[13px] leading-5 text-[var(--color-warning-text)]"
+          >
+            <p className="font-semibold">Estimativa preliminar</p>
+            {cautions.length === 1 ? (
+              <p className="mt-1">{cautions[0]}</p>
+            ) : (
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {cautions.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="mt-5">
           <div className="flex items-end justify-between gap-3">

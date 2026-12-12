@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  financialReturnEstimateFlags,
+  isPreliminaryEstimate,
   coverageLabel,
   financialReturnUnavailableMessage,
   hasPartialCoverage,
@@ -47,7 +49,39 @@ describe('parseFinancialReturn', () => {
       payback_projection_months: 64,
       unavailable_reason: null,
       payback_unavailable_reason: null,
+      calculation_versions: [],
+      includes_pre_correction_cycles: false,
+      pre_injection_fix: false,
+      bill_tariff_floor: false,
     })
+  })
+
+  it('lê as marcas da estimativa (F-02) e não inventa aviso quando faltam', () => {
+    const marked = parseFinancialReturn(
+      buildPayload({
+        calculation_versions: ['0.3.0', '0.4.0', 7],
+        includes_pre_correction_cycles: true,
+        pre_injection_fix: true,
+        bill_tariff_floor: 'sim',
+      }),
+    )
+    expect(marked.calculation_versions).toEqual(['0.3.0', '0.4.0'])
+    expect(marked.pre_injection_fix).toBe(true)
+    // Só `true` literal marca: valor estranho do backend não vira aviso.
+    expect(marked.bill_tariff_floor).toBe(false)
+    expect(financialReturnEstimateFlags(marked)).toEqual({ preInjectionFix: true, billTariffFloor: false })
+    expect(isPreliminaryEstimate(marked)).toBe(true)
+  })
+
+  it('ROI indisponível não mostra aviso de estimativa', () => {
+    const result = parseFinancialReturn(
+      buildPayload({
+        unavailable_reason: 'NO_CONSOLIDATED_SAVINGS',
+        pre_injection_fix: true,
+        bill_tariff_floor: true,
+      }),
+    )
+    expect(isPreliminaryEstimate(result)).toBe(false)
   })
 
   it('faz parse de INVESTMENT_NOT_REGISTERED sem lançar exceção, com todos os campos derivados nulos', () => {

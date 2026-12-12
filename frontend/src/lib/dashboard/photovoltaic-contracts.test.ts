@@ -201,6 +201,7 @@ describe('parsePhotovoltaicSummary — expectedProduction (ADR-068)', () => {
 
   it.each([
     ['NO_PERFORMANCE_HISTORY', null] as const,
+    ['DEVICE_CAPACITY_MISSING', null] as const,
     ['REFERENCE_YEAR_INCOMPLETE', '2027-03-14'] as const,
     ['INSUFFICIENT_SEASONAL_SAMPLES', null] as const,
     ['INCOMPLETE_EXPECTATION_INPUTS', null] as const,
@@ -245,6 +246,7 @@ describe('baselineUnavailableMessage', () => {
 
   it('produz uma mensagem específica para cada motivo', () => {
     expect(baselineUnavailableMessage('NO_PERFORMANCE_HISTORY', null)).toContain('histórico')
+    expect(baselineUnavailableMessage('DEVICE_CAPACITY_MISSING', null)).toContain('potência de cada inversor')
     expect(baselineUnavailableMessage('INSUFFICIENT_SEASONAL_SAMPLES', null)).toContain('sazonais')
     expect(baselineUnavailableMessage('INCOMPLETE_EXPECTATION_INPUTS', null)).toContain('incompletos')
   })

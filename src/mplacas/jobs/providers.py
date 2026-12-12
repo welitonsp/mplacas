@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -45,38 +44,6 @@ async def run_purge_discontinued_plants(
             raise OperatorError(str(exc)) from None
         await session.commit()
     return render_plan(result.plan, applied=True, deleted=result.deleted)
-
-
-async def run_provider_claims_report(
-    *,
-    now: datetime | None = None, totals_only: bool = False, apply: bool = False,
-    SessionFactory: async_sessionmaker[AsyncSession],
-    set_platform_context: Callable[[AsyncSession], Awaitable[None]],
-) -> str:
-    """Somente leitura, salvo ``apply``: aí só INSERE reservas que faltam (ADR-100).
-
-    Nunca decifra credencial nem chama API de fabricante.
-    """
-    from mplacas.providers.claims_report import (
-        backfill_claims,
-        build_claims_report,
-        render_backfill,
-        render_claims_report,
-    )
-
-    prefix = ""
-    if apply:
-        async with SessionFactory() as session:
-            await set_platform_context(session)
-            result = await backfill_claims(session)
-            await session.commit()
-        prefix = render_backfill(result, totals_only=totals_only) + "\n"
-    async with SessionFactory() as session:
-        await set_platform_context(session)
-        report = await build_claims_report(
-            session, now=(lambda: now) if now is not None else (lambda: datetime.now(UTC))
-        )
-    return prefix + render_claims_report(report, totals_only=totals_only)
 
 
 async def rotate_provider_secrets(

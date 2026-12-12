@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { jsonResponse, singlePlant } from '../../test/dashboardFixtures'
 
 vi.mock('../../env', () => ({
@@ -675,84 +675,15 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     )
   })
 
-  it.each(['GROWATT', 'GROWATT_TOKEN'])(
-    'conexão %s que ainda existe aparece sem quebrar e sem caminho para reconectar na Growatt',
-    async (provider) => {
-      vi.resetModules()
-      const saveProviderAccount = vi.fn()
-      installApiMock({
-        fetchProviderAccount: vi.fn(async () =>
-          jsonResponse({ ...CONNECTED, provider, login_hint: 'ro***io' }),
-        ),
-        saveProviderAccount,
-      })
-
-      await renderPage()
-      expect(await screen.findByText(/Growatt, conta ro\*\*\*io/)).toBeInTheDocument()
-      expect(screen.getByText('Conectada')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Trocar senha ou conta' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('form', { name: 'Conectar a conta do inversor' })).not.toBeInTheDocument()
-      expect(screen.queryByLabelText(/Senha do app|Token da API/)).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Desconectar' })).toBeInTheDocument()
-      expect(saveProviderAccount).not.toHaveBeenCalled()
-    },
-  )
-
-  it('conexão Growatt não oferece reler dados na marca; NEPViewer continua oferecendo', async () => {
+  it('conexão conectada oferece reler dados na marca e desconectar sem aviso extra', async () => {
     vi.resetModules()
-    const refreshPlantProfile = vi.fn()
-    installApiMock({
-      fetchProviderAccount: vi.fn(async () => jsonResponse({ ...CONNECTED, provider: 'GROWATT_TOKEN' })),
-      refreshPlantProfile,
-    })
-    await renderPage()
-    await screen.findByRole('button', { name: 'Desconectar' })
-    expect(screen.queryByRole('button', { name: 'Buscar dados da usina na marca' })).not.toBeInTheDocument()
-    expect(refreshPlantProfile).not.toHaveBeenCalled()
-
-    vi.resetModules()
-    cleanup()
     installApiMock({ fetchProviderAccount: vi.fn(async () => jsonResponse(CONNECTED)) })
     await renderPage()
     expect(await screen.findByRole('button', { name: 'Buscar dados da usina na marca' })).toBeInTheDocument()
-  })
-
-  it('desconectar uma conexão Growatt avisa que não dá para reconectar; NEPViewer não recebe o aviso', async () => {
-    vi.resetModules()
-    installApiMock({
-      fetchProviderAccount: vi.fn(async () => jsonResponse({ ...CONNECTED, provider: 'GROWATT' })),
-    })
-    await renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Desconectar' }))
-    expect(
-      screen.getByText(
-        /A Growatt não aceita mais conexão nova: depois de desconectar, não será possível reconectar\. Confirma\?/,
-      ),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sim, desconectar' })).toHaveFocus()
-
-    vi.resetModules()
-    cleanup()
-    installApiMock({ fetchProviderAccount: vi.fn(async () => jsonResponse(CONNECTED)) })
-    await renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Desconectar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Desconectar' }))
     expect(screen.getByText(/deixa de ser buscada\. Confirma\?/)).toBeInTheDocument()
     expect(screen.queryByText(/não será possível reconectar/)).not.toBeInTheDocument()
-  })
-
-  it('conexão Growatt com falha na leitura não pede senha nova', async () => {
-    vi.resetModules()
-    installApiMock({
-      fetchProviderAccount: vi.fn(async () =>
-        jsonResponse({ ...CONNECTED, status: 'FALHA', provider: 'GROWATT_TOKEN', last_failure_at: '2026-11-20T06:00:00Z' }),
-      ),
-    })
-
-    await renderPage()
-    expect(await screen.findByText('Conectada, mas a última leitura falhou')).toBeInTheDocument()
-    expect(screen.getByText(/não deu certo\.$/)).toBeInTheDocument()
-    expect(screen.queryByText(/informe a nova/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Trocar senha ou conta' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sim, desconectar' })).toHaveFocus()
   })
 
   it.each([

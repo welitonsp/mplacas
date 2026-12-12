@@ -17,7 +17,7 @@ from mplacas.photovoltaic.expected_production import (
 
 
 def test_model_version_and_nature_constants() -> None:
-    assert EXPECTED_PRODUCTION_MODEL_VERSION == "MPLACAS_EXPECTED_DAILY_PRODUCTION_V1"
+    assert EXPECTED_PRODUCTION_MODEL_VERSION == "MPLACAS_EXPECTED_DAILY_PRODUCTION_V2"
     assert EXPECTED_PRODUCTION_NATURE == "SEASONAL_CLEAR_SKY_P90_ENVELOPE"
 
 

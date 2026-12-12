@@ -113,14 +113,22 @@ async def _auditoria(factory) -> list[AuditEventRecord]:
 
 
 def _semear_conexao(factory, provider: str) -> None:
-    """Conexão que já existia antes da descontinuação (gravada direto no banco)."""
+    """Linha Growatt que sobrou no banco (o serviço não grava mais essa marca)."""
+    from sqlalchemy import update
+
+    from mplacas.providers.db_models import ProviderAccountRecord
 
     async def _run() -> None:
         async with factory() as session:
             login = ProviderLogin(login="rogerio", password=SENHA)
             box = SecretBox.from_keyring(f"1:{KEY}")
             await ProviderAccountService(session, box).save(
-                plant_id=PLANT, provider=provider, credentials=login, serials=["SN-1"]
+                plant_id=PLANT, provider=NEPVIEWER, credentials=login, serials=["SN-1"]
+            )
+            await session.execute(
+                update(ProviderAccountRecord)
+                .where(ProviderAccountRecord.plant_id == PLANT)
+                .values(provider=provider)
             )
             await session.commit()
 
@@ -130,8 +138,8 @@ def _semear_conexao(factory, provider: str) -> None:
 def test_conjuntos_de_marcas_do_adr_101() -> None:
     assert CONNECTABLE_PROVIDERS == {NEPVIEWER}
     assert DISCONTINUED_PROVIDERS == {GROWATT, GROWATT_TOKEN}
-    # A coleta das conexões existentes continua lendo as três marcas.
-    assert SUPPORTED_PROVIDERS == {NEPVIEWER, GROWATT, GROWATT_TOKEN}
+    # O código da Growatt saiu: o sistema só sabe ler a NEPViewer.
+    assert SUPPORTED_PROVIDERS == {NEPVIEWER}
 
 
 @pytest.mark.parametrize("provider", [GROWATT, GROWATT_TOKEN])
