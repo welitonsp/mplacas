@@ -9,7 +9,6 @@ from dataclasses import dataclass
 
 from fastapi import status
 
-from mplacas.providers.accounts import GROWATT_TOKEN
 from mplacas.providers.base import (
     ProviderAuthError,
     ProviderBlockedError,
@@ -37,9 +36,8 @@ def refusal_for(
 
     - ``True`` (importação de histórico): só ``ProviderAuthError`` vira 422;
       qualquer outro erro do provedor, em qualquer marca, é 503 indisponível.
-    - ``False`` (verificação da conta): indisponibilidade é 503; na Growatt por
-      token, erro que não é de autenticação também (não é o token); o resto
-      (auth e formato inesperado) vira 422 de login/token recusado.
+    - ``False`` (verificação da conta): indisponibilidade é 503; o resto
+      (auth e formato inesperado) vira 422 de login recusado.
     """
     if isinstance(exc, ProviderRateLimitedError):
         return ProviderRefusal("provider_rate_limited", status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -49,9 +47,6 @@ def refusal_for(
     if only_auth_is_credentials:
         if not isinstance(exc, ProviderAuthError):
             return unavailable
-    elif isinstance(exc, ProviderUnavailableError) or (
-        provider == GROWATT_TOKEN and not isinstance(exc, ProviderAuthError)
-    ):
+    elif isinstance(exc, ProviderUnavailableError):
         return unavailable
-    reason = "provider_token_failed" if provider == GROWATT_TOKEN else "provider_login_failed"
-    return ProviderRefusal(reason, status.HTTP_422_UNPROCESSABLE_CONTENT)
+    return ProviderRefusal("provider_login_failed", status.HTTP_422_UNPROCESSABLE_CONTENT)

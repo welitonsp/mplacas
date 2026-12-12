@@ -6,17 +6,14 @@ from datetime import date, datetime, timedelta
 from mplacas.collection.queue import CollectionQueueRepository
 from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_platform_context
-from mplacas.providers.accounts import GROWATT_TOKEN, ProviderLogin
+from mplacas.providers.accounts import ProviderLogin
 from mplacas.collection.worker import SLOW_RETRY_SECONDS
 from mplacas.providers.base import (
     ProviderAuthError,
-    ProviderBlockedError,
     ProviderError,
     ProviderRateLimitedError,
 )
 from mplacas.providers.factory import ENERGY_SOURCES, build_resilient_provider
-from mplacas.providers.growatt.openapi import GrowattOpenApiClient
-from mplacas.collection.meter import covered_date, record_meter_reading
 from mplacas.services.collection import CollectionResult, SolarCollectionService
 
 logger = logging.getLogger(__name__)
@@ -69,11 +66,6 @@ async def run_solar_collection(
         )
         return result
     except ProviderAuthError as exc:
-        handled, meter = await _meter_fallback(
-            exc, client=client, plant_id=plant_id, provider=provider, now=now
-        )
-        if handled:
-            return meter
         await _enqueue_retry(
             plant_id=plant_id,
             target_date=target_date,
@@ -119,43 +111,6 @@ async def run_solar_collection(
         return None
     finally:
         await client.aclose()
-
-
-async def _meter_fallback(
-    exc: ProviderAuthError,
-    *,
-    client: object,
-    plant_id,
-    provider: str,
-    now: datetime | None,
-) -> tuple[bool, CollectionResult | None]:
-    """Token Growatt sem permissão de histórico (ADR-098).
-
-    Só quando a própria lista de usinas funcionou: o token é válido e a marca
-    só não libera o histórico. A produção dessa conta vem da leitura do total
-    no escuro (workflow ``meter-readings``); se esta coleta cair no escuro, já
-    aproveita para ler. De dia não há o que coletar e não é falha da conexão.
-    """
-    if (
-        provider != GROWATT_TOKEN
-        or isinstance(exc, ProviderBlockedError)
-        or not isinstance(client, GrowattOpenApiClient)
-        or not client.listed_plants
-    ):
-        return False, None
-    day = covered_date(now)
-    if day is None:
-        logger.info("solar_collection_history_unavailable", extra={"plant_id": str(plant_id)})
-        return True, CollectionResult(devices_seen=0, records_received=0, records_changed=0)
-    try:
-        result = await record_meter_reading(client, plant_id=plant_id, provider=provider, day=day)
-    except Exception as meter_exc:
-        logger.warning(
-            "solar_meter_reading_failed",
-            extra={"plant_id": str(plant_id), "error_code": type(meter_exc).__name__},
-        )
-        raise meter_exc from None
-    return True, result
 
 
 async def _enqueue_retry(

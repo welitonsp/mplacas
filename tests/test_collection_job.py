@@ -160,7 +160,7 @@ async def test_collection_job_defers_to_queue_on_provider_failure(monkeypatch) -
 async def test_blocked_or_refused_login_is_queued_for_later_and_reported(
     monkeypatch, error
 ) -> None:
-    """ADR-092: depois de bloqueio (Growatt 507) ou senha recusada, o dia só
+    """ADR-092: depois de bloqueio do fabricante ou senha recusada, o dia só
     volta à fila daqui a 1 h — nunca na drenagem logo em seguida — e a falha
     sobe para a conexão aparecer como falha."""
     from datetime import UTC, datetime, timedelta
@@ -182,7 +182,7 @@ async def test_blocked_or_refused_login_is_queued_for_later_and_reported(
             target_date=date(2026, 7, 19),
             plant_id=PLANT_ID,
             credentials=CREDENTIALS,
-            provider="GROWATT",
+            provider="NEPVIEWER",
         )
 
     async with factory() as session:

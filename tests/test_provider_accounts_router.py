@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import mplacas.db.session as db_session
 import mplacas.providers.router as provider_router
-from mplacas.providers.accounts import SUPPORTED_PROVIDERS
 from mplacas.audit.db_models import AuditEventRecord
 from mplacas.core.config import get_settings
 from mplacas.core.jwt import encode_access_token
@@ -85,18 +84,6 @@ class FakeVerifier:
         if self.error is not None:
             raise self.error
         return ProviderInspection(self.serials, self.profile)
-
-
-@pytest.fixture(autouse=True)
-def _gate_growatt_aberto(monkeypatch):
-    """Reabre, só neste arquivo, o que o ADR-101 fechou para conexão nova.
-
-    Estes testes cobrem código da Growatt que ainda existe (coleta, reservas,
-    troca de conexão, leitura ao vivo). A recusa em produção é testada em
-    ``test_provider_growatt_descontinuada.py``. Sai junto com o código da Growatt.
-    """
-    monkeypatch.setattr(provider_router, "_CONNECTABLE", SUPPORTED_PROVIDERS)
-    monkeypatch.setattr(provider_router, "DISCONTINUED_PROVIDERS", frozenset())
 
 
 @pytest.fixture
@@ -431,38 +418,13 @@ def test_status_requires_authentication(env) -> None:
     assert client.get(URL).status_code == 401
 
 
-def test_growatt_connection_uses_the_chosen_brand(env) -> None:
-    client, factory, tokens, verifier = env
-    calls: list[str] = []
-
-    async def _verify(provider: str, credentials: ProviderLogin) -> ProviderInspection:
-        calls.append(provider)
-        return ProviderInspection(["GW-PLANT-777"])
-
-    import mplacas.providers.router as router_module
-
-    original = router_module.verify_provider_account
-    router_module.verify_provider_account = _verify
-    try:
-        response = client.put(
-            URL, json=_body(provider="GROWATT", login="rogerio"), headers=_auth(tokens["a_admin"])
-        )
-    finally:
-        router_module.verify_provider_account = original
-
-    assert response.status_code == 200
-    assert response.json()["provider"] == "GROWATT"
-    assert calls == ["GROWATT"]
-    assert asyncio.run(_records(factory))[0].provider == "GROWATT"
-
-
 def test_brand_rate_limit_asks_to_wait(env) -> None:
     from mplacas.providers.base import ProviderRateLimitedError
 
     client, factory, tokens, verifier = env
     verifier.error = ProviderRateLimitedError("507")
 
-    response = client.put(URL, json=_body(provider="GROWATT"), headers=_auth(tokens["a_admin"]))
+    response = client.put(URL, json=_body(provider="NEPVIEWER"), headers=_auth(tokens["a_admin"]))
 
     assert response.status_code == 503
     assert response.json() == {"detail": "provider_rate_limited"}
@@ -520,7 +482,7 @@ def test_first_connection_creates_and_fills_the_plant(env) -> None:
     org_id = _empty_org(factory)
 
     response = client.post(
-        CONNECT, json=_body(provider="GROWATT", login="rogerio"), headers=_token(org_id)
+        CONNECT, json=_body(provider="NEPVIEWER", login="rogerio"), headers=_token(org_id)
     )
 
     assert response.status_code == 201, response.text
@@ -653,48 +615,7 @@ def test_reconnecting_fills_only_empty_fields(env) -> None:
     }
 
 
-# --- ADR-094: Growatt por token e login bloqueado ---------------------------
-
-
-def test_growatt_token_connects_without_login_and_never_stores_token_as_login(env) -> None:
-    client, factory, tokens, verifier = env
-    verifier.serials = ["GW-PLANT-777"]
-    token = "abc123teste.da.usina"
-
-    response = client.put(
-        URL, json={"provider": "GROWATT_TOKEN", "password": token}, headers=_auth(tokens["a_admin"])
-    )
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["provider"] == "GROWATT_TOKEN"
-    assert token not in response.text
-    assert verifier.calls[-1].password == token
-    record = asyncio.run(_records(factory))[-1]
-    assert record.provider == "GROWATT_TOKEN"
-    assert record.login_hint.startswith("to***")
-    assert token[:4] not in record.login_hint
-    assert all(token not in repr(e.details) for e in asyncio.run(_audit(factory)))
-
-
-def test_growatt_token_requires_the_token(env) -> None:
-    client, _factory, tokens, verifier = env
-    response = client.put(
-        URL, json={"provider": "GROWATT_TOKEN", "password": "  "}, headers=_auth(tokens["a_admin"])
-    )
-    assert response.status_code == 422
-    assert response.json()["detail"] == "provider_token_invalid"
-    assert verifier.calls == []
-
-
-def test_growatt_token_refused_has_its_own_reason(env) -> None:
-    client, _factory, tokens, verifier = env
-    verifier.error = ProviderAuthError("recusado")
-    response = client.put(
-        URL, json={"provider": "GROWATT_TOKEN", "password": "tok"}, headers=_auth(tokens["a_admin"])
-    )
-    assert response.status_code == 422
-    assert response.json()["detail"] == "provider_token_failed"
+# --- ADR-094: login bloqueado ---------------------------
 
 
 def test_blocked_login_is_not_reported_as_wrong_password(env) -> None:
@@ -703,65 +624,10 @@ def test_blocked_login_is_not_reported_as_wrong_password(env) -> None:
     client, _factory, tokens, verifier = env
     verifier.error = ProviderBlockedError("bloqueado")
     response = client.put(
-        URL, json=_body(provider="GROWATT", login="rogerio"), headers=_auth(tokens["a_admin"])
+        URL, json=_body(provider="NEPVIEWER", login="rogerio"), headers=_auth(tokens["a_admin"])
     )
     assert response.status_code == 503
     assert response.json()["detail"] == "provider_login_blocked"
-
-
-@pytest.mark.parametrize("bad", ["tok en", "tok\nen", "tokén", "\u200btoken"])
-def test_growatt_token_with_strange_characters_is_refused(env, bad) -> None:
-    client, _factory, tokens, verifier = env
-    response = client.put(
-        URL, json={"provider": "GROWATT_TOKEN", "password": bad}, headers=_auth(tokens["a_admin"])
-    )
-    assert response.status_code == 422
-    assert response.json()["detail"] == "provider_token_invalid"
-    assert verifier.calls == []
-
-
-def test_growatt_token_unexpected_format_is_not_blamed_on_the_token(env) -> None:
-    client, _factory, tokens, verifier = env
-    verifier.error = ProviderSchemaError("formato")
-    response = client.put(
-        URL,
-        json={"provider": "GROWATT_TOKEN", "password": "abc123"},
-        headers=_auth(tokens["a_admin"]),
-    )
-    assert response.status_code == 503
-    assert response.json()["detail"] == "provider_unavailable"
-
-
-def test_same_growatt_plant_by_password_elsewhere_blocks_token(env) -> None:
-    client, factory, tokens, verifier = env
-
-    async def _seed() -> None:
-        async with factory() as session:
-            session.add(Device(plant_id=PLANT_B, provider="GROWATT", serial_number="GW-PLANT-777"))
-            await session.commit()
-
-    asyncio.run(_seed())
-    verifier.serials = ["GW-PLANT-777"]
-    response = client.put(
-        URL,
-        json={"provider": "GROWATT_TOKEN", "password": "abc123"},
-        headers=_auth(tokens["a_admin"]),
-    )
-    assert response.status_code == 409
-    assert response.json()["detail"] == "provider_inverter_in_another_plant"
-
-
-def test_token_login_never_derives_from_the_token(env) -> None:
-    client, factory, tokens, verifier = env
-    body = {"provider": "GROWATT_TOKEN", "password": "abc123teste.da.usina"}
-    response = client.put(URL, json=body, headers=_auth(tokens["a_admin"]))
-    assert response.status_code == 200
-    record = asyncio.run(_records(factory))[-1]
-    assert record.login_hint.startswith("to***")
-    assert "abc1" not in record.login_hint
-
-
-# --- ADR-094: reler o cadastro na marca --------------------------------------
 
 
 def test_refresh_profile_fills_empty_fields_and_default_name(env, monkeypatch) -> None:
@@ -961,7 +827,7 @@ def test_preview_builds_the_plant_and_saves_nothing(env) -> None:
     verifier.profile = PROFILE
     org_id = _empty_org(factory)
 
-    response = _preview(client, org_id, provider="GROWATT", login="rogerio")
+    response = _preview(client, org_id, provider="NEPVIEWER", login="rogerio")
 
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
@@ -982,7 +848,7 @@ def test_confirm_saves_reviewed_plant_and_keeps_origin_only_if_unchanged(env) ->
     verifier.serials = ["GW-PLANT-777"]
     verifier.profile = PROFILE
     org_id = _empty_org(factory)
-    preview = _preview(client, org_id, provider="GROWATT", login="rogerio").json()
+    preview = _preview(client, org_id, provider="NEPVIEWER", login="rogerio").json()
     calls_after_preview = len(verifier.calls)
     plant = {**preview["plant"]}
     plant.pop("city")
@@ -1007,7 +873,7 @@ def test_confirm_saves_reviewed_plant_and_keeps_origin_only_if_unchanged(env) ->
     }
     assert asyncio.run(_org(factory, org_id)).default_plant_id == created.id
     record = [r for r in asyncio.run(_records(factory)) if r.plant_id == created.id][0]
-    assert record.provider == "GROWATT" and record.active
+    assert record.provider == "NEPVIEWER" and record.active
 
 
 def test_confirm_refuses_tampered_or_foreign_ticket(env) -> None:
@@ -1125,288 +991,12 @@ def test_draft_values_are_accepted_back_as_they_are(env) -> None:
     assert response.status_code == 201, response.text
 
 
-def test_token_without_history_permission_is_not_an_error(env, monkeypatch) -> None:
-    """02/11/2026: token lista a usina mas o histórico volta 10011 (ADR-098)."""
-    import httpx
-
-    from mplacas.providers.growatt.openapi import GrowattOpenApiClient
-
-    client, factory, tokens, verifier = env
-    body = {"provider": "GROWATT_TOKEN", "password": "abc123"}
-    assert client.put(URL, json=body, headers=_auth(tokens["a_admin"])).status_code == 200
-    asked: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        asked.append(request.url.path)
-        if request.url.path == "/v1/plant/list":
-            data = {"count": 1, "plants": [{"plant_id": 1383141, "total_energy": "900"}]}
-            return httpx.Response(200, json={"error_code": 0, "data": data})
-        return httpx.Response(
-            200, json={"error_code": 10011, "error_msg": "error_permission_denied"}
-        )
-
-    monkeypatch.setattr(
-        provider_router,
-        "build_client",
-        lambda *a, **k: GrowattOpenApiClient(token="t", transport=httpx.MockTransport(handler)),
-    )
-    response = client.post(f"{URL}/import-history", headers=_auth(tokens["a_admin"]))
-    assert response.status_code == 200, response.text
-    assert response.json()["history_available"] is False
-    assert response.json()["days_received"] == 0
-    assert asked.count("/v1/plant/list") == 1
-    actions = [e.action for e in asyncio.run(_audit(factory))]
-    assert "provider_account.history_import_failed" not in actions
-
-
-# --- ADR-099: a usina agora (Growatt por token) -------------------------------
-
-
-def _now_client(calls: list[str], total="9215.4", power="2.3"):
-    import httpx
-
-    from mplacas.providers.growatt.openapi import GrowattOpenApiClient
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request.url.path)
-        plants = [{"plant_id": 1383141, "total_energy": total, "current_power": power}]
-        return httpx.Response(200, json={"error_code": 0, "data": {"count": 1, "plants": plants}})
-
-    return GrowattOpenApiClient(token="t", transport=httpx.MockTransport(handler))
-
-
-def test_plant_now_reads_total_and_power_once_per_ten_minutes(env, monkeypatch) -> None:
-    client, _factory, tokens, verifier = env
-    body = {"provider": "GROWATT_TOKEN", "password": "abc123"}
-    assert client.put(URL, json=body, headers=_auth(tokens["a_admin"])).status_code == 200
-    provider_router._LIVE_CACHE.clear()
-    calls: list[str] = []
-    monkeypatch.setattr(provider_router, "build_client", lambda *a, **k: _now_client(calls))
-
-    first = client.get(f"{URL}/now", headers=_auth(tokens["a_read"]))
-    assert first.status_code == 200, first.text
-    assert first.json()["total_kwh"] == "9215.4"
-    assert first.json()["current_power_kw"] == "2.3"
-    assert "abc123" not in first.text
-    second = client.get(f"{URL}/now", headers=_auth(tokens["a_read"]))
-    assert second.json() == first.json()
-    assert calls == ["/v1/plant/list"]
-
-
-def test_plant_now_is_only_for_growatt_token(env) -> None:
-    client, _factory, tokens, verifier = env
-    provider_router._LIVE_CACHE.clear()
-    assert client.get(f"{URL}/now", headers=_auth(tokens["a_admin"])).status_code == 404
-    client.put(URL, json=_body(), headers=_auth(tokens["a_admin"]))
-    response = client.get(f"{URL}/now", headers=_auth(tokens["a_admin"]))
-    assert response.status_code == 404
-    assert response.json()["detail"] == "plant_now_unavailable"
-
-
-def test_plant_now_missing_field_is_none_never_zero(env, monkeypatch) -> None:
-    client, _factory, tokens, verifier = env
-    body = {"provider": "GROWATT_TOKEN", "password": "abc123"}
-    client.put(URL, json=body, headers=_auth(tokens["a_admin"]))
-    provider_router._LIVE_CACHE.clear()
-    monkeypatch.setattr(
-        provider_router, "build_client", lambda *a, **k: _now_client([], power=None)
-    )
-    response = client.get(f"{URL}/now", headers=_auth(tokens["a_admin"]))
-    assert response.json()["current_power_kw"] is None
-
-
-def _multi_client(calls: list[str], fail: bool = False):
-    import httpx
-
-    from mplacas.providers.growatt.openapi import GrowattOpenApiClient
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request.url.path)
-        if fail:
-            return httpx.Response(200, json={"error_code": 10012, "error_msg": "frequently"})
-        plants = [
-            {"plant_id": 1383141, "total_energy": "9215.4", "current_power": "2.3"},
-            {"plant_id": 999, "total_energy": "50000", "current_power": "9"},
-        ]
-        return httpx.Response(200, json={"error_code": 0, "data": {"count": 2, "plants": plants}})
-
-    return GrowattOpenApiClient(token="t", transport=httpx.MockTransport(handler))
-
-
-def _token_connected(client, tokens) -> None:
-    body = {"provider": "GROWATT_TOKEN", "password": "abc123"}
-    assert client.put(URL, json=body, headers=_auth(tokens["a_admin"])).status_code == 200
-    provider_router._LIVE_CACHE.clear()
-
-
-def test_plant_now_never_sums_other_plants_of_the_token(env, monkeypatch) -> None:
-    client, factory, tokens, verifier = env
-    _token_connected(client, tokens)
-    monkeypatch.setattr(provider_router, "build_client", lambda *a, **k: _multi_client([]))
-    # sem aparelho ligado e token com 2 usinas: falha fechada
-    assert client.get(f"{URL}/now", headers=_auth(tokens["a_read"])).status_code == 404
-
-    async def _seed() -> None:
-        async with factory() as session:
-            session.add(
-                Device(plant_id=PLANT_A, provider="GROWATT_TOKEN", serial_number="GW-PLANT-1383141")
-            )
-            await session.commit()
-
-    asyncio.run(_seed())
-    provider_router._LIVE_CACHE.clear()
-    response = client.get(f"{URL}/now", headers=_auth(tokens["a_read"]))
-    assert response.json()["total_kwh"] == "9215.4"
-
-
-def test_plant_now_forgets_the_reading_when_the_connection_is_removed(env, monkeypatch) -> None:
-    client, _factory, tokens, verifier = env
-    _token_connected(client, tokens)
-    monkeypatch.setattr(provider_router, "build_client", lambda *a, **k: _now_client([]))
-    assert client.get(f"{URL}/now", headers=_auth(tokens["a_read"])).status_code == 200
-    assert client.delete(URL, headers=_auth(tokens["a_admin"])).status_code in (200, 204)
-    assert client.get(f"{URL}/now", headers=_auth(tokens["a_read"])).status_code == 404
-
-
-def test_plant_now_brand_failure_serves_last_reading_as_stale_and_waits(
-    env, monkeypatch
-) -> None:
-    from datetime import timedelta
-
-    client, _factory, tokens, verifier = env
-    _token_connected(client, tokens)
-    calls: list[str] = []
-    monkeypatch.setattr(provider_router, "build_client", lambda *a, **k: _now_client(calls))
-    assert client.get(f"{URL}/now", headers=_auth(tokens["a_read"])).status_code == 200
-    entry = provider_router._LIVE_CACHE[PLANT_A]
-    entry.fresh_until -= timedelta(minutes=11)
-    monkeypatch.setattr(
-        provider_router, "build_client", lambda *a, **k: _multi_client(calls, fail=True)
-    )
-    stale = client.get(f"{URL}/now", headers=_auth(tokens["a_read"]))
-    assert stale.status_code == 200 and stale.json()["stale"] is True
-    client.get(f"{URL}/now", headers=_auth(tokens["a_read"]))
-    assert len(calls) == 2  # a segunda falha espera 2 min antes de tentar a marca
-
-
-def test_plant_now_other_organization_cannot_read(env, monkeypatch) -> None:
-    client, _factory, tokens, verifier = env
-    _token_connected(client, tokens)
-    monkeypatch.setattr(provider_router, "build_client", lambda *a, **k: _now_client([]))
-    assert client.get(f"{URL}/now", headers=_auth(tokens["b_admin"])).status_code in (403, 404)
-
-
-def test_known_unavailable_history_is_not_asked_again(env, monkeypatch) -> None:
-    """03/11/2026: cada abertura do Início reimportava e gastava a cota da lista."""
-    import httpx
-
-    from mplacas.providers.growatt.openapi import GrowattOpenApiClient
-
-    client, _factory, tokens, verifier = env
-    _token_connected(client, tokens)
-    asked: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        asked.append(request.url.path)
-        if request.url.path == "/v1/plant/list":
-            data = {"count": 1, "plants": [{"plant_id": 1383141, "total_energy": "900"}]}
-            return httpx.Response(200, json={"error_code": 0, "data": data})
-        return httpx.Response(200, json={"error_code": 10011, "error_msg": "denied"})
-
-    monkeypatch.setattr(
-        provider_router,
-        "build_client",
-        lambda *a, **k: GrowattOpenApiClient(token="t", transport=httpx.MockTransport(handler)),
-    )
-    first = client.post(f"{URL}/import-history", headers=_auth(tokens["a_admin"]))
-    assert first.json()["history_available"] is False
-    calls = len(asked)
-    for _ in range(3):  # nem bate no teto de 2 a cada 10 min
-        again = client.post(f"{URL}/import-history", headers=_auth(tokens["a_admin"]))
-        assert again.status_code == 200 and again.json()["history_available"] is False
-    assert len(asked) == calls
-
-
-def test_plant_now_falls_back_to_the_last_night_total(env, monkeypatch) -> None:
-    from datetime import UTC, date, datetime
-    from decimal import Decimal
-
-    from mplacas.db.models import MeterReading
-
-    client, factory, tokens, verifier = env
-    _token_connected(client, tokens)
-
-    async def _seed() -> None:
-        async with factory() as session:
-            device = Device(
-                plant_id=PLANT_A, provider="GROWATT_TOKEN", serial_number="GW-PLANT-1383141"
-            )
-            session.add(device)
-            await session.flush()
-            session.add(
-                MeterReading(
-                    plant_id=PLANT_A,
-                    device_id=device.id,
-                    reading_date=date.today(),
-                    total_kwh=Decimal("9200.0"),
-                    source="GROWATT_TOTAL_DIFF",
-                    read_at=datetime.now(UTC),
-                )
-            )
-            await session.commit()
-
-    asyncio.run(_seed())
-    monkeypatch.setattr(
-        provider_router, "build_client", lambda *a, **k: _multi_client([], fail=True)
-    )
-    response = client.get(f"{URL}/now", headers=_auth(tokens["a_read"]))
-    assert response.status_code == 200, response.text
-    assert response.json()["stale"] is True
-    assert response.json()["total_kwh"] == "9200.000"
-    assert response.json()["current_power_kw"] is None
-
-
-def test_plant_now_ignores_night_totals_from_a_previous_connection(env, monkeypatch) -> None:
-    from datetime import UTC, date, datetime, timedelta
-    from decimal import Decimal
-
-    from mplacas.db.models import MeterReading
-
-    client, factory, tokens, verifier = env
-    _token_connected(client, tokens)
-
-    async def _seed() -> None:
-        async with factory() as session:
-            device = Device(
-                plant_id=PLANT_A, provider="GROWATT_TOKEN", serial_number="GW-PLANT-1383141"
-            )
-            session.add(device)
-            await session.flush()
-            session.add(
-                MeterReading(
-                    plant_id=PLANT_A,
-                    device_id=device.id,
-                    reading_date=date.today(),
-                    total_kwh=Decimal("9200.0"),
-                    source="GROWATT_TOTAL_DIFF",
-                    read_at=datetime.now(UTC) - timedelta(days=1),  # antes desta conexão
-                )
-            )
-            await session.commit()
-
-    asyncio.run(_seed())
-    monkeypatch.setattr(
-        provider_router, "build_client", lambda *a, **k: _multi_client([], fail=True)
-    )
-    assert client.get(f"{URL}/now", headers=_auth(tokens["a_read"])).status_code == 503
-
-
 def test_preview_then_confirm_stores_the_same_draft_values(env) -> None:
     client, factory, _tokens, verifier = env
     verifier.serials = ["GW-PLANT-888"]
     verifier.profile = PROFILE
     org_id = _empty_org(factory)
-    preview = _preview(client, org_id, provider="GROWATT", login="rogerio").json()
+    preview = _preview(client, org_id, provider="NEPVIEWER", login="rogerio").json()
     draft = preview["plant"]
     assert draft["installed_power_kwp"] == "5.400"
     assert draft["latitude"] == "-17.744100" and draft["longitude"] == "-48.625200"

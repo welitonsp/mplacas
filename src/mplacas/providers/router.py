@@ -22,22 +22,19 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
-from decimal import Decimal
 
 from fastapi import APIRouter, Request, Response, status
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.audit.db_models import AuditEventRecord
 from mplacas.audit.repository import AuditEventRepository
 from mplacas.core.secret_box import SecretBox, SecretBoxError, secret_box_from_settings
 from mplacas.core.principal import OperationsPrincipal
-from mplacas.core.tenancy import AdminPlantPath, AdminPrincipal, ReadPlantPath, ScopedPlant
-from mplacas.db.models import Device, MeterReading, Plant
+from mplacas.core.tenancy import AdminPlantPath, AdminPrincipal, ReadPlantPath
+from mplacas.db.models import Device, Plant
 from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_platform_context, set_principal_context
 from mplacas.providers.accounts import (
-    GROWATT_TOKEN,
     NEPVIEWER as NEPVIEWER,
     CONNECTABLE_PROVIDERS,
     DISCONTINUED_PROVIDERS,
@@ -63,23 +60,11 @@ from mplacas.providers.refusals import refusal_for
 from mplacas.providers.connect_ticket import ConnectTicketError, issue_ticket, open_ticket
 from mplacas.providers.base import (
     PlantProfile as PlantProfile,
-    ProviderAuthError,
-    ProviderBlockedError,
     ProviderError,
 )
 from mplacas.providers.db_models import ProviderAccountRecord, ProviderPlantClaimRecord
 from mplacas.core.config import get_settings
 from mplacas.providers.factory import ENERGY_SOURCES, build_client
-from mplacas.providers.growatt.openapi import GrowattOpenApiClient
-from mplacas.providers.live_reading import (
-    BrandSnapshot,
-    LiveReadingBrandDownError,
-    LiveReadingCache,
-    LiveReadingService,
-    LiveReadingUnavailableError,
-    NightTotal,
-    aware,
-)
 from mplacas.services.collection import (
     CollectionPlantError,
     CollectionResult,
@@ -88,13 +73,10 @@ from mplacas.services.collection import (
 
 from mplacas.providers import connection_http, inspection
 from mplacas.providers.connection_http import (
-    TOKEN_LOGIN_PENDING as TOKEN_LOGIN_PENDING,
     _MAX_BODY_BYTES as _MAX_BODY_BYTES,
     _MAX_LOGIN as _MAX_LOGIN,
     _MAX_PASSWORD as _MAX_PASSWORD,
-    _TOKEN_CHARS as _TOKEN_CHARS,
     _error as _error,
-    _token_login as _token_login,
     _view as _view,
 )
 from mplacas.providers.inspection import ProviderInspection as ProviderInspection
@@ -102,7 +84,6 @@ from mplacas.providers.inspection import Verifier as Verifier
 from mplacas.providers.schemas import (
     ConnectionStatus as ConnectionStatus,
     ProviderAccountView as ProviderAccountView,
-    PlantNow as PlantNow,
     FirstConnectionResult as FirstConnectionResult,
     PlantDraft as PlantDraft,
     ConnectPreview as ConnectPreview,
@@ -162,119 +143,8 @@ async def get_provider_account(scoped: ReadPlantPath) -> ProviderAccountView:
         return _view(record)
 
 
-# --- ADR-099: a usina agora, para contas Growatt sem histórico ---------------
-# A regra (memória, espera depois de falha, o que é desta usina) mora em
-# ``providers.live_reading``; aqui ficam só HTTP, autorização e banco.
-
-
-_LIVE = LiveReadingCache()
-# Mesmo dicionário do cache (os testes limpam e inspecionam por aqui).
-_LIVE_CACHE = _LIVE.entries
-_forget_live = _LIVE.forget
-
-
-@router.get("/{plant_id}/provider-account/now", response_model=PlantNow)
-async def plant_now(scoped: ReadPlantPath) -> PlantNow:
-    """Total gerado e potência agora, lidos na marca (ADR-099).
-
-    Só para conexões Growatt por token: é o que a lista de usinas informa
-    quando o histórico não é liberado. Outras marcas = 404 (a tela some).
-    """
-    box = _box()
-    async with SessionFactory() as session:
-        await set_principal_context(session, scoped.principal)
-        record = await ProviderAccountService(session, box).get(scoped.plant_id)
-    if record is None or not record.active or record.provider != GROWATT_TOKEN:
-        _forget_live(scoped.plant_id)
-        raise _error(status.HTTP_404_NOT_FOUND, "plant_now_unavailable")
-
-    async def load() -> BrandSnapshot:
-        return await _read_brand_now(scoped, record, box)
-
-    async def night_total() -> NightTotal | None:
-        return await _last_night_total(scoped)
-
-    try:
-        reading = await LiveReadingService(_LIVE).read(
-            plant_id=scoped.plant_id,
-            account_id=record.id,
-            provider=GROWATT_TOKEN,
-            connected_at=max(
-                aware(moment) for moment in (record.created_at, record.rotated_at) if moment
-            ),
-            load=load,
-            night_total=night_total,
-        )
-    except LiveReadingUnavailableError:
-        raise _error(status.HTTP_404_NOT_FOUND, "plant_now_unavailable") from None
-    except LiveReadingBrandDownError:
-        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "provider_unavailable") from None
-    return PlantNow(
-        provider=reading.provider,
-        total_kwh=reading.total_kwh,
-        current_power_kw=reading.current_power_kw,
-        read_at=reading.read_at,
-        stale=reading.stale,
-    )
-
-
-async def _read_brand_now(
-    scoped: ScopedPlant, record: ProviderAccountRecord, box: SecretBox
-) -> BrandSnapshot:
-    """Uma leitura na marca. A rede fica fora da sessão do banco."""
-    async with SessionFactory() as session:
-        await set_principal_context(session, scoped.principal)
-        try:
-            credentials = ProviderAccountService(session, box).open(record)
-        except ProviderAccountError:
-            raise _error(
-                status.HTTP_503_SERVICE_UNAVAILABLE, "provider_account_unreadable"
-            ) from None
-        own = frozenset(
-            await session.scalars(
-                select(Device.serial_number).where(
-                    Device.plant_id == scoped.plant_id,
-                    Device.provider.in_(family_members(GROWATT_TOKEN)),
-                )
-            )
-        )
-    client = build_client(GROWATT_TOKEN, account=credentials.login, password=credentials.password)
-    try:
-        if not isinstance(client, GrowattOpenApiClient):
-            raise LiveReadingUnavailableError
-        return BrandSnapshot(readings=await client.plant_now(), own_serials=own)
-    finally:
-        await client.aclose()
-
-
-async def _last_night_total(scoped: ScopedPlant) -> NightTotal | None:
-    """Soma dos aparelhos da usina no último dia fechado gravado (ADR-098)."""
-    async with SessionFactory() as session:
-        await set_principal_context(session, scoped.principal)
-        latest_date = (
-            select(func.max(MeterReading.reading_date))
-            .where(MeterReading.plant_id == scoped.plant_id)
-            .scalar_subquery()
-        )
-        rows = list(
-            await session.scalars(
-                select(MeterReading).where(
-                    MeterReading.plant_id == scoped.plant_id,
-                    MeterReading.reading_date == latest_date,
-                )
-            )
-        )
-    if not rows:
-        return None
-    return NightTotal(
-        total_kwh=sum((row.total_kwh for row in rows), Decimal(0)),
-        read_at=max(aware(row.read_at) for row in rows),
-    )
-
-
 @router.put("/{plant_id}/provider-account", response_model=ProviderAccountView)
 async def put_provider_account(request: Request, scoped: AdminPlantPath) -> ProviderAccountView:
-    _forget_live(scoped.plant_id)
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > _MAX_BODY_BYTES:
         # Recusa antes de ler: o corpo grande nem chega à memória.
@@ -287,8 +157,6 @@ async def put_provider_account(request: Request, scoped: AdminPlantPath) -> Prov
         await _audit_refusal(request, scoped.principal, "plant", scoped.plant_id, provider, reason)
 
     inspection = await _inspect(provider, credentials, refuse)
-    if provider == GROWATT_TOKEN:
-        credentials = _token_login(credentials)
     serials = inspection.serials
 
     if await _inverter_in_another_plant(provider, serials, scoped.plant_id):
@@ -379,8 +247,6 @@ async def connect_first_plant(
         )
 
     inspection = await _inspect(provider, credentials, refuse)
-    if provider == GROWATT_TOKEN:
-        credentials = _token_login(credentials)
     if await _inverter_in_another_plant(provider, inspection.serials, None):
         await refuse("provider_inverter_in_another_plant")
         raise _error(status.HTTP_409_CONFLICT, "provider_inverter_in_another_plant")
@@ -486,8 +352,6 @@ async def preview_first_plant(
         await _audit_refusal(request, principal, "organization", organization_id, provider, reason)
 
     inspection = await _inspect(provider, credentials, refuse)
-    if provider == GROWATT_TOKEN:
-        credentials = _token_login(credentials)
     if await _inverter_in_another_plant(provider, inspection.serials, None):
         await refuse("provider_inverter_in_another_plant")
         raise _error(status.HTTP_409_CONFLICT, "provider_inverter_in_another_plant")
@@ -860,45 +724,6 @@ HISTORY_LIMIT = 2
 _HISTORY_ACTIONS = ("provider_account.history_import_started",)
 
 
-HISTORY_UNAVAILABLE_RECHECK = timedelta(hours=24)
-
-
-async def _history_known_unavailable(
-    session: AsyncSession, plant_id: uuid.UUID, record: ProviderAccountRecord
-) -> HistoryImportResult | None:
-    """Última importação desta mesma conexão (há menos de 24 h) já disse
-    "histórico não liberado"? Então responde de novo sem chamar a marca."""
-    if record.provider != GROWATT_TOKEN:
-        return None
-    since = max(
-        datetime.now(UTC) - HISTORY_UNAVAILABLE_RECHECK,
-        *(aware(moment) for moment in (record.created_at, record.rotated_at) if moment),
-    )
-    event = await session.scalar(
-        select(AuditEventRecord)
-        .where(
-            AuditEventRecord.action == "provider_account.history_imported",
-            AuditEventRecord.resource_type == "plant",
-            AuditEventRecord.resource_id == str(plant_id),
-        )
-        .order_by(AuditEventRecord.created_at.desc())
-        .limit(1)
-    )
-    if event is None or aware(event.created_at) < since:
-        return None
-    details = event.details
-    if not isinstance(details, dict) or details.get("history_available") is not False:
-        return None
-    end = datetime.now(ZoneInfo(get_settings().timezone)).date() - timedelta(days=1)
-    return HistoryImportResult(
-        start_date=end - timedelta(days=HISTORY_DAYS - 1),
-        end_date=end,
-        days_received=0,
-        days_changed=0,
-        history_available=False,
-    )
-
-
 @router.post("/{plant_id}/provider-account/import-history", response_model=HistoryImportResult)
 async def import_production_history(
     request: Request, scoped: AdminPlantPath
@@ -917,11 +742,6 @@ async def import_production_history(
             raise _error(status.HTTP_404_NOT_FOUND, "provider_account_not_found")
         if record.provider in DISCONTINUED_PROVIDERS:
             raise _error(status.HTTP_409_CONFLICT, "provider_discontinued")
-        known = await _history_known_unavailable(session, scoped.plant_id, record)
-    if known is not None:
-        # Já sabemos que esta conexão não tem histórico (ADR-098): não gasta a
-        # cota da Growatt (10012) que "Sua usina agora" precisa (ADR-099).
-        return known
     await _enforce_verify_limit(scoped.plant_id, actions=_HISTORY_ACTIONS, limit=HISTORY_LIMIT)
     async with SessionFactory() as session:
         await set_principal_context(session, scoped.principal)
@@ -947,7 +767,6 @@ async def import_production_history(
             action="provider_account.history_import_failed",
         )
 
-    history_available = True
     result = CollectionResult(devices_seen=0, records_received=0, records_changed=0)
     end = datetime.now(ZoneInfo(get_settings().timezone)).date() - timedelta(days=1)
     start = end - timedelta(days=HISTORY_DAYS - 1)
@@ -979,20 +798,9 @@ async def import_production_history(
         await refuse("provider_inverter_in_another_plant")
         raise _error(status.HTTP_409_CONFLICT, "provider_inverter_in_another_plant") from None
     except ProviderError as exc:
-        if (
-            isinstance(exc, ProviderAuthError)
-            and not isinstance(exc, ProviderBlockedError)
-            and isinstance(client, GrowattOpenApiClient)
-            and client.listed_plants
-        ):
-            # Token válido (a lista respondeu), mas a Growatt não libera o
-            # histórico desta conta (10011): a produção passa a vir da leitura
-            # do total toda madrugada (ADR-098). Não é erro do cliente.
-            history_available = False
-        else:
-            refusal = refusal_for(provider, exc, only_auth_is_credentials=True)
-            await refuse(refusal.reason)
-            raise _error(refusal.status_code, refusal.reason) from None
+        refusal = refusal_for(provider, exc, only_auth_is_credentials=True)
+        await refuse(refusal.reason)
+        raise _error(refusal.status_code, refusal.reason) from None
     except Exception as exc:
         # ex.: a coleta diária gravando o mesmo dia ao mesmo tempo. Sempre
         # auditado; o log leva só o tipo do erro, nunca dado da conexão.
@@ -1017,7 +825,6 @@ async def import_production_history(
                 "provider": provider,
                 "days_received": result.records_received,
                 "days_changed": result.records_changed,
-                "history_available": history_available,
             },
         )
         await session.commit()
@@ -1028,7 +835,6 @@ async def import_production_history(
             "provider": provider,
             "days_received": result.records_received,
             "days_changed": result.records_changed,
-            "history_available": history_available,
         },
     )
     return HistoryImportResult(
@@ -1036,7 +842,6 @@ async def import_production_history(
         end_date=end,
         days_received=result.records_received,
         days_changed=result.records_changed,
-        history_available=history_available,
     )
 
 
@@ -1046,7 +851,6 @@ async def import_production_history(
     response_class=Response,
 )
 async def delete_provider_account(request: Request, scoped: AdminPlantPath) -> Response:
-    _forget_live(scoped.plant_id)
     async with SessionFactory() as session:
         await set_principal_context(session, scoped.principal)
         try:
