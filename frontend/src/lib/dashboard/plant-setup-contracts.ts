@@ -2,7 +2,14 @@
 // PlantSetupView`). Números chegam como string (`Decimal`) ou `null` e ficam
 // assim — nenhum valor ausente vira zero.
 
-import { fail, isRecord, nullableString, requireCount, requireString } from './onboarding-contracts'
+import {
+  fail,
+  isRecord,
+  nullableString,
+  requireCount,
+  requireRecord,
+  requireString,
+} from './onboarding-contracts'
 
 export type PlantSetupItemKey =
   | 'LOCATION'
@@ -62,12 +69,6 @@ const TECHNOLOGIES: readonly ModuleTechnology[] = [
   'THIN_FILM',
   'OTHER',
 ]
-
-function requireRecord(source: Record<string, unknown>, key: string): Record<string, unknown> {
-  const value = source[key]
-  if (!isRecord(value)) fail(key)
-  return value
-}
 
 // Decimal do Pydantic pode chegar como string ou número, conforme a
 // serialização; normalizado para string.

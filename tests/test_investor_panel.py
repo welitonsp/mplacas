@@ -442,3 +442,48 @@ def test_routes_do_not_take_today_from_the_process_clock() -> None:
 
     assert "date.today()" not in inspect.getsource(intelligence_router)
     assert "date.today()" not in inspect.getsource(plants_router)
+
+
+class _FakeBills2029:
+    def __init__(self, session, plant_scope=None) -> None:
+        pass
+
+    async def latest(self, *, plant_id):
+        bill = SimpleNamespace(
+            reference_month="2029-02",
+            compensated_kwh=Decimal("221"),
+            wire_b_tariff_brl_kwh=Decimal("0.30"),
+        )
+        return SimpleNamespace(bill=bill)
+
+
+@pytest.mark.parametrize(
+    ("commissioned_on", "blocked"),
+    [(date(2023, 6, 1), True), (date(2022, 6, 1), False)],
+)
+def test_gd_ii_bill_after_the_transition_is_blocked_like_the_expansion(
+    monkeypatch, commissioned_on, blocked
+) -> None:
+    """F-08: GD II com fatura de 2029+ não projeta (Fio B do art. 17 sem regra)."""
+    factory, engine = asyncio.run(_factory())
+    asyncio.run(
+        _seed(factory, investment_amount_brl=Decimal("20000.00"), commissioned_on=commissioned_on)
+    )
+    _FakeSnapshots.items = (_snapshot("2026-08", "250.00"), _snapshot("2026-09", "264.00"))
+    monkeypatch.setattr(investor_service, "MonthlyReportSnapshotRepository", _FakeSnapshots)
+    monkeypatch.setattr(investor_service, "ConfirmedBillReadRepository", _FakeBills2029)
+
+    async def run():
+        async with factory() as session:
+            return await get_investor_panel(session, plant_id=PLANT, today=TODAY, bcb_client=None)
+
+    panel = asyncio.run(run())
+    asyncio.run(engine.dispose())
+
+    if blocked:
+        assert panel.unavailable_reason is InvestorUnavailableReason.TRANSITION_ENDED
+        assert panel.projection is None
+    else:
+        # GD I fica fora da transição do Fio B: a fatura de 2029 não bloqueia.
+        assert panel.unavailable_reason is None
+        assert panel.projection is not None

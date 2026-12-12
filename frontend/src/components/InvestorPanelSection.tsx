@@ -67,6 +67,15 @@ function UnavailableState({ panel }: { panel: InvestorPanel }) {
           action={<GoToBillsButton />}
         />
       )
+    // F-08: GD II com fatura de 2029 em diante (Fio B do art. 17 sem regra).
+    case 'TRANSITION_ENDED':
+      return (
+        <EmptyState
+          title="Projeção suspensa a partir de 2029"
+          description="Para usinas ligadas depois de 07/01/2023, a regra do Fio B a partir de 2029 ainda não foi definida pela ANEEL. Sem ela, a comparação com o CDI não seria confiável."
+          tone="neutral"
+        />
+      )
     default:
       return (
         <EmptyState

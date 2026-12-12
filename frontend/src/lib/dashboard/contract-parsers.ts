@@ -14,13 +14,7 @@ import {
   type TrendDirection,
   type TrendMetric,
 } from './contract-models'
-import { isRecord, requireString } from './onboarding-contracts'
-
-function requireRecord(source: Record<string, unknown>, key: string): Record<string, unknown> {
-  const value = source[key]
-  if (!isRecord(value)) throw new Error(`Resposta inválida da API: ${key}`)
-  return value
-}
+import { isRecord, requireRecord, requireString } from './onboarding-contracts'
 
 function optionalString(source: Record<string, unknown>, key: string): string | null {
   const value = source[key]

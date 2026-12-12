@@ -35,6 +35,7 @@ from datetime import date
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 from mplacas.intelligence.investor_metrics import (
+    LAST_TRANSITION_YEAR,
     InvestorPremises,
     Projection,
     add_months,
@@ -67,7 +68,6 @@ DC_AC_LIMIT = Decimal("1.50")
 # (30/50/100 kWh conforme a ligação, que o sistema não conhece).
 MINIMUM_BILLING_WARNING_KWH = Decimal("100")
 FIRST_SCENARIO_YEAR = 2029
-LAST_TRANSITION_YEAR = 2028
 # Prejuízo e envio impossível bloqueiam. Suspeita (fração enviada à rede
 # caiu) NÃO bloqueia: é justamente o sinal de consumo diurno maior — vira aviso.
 _PROBLEM_VERDICTS = frozenset({"LOSS", "IMPOSSIBLE"})

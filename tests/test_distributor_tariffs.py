@@ -287,3 +287,54 @@ async def test_confirmed_cycle_looks_up_the_full_tariff_from_the_database(
 
     assert result.intelligence.savings_tariff_source == SAVINGS_TARIFF_DISTRIBUTOR_FULL
     assert result.intelligence.savings_tariff_brl_kwh == Decimal("1.145751")
+
+
+def test_credit_value_follows_the_single_rule_of_the_utility_check() -> None:
+    # F-05: o valor do saldo na tela usa a mesma regra do histórico e da
+    # conferência (`credit_unit_value_brl`), inclusive a exigência de que a
+    # fatura refeita feche com a real.
+    from mplacas.reports.utility_check import credit_unit_value_brl
+
+    bill = _september_2026()
+    result = analyze_energy_cycle(
+        bill=bill,
+        cycle_production_kwh=Decimal("583.21"),
+        full_tariff_without_taxes=Decimal("0.891810"),
+    )
+    unit = credit_unit_value_brl(
+        savings_tariff_brl_kwh=result.savings_tariff_brl_kwh,
+        flag_tariff_brl_kwh=bill.flag_tariff_brl_kwh,
+        bill=bill,
+        savings_tariff_source=result.savings_tariff_source,
+    )
+    assert unit is not None
+    assert result.credit_balance_value_brl == (bill.credit_balance_kwh * unit).quantize(
+        Decimal("0.01")
+    )
+
+    # Fatura que o modelo não explica (R$ 25 a mais): sem valor, nunca um teto.
+    off = analyze_energy_cycle(
+        bill=_september_2026(total_amount_brl=Decimal("95.22")),
+        cycle_production_kwh=Decimal("583.21"),
+        full_tariff_without_taxes=Decimal("0.891810"),
+    )
+    assert off.credit_balance_value_brl is None
+
+
+def test_non_solar_credits_above_the_energy_component_keep_the_savings_identity() -> None:
+    # F-07: crédito de interrupção maior que a parte de energia deixa o total
+    # abaixo da iluminação. A economia continua sendo "sem a usina − pago".
+    bill = _september_2026(
+        total_amount_brl=Decimal("20.00"),
+        non_energy_credits_brl=Decimal("50.22"),
+    )
+    result = analyze_energy_cycle(
+        bill=bill,
+        cycle_production_kwh=Decimal("583.21"),
+        full_tariff_without_taxes=Decimal("0.891810"),
+    )
+    assert result.estimated_savings_brl is not None
+    assert result.bill_without_solar_brl is not None
+    assert result.estimated_savings_brl == result.bill_without_solar_brl - bill.total_amount_brl
+    # O componente mostrado na fatura segue sem valor negativo.
+    assert result.bill_energy_component_brl == Decimal("0.00")
