@@ -7,6 +7,8 @@
 // `intelligence/router.py::_serialize_financial_return`) e são convertidos só na
 // hora de calcular/formatar, igual ao resto do dashboard.
 
+import { isRecord, nullableString, requireString } from './onboarding-contracts'
+
 // Enum único compartilhado entre `unavailable_reason` e
 // `payback_unavailable_reason` (ver
 // `intelligence/financial_return_service.py::FinancialReturnUnavailableReason`).
@@ -17,11 +19,13 @@ export type FinancialReturnUnavailableReason =
   | 'INVESTMENT_NOT_REGISTERED'
   | 'NO_CONSOLIDATED_SAVINGS'
   | 'INSUFFICIENT_HISTORY'
+  | 'NON_POSITIVE_SAVINGS'
 
 const FINANCIAL_RETURN_UNAVAILABLE_REASONS: ReadonlySet<string> = new Set([
   'INVESTMENT_NOT_REGISTERED',
   'NO_CONSOLIDATED_SAVINGS',
   'INSUFFICIENT_HISTORY',
+  'NON_POSITIVE_SAVINGS',
 ])
 
 export interface FinancialReturnResponse {
@@ -56,28 +60,6 @@ export interface PlantFinancialConfiguration {
   plant_id: string
   investment_amount_brl: string | null
   investment_recorded_on: string | null
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function requireString(source: Record<string, unknown>, key: string): string {
-  const value = source[key]
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new Error(`Resposta inválida da API: ${key}`)
-  }
-  return value
-}
-
-// Nunca lança para `null`/`undefined` — todos os campos derivados do retorno
-// financeiro vêm `null` em algum estado de indisponibilidade legítimo (ver
-// ADR-067, Decisão item 5), e o parser precisa aceitar isso sem exceção.
-function nullableString(source: Record<string, unknown>, key: string): string | null {
-  const value = source[key]
-  if (value === null || value === undefined) return null
-  if (typeof value === 'string') return value
-  throw new Error(`Resposta inválida da API: ${key}`)
 }
 
 function nullableNumber(source: Record<string, unknown>, key: string): number | null {
@@ -164,17 +146,21 @@ export function financialReturnUnavailableMessage(reason: FinancialReturnUnavail
     case 'NO_CONSOLIDATED_SAVINGS':
       return 'Retorno do investimento ainda não disponível — nenhum ciclo com relatório consolidado tem economia calculada até agora.'
     case 'INSUFFICIENT_HISTORY':
+    case 'NON_POSITIVE_SAVINGS':
       return 'Retorno do investimento ainda não disponível.'
   }
 }
 
 // Mensagem específica para o payback quando o ROI já está disponível mas a
-// projeção não (ver ADR-067, Decisão item 5: piso de 6 ciclos consolidados e
-// economia média mensal positiva).
+// projeção não (ver ADR-067, Decisão item 5: piso de 6 ciclos consolidados; a
+// economia média ≤ 0 tem motivo próprio, F-06).
 export function paybackUnavailableMessage(reason: FinancialReturnUnavailableReason): string {
   switch (reason) {
     case 'INSUFFICIENT_HISTORY':
       return 'Projeção de payback ainda não disponível — são necessários ao menos 6 ciclos com relatório consolidado e economia média mensal positiva.'
+    // F-06: histórico suficiente, mas a economia média não é positiva.
+    case 'NON_POSITIVE_SAVINGS':
+      return 'Projeção de payback ainda não disponível — economia média mensal não positiva.'
     case 'INVESTMENT_NOT_REGISTERED':
     case 'NO_CONSOLIDATED_SAVINGS':
       return 'Projeção de payback ainda não disponível.'
