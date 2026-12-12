@@ -258,9 +258,23 @@ def test_yield_uses_each_cycle_dc_when_power_changed_inside_the_window() -> None
     result = _assess(cycles)
     assert result.status == STATUS_EXPAND
     assert result.reasons == ()
-    # 12 × 400 kWh ÷ (6 × 30 × 2,2 + 6 × 30 × 3,3) kWp·dia × 365 ≈ 1770.
-    assert result.yield_kwh_per_kwp_year == D("1770")
-    assert result.extra_kwp == D("0.3")
+    # (6 × 400 ÷ 2,2 + 6 × 400 ÷ 3,3) kWh/kWp ÷ 360 dias × 365 ≈ 1843.
+    assert result.yield_kwh_per_kwp_year == D("1843")
+    assert result.extra_kwp == D("0.2")
+
+
+def test_each_cycle_is_normalized_by_its_own_power_before_annualizing() -> None:
+    """Revisão do #393: somar kWh e kWp·dia pesaria o ano para a estação com
+    mais placas. 6 ciclos de 200 kWh a 2 kWp e 6 de 800 kWh a 4 kWp dão
+    (6 × 100 + 6 × 200) kWh/kWp em 360 dias × 365 = 1825, não 2028."""
+    from dataclasses import replace
+
+    cycles = [
+        replace(c, production_kwh=D("200") if i < 6 else D("800"))
+        for i, c in enumerate(_with_dc(_year(), ["2"] * 6 + ["4"] * 6))
+    ]
+    result = _assess(cycles, installed_kwp=D("4"))
+    assert result.yield_kwh_per_kwp_year == D("1825")
 
 
 def test_power_change_with_unknown_cycles_blocks_the_size() -> None:
@@ -879,6 +893,6 @@ def test_service_takes_each_cycle_dc_from_daily_performance(monkeypatch) -> None
     asyncio.run(engine.dispose())
     assert assessment.status == STATUS_EXPAND
     assert assessment.reasons == ()
-    # 4800 kWh ÷ (181 dias × 2,2 + 184 dias × 3,3) kWp·dia × 365 ≈ 1743,
+    # (6 × 400 ÷ 2,2 + 6 × 400 ÷ 3,3) kWh/kWp em 365 dias ≈ 1818,
     # não os 1455 com 3,3 kWp no ano todo.
-    assert assessment.yield_kwh_per_kwp_year == D("1743")
+    assert assessment.yield_kwh_per_kwp_year == D("1818")

@@ -387,11 +387,17 @@ def assess_expansion(
     )
     dc_changed = dc_spread_changed or dc_differs_from_installed
     if all_dc_known and dc_changed:
-        kwp_days = sum(
-            (Decimal(c.cycle_days or 0) * (c.dc_capacity_kwp or Decimal("0")) for c in measured),
+        # Cada ciclo normalizado pela sua potência antes de anualizar: somar
+        # kWh e kWp·dia pesaria o ano para a estação com mais placas.
+        kwh_per_kwp = sum(
+            (
+                (c.production_kwh or Decimal("0")) / (c.dc_capacity_kwp or Decimal("1"))
+                for c in measured
+            ),
             Decimal("0"),
         )
-        yield_year = production / kwp_days * _DAYS_PER_YEAR
+        days = sum((c.cycle_days or 0 for c in measured), 0)
+        yield_year = kwh_per_kwp / Decimal(days) * _DAYS_PER_YEAR
     elif dc_changed:
         # Também quando os ciclos conhecidos concordam entre si mas não com a
         # potência atual: os ciclos sem dado não podem entrar com a atual.
