@@ -29,3 +29,5 @@
 11/12/2026 (noite): #376 mesclado (`bd6d7cc`). #378 (E-01/E-02, PR bruto como base única; baseline, taxonomia e expectativa V2, com semente do mês anterior na transição) aprovado pela revisão do especialista solar; E-13 registrado.
 
 11/12/2026 (21h21): deploy manual do dono, `6250949` em produção (inclui #370, #372–#374, #376–#378). Sem DDL; `/health` ok; sem erro nem 5xx nos logs. Pins avançados.
+
+12/12/2026: usina Growatt apagada em produção (`purge-discontinued-plants`, ADR-101). #380 mesclado (`2dffd66`, código da Growatt e leitura da madrugada removidos) e publicado no Render a pedido do dono (`dep-dcem8aifngtc73difreg`). Sem DDL. Pins avançados.

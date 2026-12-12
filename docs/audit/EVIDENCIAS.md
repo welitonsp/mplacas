@@ -64,6 +64,18 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | CI do PR #366, 1ª execução | `visual-regression` reprovou sem diferença visual: a regra "nenhum teste pulado" pegou o pulo intencional do teste de rolagem no desktop. Regra trocada por "mesmos pulados que a referência" (mesmo harness sobre o build base) |
 | CI do #362 sob a política | Diferença real (aba Técnica 1440×1794 → 1440×4220) classificada como "não é diferença": o registro de chamadas do Playwright cita `with timeout 15000ms` mesmo em comparação concluída. Correção: classificar só o resumo antes de `Call log:`, sem códigos ANSI; mensagem real do CI virou caso de teste |
 
+## Deploy do backend em produção (12/12/2026, 12h11)
+
+| Verificação | Resultado |
+|---|---|
+| Deploy | `dep-dcem8aifngtc73difreg`, disparado a pedido do dono, commit `2dffd66` (main), status `live`; anterior `6250949` desativado |
+| Conteúdo novo | #379 (pins e homologação), #380 (remoção do código da Growatt, ADR-101 passo 4) |
+| Migrations | `git diff 6250949 2dffd66` sem arquivo de migration: nenhuma DDL |
+| CI da main | CI, Security analysis e Deploy Frontend verdes em `2dffd66` |
+| Inicialização | Log do Render: `Application startup complete` 15:12:25 UTC; instância anterior encerrada sem erro |
+| Logs | Nenhum log de erro desde o deploy (só avisos do pip no build) |
+| Pins | Seis workflows de produção e o contrato avançados de `6250949` para `2dffd66` (`meter-readings` e `provider-claims-report` saíram no #380) |
+
 ## Deploy do backend em produção (11/12/2026, 21h21)
 
 | Verificação | Resultado |

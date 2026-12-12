@@ -1,8 +1,8 @@
-# Pendências e próxima ação (atualizado em 11/12/2026, main `6250949`, em produção)
+# Pendências e próxima ação (atualizado em 12/12/2026, main `2dffd66`, em produção)
 
 ## Exigem ação ou decisão do dono
 
-0. **Recuperar 30/11 e 10/12 (dados de produção).** Actions → backfill → Run workflow: data inicial e final `2026-11-30`, sem análise (`incluir_pipeline` desmarcado), confirmação `BACKFILL`. Repetir com `2026-12-10`. Depois do deploy da correção de recuperação automática, dias assim passam a ser recuperados sozinhos.
+_Nenhuma no momento._ (O backfill de 30/11 a 10/12 rodou em 12/12: a usina NEPViewer recebeu os 11 dias; as falhas do run foram só da usina Growatt, apagada depois pelo ADR-101.)
 
 ## Técnicas, executáveis depois das decisões acima
 
