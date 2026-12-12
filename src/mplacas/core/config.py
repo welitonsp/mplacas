@@ -42,8 +42,12 @@ class Settings(BaseSettings):
     provider_secret_keys: SecretStr | None = Field(default=None, repr=False)
     climate_archive_base_url: HttpUrl = HttpUrl("https://archive-api.open-meteo.com/v1/archive")
     external_http_allowed_hosts: str = (
-        "api.nepviewer.net,archive-api.open-meteo.com,api.bcb.gov.br"
+        "api.nepviewer.net,archive-api.open-meteo.com,api.bcb.gov.br,api.open-meteo.com"
     )
+    # Previsão do tempo de 16 dias do Open-Meteo para a previsão da próxima
+    # fatura (INT-014, ADR-104). Conferida contra a lista acima em tempo de
+    # execução: sem o host liberado, a previsão usa só o normal do período.
+    climate_forecast_base_url: str = "https://api.open-meteo.com/v1/forecast"
     # API pública de séries do Banco Central (CDI/IPCA) — painel do
     # investidor (ADR-079). Conferida contra a lista acima em tempo de
     # execução: se o host não estiver liberado, o painel mostra "indicadores

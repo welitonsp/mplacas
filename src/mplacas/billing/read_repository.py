@@ -98,6 +98,33 @@ class ConfirmedBillReadRepository:
         ).scalars()
         return tuple(_to_confirmed_bill(record) for record in records)
 
+    async def effective_for_plant(self, *, plant_id: uuid.UUID) -> tuple[ConfirmedBill, ...]:
+        """Uma fatura por mês de referência, a que vale, em ordem de mês.
+
+        Num refaturamento vale a fatura que entrou por último no sistema, com o
+        id como desempate (INT-AUD-2026-12, F-10, mesma regra de ``cycle_order``).
+        """
+        if not self._plant_scope.allows(plant_id):
+            return ()
+        records = (
+            await self._session.execute(
+                select(UtilityBillRecord)
+                .where(
+                    UtilityBillRecord.plant_id == plant_id,
+                    UtilityBillRecord.status == BillStatus.CONFIRMED,
+                )
+                .order_by(
+                    UtilityBillRecord.reference_month,
+                    UtilityBillRecord.created_at,
+                    UtilityBillRecord.id,
+                )
+            )
+        ).scalars()
+        by_month: dict[str, UtilityBillRecord] = {}
+        for record in records:
+            by_month[record.reference_month] = record
+        return tuple(_to_confirmed_bill(by_month[month]) for month in sorted(by_month))
+
     async def two_latest(self, *, plant_id: uuid.UUID) -> tuple[ConfirmedBill, ...]:
         return await self._latest(plant_id=plant_id, limit=2)
 

@@ -1,8 +1,8 @@
 # Plano — Previsão de injeção, consumo e saldo de créditos (INT-014)
 
-Status: **plano, sem implementação** (12/12/2026, pedido do dono: "Planejar a previsão").
-Nada aqui muda código, banco ou workflows. Cada etapa abaixo só começa com o pedido do dono,
-e os pontos marcados como **decisão do dono** esperam a resposta dele.
+Status: **etapas 1 a 3 implementadas** (ADR-104, 12/12/2026). O dono pediu "Tome as decisões
+conforme as melhores práticas": as decisões abaixo foram tomadas assim. A tela (etapa 4) vem em
+seguida; a etapa 6 vem em PR separado; a etapa 5 espera a medida de acerto.
 
 ## O que falta hoje
 
@@ -99,11 +99,12 @@ depois, separadas.
 
 ## Decisões do dono
 
-1. **Por onde começar:** só a próxima fatura primeiro (etapas 1 a 4) ou já com os 12 meses?
-   Sugestão: próxima fatura primeiro.
+1. ~~Por onde começar~~ Decidida: só a próxima fatura primeiro (etapas 1 a 4). Os 12 meses
+   vêm depois de medir o acerto.
 2. ~~Previsão do tempo~~ Respondida: só fontes gratuitas. A previsão de 16 dias do Open-Meteo
    entra enquanto o uso for não comercial (ver "Só fontes gratuitas"); antes da venda a clientes,
    a fonte de clima precisa ser revista.
-3. **Guardar as previsões:** pode criar a tabela nova no banco (etapa 6) para medir o acerto
-   depois?
-4. **Valor em reais:** mostrar também quanto deve vir a conta, ou só kWh e saldo de créditos?
+3. ~~Guardar as previsões~~ Decidida: sim, em PR separado, com migração só aditiva (tabela
+   nova, nada alterado ou apagado).
+4. ~~Valor em reais~~ Decidida: kWh e saldo de créditos como números principais; o valor em
+   reais aparece como estimativa marcada, com a tarifa da última fatura.
