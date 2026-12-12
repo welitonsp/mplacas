@@ -68,6 +68,9 @@ class SeasonalBaselineResult:
     annualized_degradation_percent: Decimal | None
     degradation_status: str
     quality_flags: tuple[str, ...]
+    #: Mediana de PR bruto ÷ PR corrigido nos dias da referência (E-13): o
+    #: efeito térmico típico do mês. ``None`` sem temperatura suficiente.
+    reference_thermal_factor: Decimal | None = None
 
 
 def calculate_seasonal_baseline(
@@ -144,6 +147,17 @@ def calculate_seasonal_baseline(
     target_csi = (
         target.poa_irradiation_kwh_m2 / clear_sky_envelope if target is not None else None
     )
+    thermal_factors = tuple(
+        row.performance_ratio / row.temperature_corrected_performance_ratio
+        for row in robust_reference
+        if row.temperature_corrected_performance_ratio is not None
+        and row.temperature_corrected_performance_ratio > 0
+    )
+    reference_thermal_factor = (
+        _round(_median(thermal_factors), "0.0001")
+        if len(thermal_factors) >= MINIMUM_BASELINE_SAMPLES
+        else None
+    )
     excluded = len(seasonal_reference) - len(robust_reference)
     flags = ["BASELINE_REFERENCE_WINDOW_FROZEN", "SEASONAL_MONTH_BUCKET"]
     if len(irradiance_reference) < len(seasonal_reference):
@@ -173,6 +187,7 @@ def calculate_seasonal_baseline(
         ),
         degradation_status=_status(degradation),
         quality_flags=tuple(flags),
+        reference_thermal_factor=reference_thermal_factor,
     )
 
 

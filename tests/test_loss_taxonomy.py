@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -23,6 +24,7 @@ from mplacas.photovoltaic.loss_taxonomy import (
 )
 from mplacas.photovoltaic.loss_taxonomy_service import (
     _consecutive_dry_days,
+    _reference_thermal_factor,
     classify_and_persist_daily_losses,
 )
 from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
@@ -222,8 +224,8 @@ def test_missing_temperature_does_not_fake_soiling_or_unexplained_loss() -> None
 def test_day_with_temperature_is_compared_on_the_raw_basis() -> None:
     """E-02: dia e linha de base na mesma base (PR bruto). O déficit bruto de 10%
     (0,72 contra a mediana bruta 0,80) inclui a anomalia térmica do dia frente à
-    mediana sazonal, e a limitação de SOILING declara isso (descontar a anomalia
-    térmica é o achado E-13)."""
+    mediana sazonal; sem o efeito térmico da referência, a limitação de SOILING
+    declara isso (com ele, ver os testes do E-13)."""
     result = _by_category(
         _input(
             performance_ratio=Decimal("0.7200"),
@@ -238,6 +240,61 @@ def test_day_with_temperature_is_compared_on_the_raw_basis() -> None:
     assert soiling.evidence_level == EvidenceLevel.POSSIBLE
     assert soiling.estimated_loss_percent == Decimal("10.00")
     assert "thermal anomaly" in (soiling.limitation or "")
+
+
+def test_hot_clear_day_without_dirt_is_not_soiling() -> None:
+    """INT-AUD-2026-12 E-13, caso golden: dia claro muito quente, período seco.
+    O PR bruto cai 4,3% contra a mediana (0,7656 contra 0,80) só pelo calor:
+    o PR corrigido (0,87) com o efeito térmico normal do mês (0,92) dá 0,8004,
+    sem déficit. Sem descontar a anomalia, isso virava sujeira possível."""
+    hot_day = _input(
+        performance_ratio=Decimal("0.7656"),
+        temperature_corrected_performance_ratio=Decimal("0.8700"),
+        baseline_median_performance_ratio=Decimal("0.8000"),
+        baseline_degradation_status="STABLE",
+        baseline_degradation_percent=Decimal("0.00"),
+    )
+    assert _by_category(hot_day)[LossCategory.SOILING].evidence_level == (
+        EvidenceLevel.POSSIBLE
+    )
+
+    soiling = _by_category(
+        dataclasses.replace(hot_day, baseline_reference_thermal_factor=Decimal("0.9200"))
+    )[LossCategory.SOILING]
+    assert soiling.evidence_level == EvidenceLevel.NOT_DETECTED
+
+
+def test_dirt_signal_survives_once_the_thermal_anomaly_is_removed() -> None:
+    """E-13: dia com o calor normal do mês e PR corrigido baixo segue sujeira
+    possível; a limitação diz que a anomalia térmica foi descontada."""
+    soiling = _by_category(
+        _input(
+            performance_ratio=Decimal("0.7360"),
+            temperature_corrected_performance_ratio=Decimal("0.8000"),
+            baseline_median_performance_ratio=Decimal("0.8000"),
+            baseline_degradation_status="STABLE",
+            baseline_degradation_percent=Decimal("0.00"),
+            baseline_reference_thermal_factor=Decimal("0.9200"),
+        )
+    )[LossCategory.SOILING]
+    assert soiling.evidence_level == EvidenceLevel.POSSIBLE
+    # 0,80 × 0,92 ÷ 0,80 − 1 = −8%.
+    assert soiling.estimated_loss_percent == Decimal("8.00")
+    assert "THERMAL_ANOMALY_REMOVED" in soiling.evidence_codes
+    assert soiling.limitation == (
+        "rain is a proxy, no cleaning or soiling sensor; thermal anomaly vs reference removed"
+    )
+
+
+def test_reference_thermal_factor_is_read_from_the_baseline_assumptions() -> None:
+    from types import SimpleNamespace
+
+    assert _reference_thermal_factor(None) is None
+    for raw in (None, "abc", "NaN", "0", "-1"):
+        baseline = SimpleNamespace(assumptions_json={"reference_thermal_factor": raw})
+        assert _reference_thermal_factor(baseline) is None  # type: ignore[arg-type]
+    baseline = SimpleNamespace(assumptions_json={"reference_thermal_factor": "0.9150"})
+    assert _reference_thermal_factor(baseline) == Decimal("0.9150")  # type: ignore[arg-type]
 
 
 def _climate(plant_id, day: date, precipitation: str | None) -> DailyClimateObservationRecord:

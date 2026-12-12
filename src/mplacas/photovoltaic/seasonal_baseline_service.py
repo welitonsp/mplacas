@@ -197,6 +197,11 @@ async def _calculate_and_persist(
             "season_bucket": "CALENDAR_MONTH",
             "future_observations": "EXCLUDED",
             "performance_ratio_basis": PERFORMANCE_RATIO_BASIS,
+            **(
+                {"reference_thermal_factor": str(result.reference_thermal_factor)}
+                if result.reference_thermal_factor is not None
+                else {}
+            ),
         },
     }
     existing = await session.scalar(

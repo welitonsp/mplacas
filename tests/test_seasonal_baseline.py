@@ -127,6 +127,23 @@ def test_raw_pr_is_the_single_basis_and_low_quality_rows_are_rejected() -> None:
     assert result.comparison_median_performance_ratio == Decimal("0.7000")
 
 
+def test_reference_thermal_factor_is_the_median_of_raw_over_corrected_pr() -> None:
+    """E-13: o efeito térmico típico da referência, para a sujeira descontar a
+    anomalia do dia. Sem temperatura na referência, fica ausente."""
+    with_temperature = tuple(
+        _row(day.observation_date, poa=str(day.poa_irradiation_kwh_m2), corrected_pr="0.8696")
+        if day.observation_date.year == 2024
+        else day
+        for day in _two_julys()
+    )
+    result = calculate_seasonal_baseline(with_temperature, target_date=date(2025, 7, 20))
+    # 0,80 ÷ 0,8696 ≈ 0,9200.
+    assert result.reference_thermal_factor == Decimal("0.9200")
+
+    without = calculate_seasonal_baseline(_two_julys(), target_date=date(2025, 7, 20))
+    assert without.reference_thermal_factor is None
+
+
 def test_missing_temperature_in_comparison_does_not_fake_degradation() -> None:
     """E-02: referência com temperatura (corrigido 0,85, bruto 0,80) e comparação
     sem temperatura com o mesmo desempenho físico (bruto 0,80) não é DEGRADED."""
