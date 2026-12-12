@@ -348,6 +348,11 @@ def test_summary_returns_populated_expected_production_when_baseline_available(
     factory, engine = asyncio.run(_factory())
     monkeypatch.setattr(db_session, "SessionFactory", factory)
     monkeypatch.setattr(photovoltaic_router, "SessionFactory", factory)
+    # E-09: a expectativa usa o baseline do mês do dia, então o "hoje" da
+    # usina fica fixo no mês do baseline semeado.
+    from mplacas.photovoltaic import read_service
+
+    monkeypatch.setattr(read_service, "plant_local_today", lambda _timezone: date(2027, 7, 1))
 
     async def _seed_with_baseline() -> tuple[uuid.UUID, uuid.UUID]:
         async with factory() as session:

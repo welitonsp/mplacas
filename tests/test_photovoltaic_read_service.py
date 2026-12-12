@@ -19,7 +19,9 @@ from mplacas.photovoltaic.loss_taxonomy import LOSS_TAXONOMY_MODEL_VERSION
 from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
 from mplacas.photovoltaic.poa import MODEL_VERSION as SOLAR_MODEL_VERSION
 from mplacas.photovoltaic.read_service import (
+    EXPECTATION_BASELINE_MAX_AGE_DAYS,
     INCOMPLETE_EXPECTATION_INPUTS_REASON,
+    STALE_BASELINE_REASON,
     InvalidPerformanceWindowError,
     PhotovoltaicBaselineNotFoundError,
     PhotovoltaicLossAssessmentNotFoundError,
@@ -222,7 +224,7 @@ def _baseline_row(
         performance_model_version=PERFORMANCE_MODEL_VERSION,
         metric_nature="RAW_PR_MODELED_POA",
         clear_sky_index_nature="EMPIRICAL_SEASONAL_POA_P90",
-        season_key="MONTH_07",
+        season_key=f"MONTH_{observation_date.month:02d}",
         reference_start_date=date(2026, 7, 1),
         reference_end_date=date(2027, 7, 1),
         baseline_sample_count=20,
@@ -791,4 +793,124 @@ async def test_get_latest_baseline_reason_device_capacity_missing() -> None:
         )
         assert resolution.expected is None
         assert resolution.unavailable_reason == "DEVICE_CAPACITY_MISSING"
+    await engine.dispose()
+
+
+# INT-AUD-2026-12 E-09: a produção esperada do dia usa o baseline do mesmo mês
+# do calendário, de até EXPECTATION_BASELINE_MAX_AGE_DAYS atrás.
+
+
+async def _seed_plant_with_baselines(session, *baselines: tuple[date, Decimal]) -> uuid.UUID:
+    plant = Plant(name="Plant", timezone="America/Sao_Paulo")
+    session.add(plant)
+    await session.flush()
+    session.add(_performance_row(plant_id=plant.id, observation_date=date(2027, 7, 1)))
+    for observation_date, envelope in baselines:
+        session.add(
+            _baseline_row(
+                plant_id=plant.id,
+                observation_date=observation_date,
+                clear_sky_poa_p90_kwh_m2=envelope,
+                baseline_median_performance_ratio=Decimal("0.8500"),
+            )
+        )
+    await session.commit()
+    return plant.id
+
+
+@pytest.mark.asyncio
+async def test_previous_month_baseline_does_not_give_the_expectation() -> None:
+    """Nos primeiros dias do mês, o snapshot do mês anterior continua sendo o
+    baseline exibido, mas não dá a produção esperada (outra época do ano)."""
+    factory, engine = await _factory()
+    async with factory() as session:
+        plant_id = await _seed_plant_with_baselines(
+            session, (date(2027, 7, 31), Decimal("6.500"))
+        )
+        today = date(2027, 8, 3)
+
+        summary = await get_summary(session, plant_id=plant_id, today=today)
+        assert summary.baseline is not None
+        assert summary.baseline.observation_date == date(2027, 7, 31)
+        assert summary.expected_production is None
+        assert summary.expected_production_unavailable_reason == STALE_BASELINE_REASON
+
+        resolution = await resolve_expected_daily_production(
+            session, plant_id=plant_id, today=today
+        )
+        assert resolution.expected is None
+        assert resolution.unavailable_reason == STALE_BASELINE_REASON
+        assert resolution.reference_complete_on is None
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_expectation_uses_the_same_month_snapshot_of_last_year() -> None:
+    """O envelope e a mediana do mês vêm do ano de referência congelado: o
+    snapshot de agosto do ano anterior serve, o de julho mais novo não."""
+    factory, engine = await _factory()
+    async with factory() as session:
+        plant_id = await _seed_plant_with_baselines(
+            session,
+            (date(2027, 8, 31), Decimal("6.000")),
+            (date(2028, 7, 31), Decimal("6.500")),
+        )
+        today = date(2028, 8, 3)
+
+        summary = await get_summary(session, plant_id=plant_id, today=today)
+        assert summary.baseline is not None
+        assert summary.baseline.observation_date == date(2028, 7, 31)
+        assert summary.expected_production is not None
+        # 100 kWp x 6.000 kWh/m² x 0.8500 = 510.000 (agosto), não 552.500 (julho).
+        assert summary.expected_production.expected_daily_production_kwh == Decimal(
+            "510.000"
+        )
+
+        resolution = await resolve_expected_daily_production(
+            session, plant_id=plant_id, today=today
+        )
+        assert resolution.expected is not None
+        assert resolution.expected.expected_daily_production_kwh == Decimal("510.000")
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_same_month_snapshot_past_the_maximum_age_is_stale() -> None:
+    factory, engine = await _factory()
+    async with factory() as session:
+        plant_id = await _seed_plant_with_baselines(
+            session, (date(2027, 7, 1), Decimal("6.500"))
+        )
+        today = date(2029, 7, 5)
+        assert (today - date(2027, 7, 1)).days > EXPECTATION_BASELINE_MAX_AGE_DAYS
+
+        resolution = await resolve_expected_daily_production(
+            session, plant_id=plant_id, today=today
+        )
+        assert resolution.expected is None
+        assert resolution.unavailable_reason == STALE_BASELINE_REASON
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_expectation_without_explicit_day_uses_the_plant_timezone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import mplacas.photovoltaic.read_service as read_service
+
+    seen: list[str | None] = []
+
+    def _fake_today(timezone: str | None) -> date:
+        seen.append(timezone)
+        return date(2027, 8, 3)
+
+    monkeypatch.setattr(read_service, "plant_local_today", _fake_today)
+    factory, engine = await _factory()
+    async with factory() as session:
+        plant_id = await _seed_plant_with_baselines(
+            session, (date(2027, 7, 31), Decimal("6.500"))
+        )
+        resolution = await resolve_expected_daily_production(session, plant_id=plant_id)
+        assert seen == ["America/Sao_Paulo"]
+        assert resolution.unavailable_reason == STALE_BASELINE_REASON
     await engine.dispose()

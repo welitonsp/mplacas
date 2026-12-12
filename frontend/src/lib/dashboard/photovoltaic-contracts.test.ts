@@ -205,6 +205,7 @@ describe('parsePhotovoltaicSummary — expectedProduction (ADR-068)', () => {
     ['REFERENCE_YEAR_INCOMPLETE', '2027-03-14'] as const,
     ['INSUFFICIENT_SEASONAL_SAMPLES', null] as const,
     ['INCOMPLETE_EXPECTATION_INPUTS', null] as const,
+    ['STALE_BASELINE', null] as const,
   ])(
     'propaga o motivo %s quando o backend devolve os quatro campos como null + motivo',
     (reason, referenceCompleteOn) => {
@@ -249,5 +250,6 @@ describe('baselineUnavailableMessage', () => {
     expect(baselineUnavailableMessage('DEVICE_CAPACITY_MISSING', null)).toContain('potência de cada inversor')
     expect(baselineUnavailableMessage('INSUFFICIENT_SEASONAL_SAMPLES', null)).toContain('sazonais')
     expect(baselineUnavailableMessage('INCOMPLETE_EXPECTATION_INPUTS', null)).toContain('incompletos')
+    expect(baselineUnavailableMessage('STALE_BASELINE', null)).toContain('para este mês')
   })
 })

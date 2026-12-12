@@ -14,6 +14,7 @@ from mplacas.photovoltaic.db_models import (
     SeasonalPvBaselineRecord,
 )
 from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
+from mplacas.photovoltaic.poa import MODEL_VERSION as SOLAR_MODEL_VERSION
 from mplacas.photovoltaic.seasonal_baseline import (
     BASELINE_METRIC_NATURE,
     BASELINE_MODEL_VERSION,
@@ -57,9 +58,11 @@ async def calculate_and_persist_seasonal_baseline(
     The previous version always had last month's snapshot to fall back on in
     the first days of a month; without this, a new version would leave the
     expectation and the alerts unavailable until the current month gathers
-    enough clear-sky days (weeks, in the rainy season). Runs while the plant has
-    no snapshot of the current version, new plants included; earlier-version
-    rows are untouched.
+    enough clear-sky days (weeks, in the rainy season). Since E-09 that seed only
+    keeps the baseline block (degradation) available: the expected production
+    requires a snapshot of the day's own calendar month. Runs while the plant
+    has no snapshot of the current version, new plants included;
+    earlier-version rows are untouched.
     """
     await _bootstrap_previous_month(
         session, plant_id=plant_id, observation_date=observation_date
@@ -128,6 +131,10 @@ async def _calculate_and_persist(
                 DailyPvPerformanceRecord.observation_date <= observation_date,
                 DailyPvPerformanceRecord.performance_model_version
                 == PERFORMANCE_MODEL_VERSION,
+                # E-11: um único modelo solar na janela. Sem o filtro, o PR de
+                # um dia podia entrar duas vezes (uma por versão do POA) e
+                # misturar envelopes de modelos diferentes na mesma mediana.
+                DailyPvPerformanceRecord.solar_model_version == SOLAR_MODEL_VERSION,
             )
             .order_by(DailyPvPerformanceRecord.observation_date)
         )

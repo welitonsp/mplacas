@@ -287,6 +287,52 @@ async def test_seasonal_baseline_service_persists_idempotent_snapshot() -> None:
     await engine.dispose()
 
 
+@pytest.mark.asyncio
+async def test_baseline_ignores_performance_of_an_older_solar_model() -> None:
+    """INT-AUD-2026-12 E-11: linhas de outro modelo solar no mesmo dia não
+    entram na referência nem na comparação."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    target = date(2025, 7, 20)
+    old_model = "MPLACAS_OLD_SOLAR_MODEL"
+
+    async with factory() as session:
+        plant = Plant(name="Seasonal baseline plant")
+        session.add(plant)
+        await session.flush()
+        dated_ratios = [
+            (date(2024, 7, day), "0.8000") for day in range(1, 32)
+        ] + [(date(2025, 7, day), "0.7600") for day in range(2, 21)]
+        for day, ratio in dated_ratios:
+            session.add_all(
+                [_performance_record(plant.id, day, ratio), _solar_record(plant.id, day)]
+            )
+            old_performance = _performance_record(plant.id, day, "0.5000")
+            old_performance.solar_model_version = old_model
+            old_solar = _solar_record(plant.id, day)
+            old_solar.model_version = old_model
+            session.add_all([old_performance, old_solar])
+        await session.flush()
+
+        summary = await calculate_and_persist_seasonal_baseline(
+            session, plant_id=plant.id, observation_date=target
+        )
+        assert summary.inserted == 1
+        record = await session.scalar(
+            select(SeasonalPvBaselineRecord).where(
+                SeasonalPvBaselineRecord.observation_date == target
+            )
+        )
+        assert record is not None
+        assert record.baseline_median_performance_ratio == Decimal("0.8000")
+        assert record.comparison_median_performance_ratio == Decimal("0.7600")
+        assert record.baseline_sample_count == 31
+
+    await engine.dispose()
+
+
 async def _bootstrap_fixture():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as connection:

@@ -22,6 +22,7 @@ from mplacas.photovoltaic.loss_taxonomy import (
     classify_daily_losses,
 )
 from mplacas.photovoltaic.loss_taxonomy_service import (
+    _consecutive_dry_days,
     classify_and_persist_daily_losses,
 )
 from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
@@ -237,3 +238,117 @@ def test_day_with_temperature_is_compared_on_the_raw_basis() -> None:
     assert soiling.evidence_level == EvidenceLevel.POSSIBLE
     assert soiling.estimated_loss_percent == Decimal("10.00")
     assert "thermal anomaly" in (soiling.limitation or "")
+
+
+def _climate(plant_id, day: date, precipitation: str | None) -> DailyClimateObservationRecord:
+    return DailyClimateObservationRecord(
+        plant_id=plant_id,
+        observation_date=day,
+        precipitation_mm=Decimal(precipitation) if precipitation is not None else None,
+        source="OPEN_METEO",
+    )
+
+
+def test_dry_period_counts_consecutive_days_since_the_last_cleaning_rain() -> None:
+    """INT-AUD-2026-12 E-08: 27 dias secos em 30, mas choveu há 3 dias, não
+    é período seco prolongado. Chuvisco até 0,5 mm não limpa o painel."""
+    target = date(2026, 7, 30)
+    plant_id = None
+    rows = [_climate(plant_id, target - timedelta(days=offset), "0") for offset in range(30)]
+    rows[3] = _climate(plant_id, target - timedelta(days=3), "12.40")
+    rows[1] = _climate(plant_id, target - timedelta(days=1), "0.50")
+
+    assert _consecutive_dry_days(rows, observation_date=target) == 3
+    assert _consecutive_dry_days(rows[4:], observation_date=target) == 0
+
+
+def test_missing_precipitation_day_ends_the_dry_streak() -> None:
+    target = date(2026, 7, 30)
+    rows = [
+        _climate(None, target - timedelta(days=offset), "0")
+        for offset in range(30)
+        if offset != 5
+    ]
+    assert _consecutive_dry_days(rows, observation_date=target) == 5
+    assert _consecutive_dry_days(
+        [_climate(None, target, "0")] * 1 + [_climate(None, target - timedelta(days=1), None)],
+        observation_date=target,
+    ) == 1
+
+
+@pytest.mark.asyncio
+async def test_rain_inside_the_window_blocks_possible_soiling() -> None:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    target = date(2026, 7, 30)
+
+    async with factory() as session:
+        plant = Plant(name="Loss plant", ac_capacity_kw=Decimal("8"))
+        session.add(plant)
+        await session.flush()
+        session.add(_performance(plant.id, target))
+        session.add_all(
+            [
+                _climate(
+                    plant.id,
+                    target - timedelta(days=offset),
+                    "15" if offset == 4 else "0",
+                )
+                for offset in range(30)
+            ]
+        )
+        await session.flush()
+
+        await classify_and_persist_daily_losses(
+            session, plant_id=plant.id, observation_date=target
+        )
+        soiling = await session.scalar(
+            select(DailyPvLossAssessmentRecord).where(
+                DailyPvLossAssessmentRecord.category == "SOILING"
+            )
+        )
+        assert soiling is not None
+        assert soiling.evidence_level == "NOT_DETECTED"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_taxonomy_ignores_performance_of_an_older_solar_model() -> None:
+    """E-11: o PR de outro modelo solar não é ambiguidade nem fallback."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    target = date(2026, 7, 30)
+
+    async with factory() as session:
+        plant = Plant(name="Loss plant", ac_capacity_kw=Decimal("8"))
+        session.add(plant)
+        await session.flush()
+        old = _performance(plant.id, target)
+        old.solar_model_version = "MPLACAS_OLD_SOLAR_MODEL"
+        session.add_all([old, _performance(plant.id, target)])
+        session.add_all(
+            [_climate(plant.id, target - timedelta(days=offset), "0") for offset in range(30)]
+        )
+        await session.flush()
+
+        summary = await classify_and_persist_daily_losses(
+            session, plant_id=plant.id, observation_date=target
+        )
+        assert summary.inserted == 8
+
+        only_old = Plant(name="Old model plant", ac_capacity_kw=Decimal("8"))
+        session.add(only_old)
+        await session.flush()
+        stale = _performance(only_old.id, target)
+        stale.solar_model_version = "MPLACAS_OLD_SOLAR_MODEL"
+        session.add(stale)
+        await session.flush()
+        skipped = await classify_and_persist_daily_losses(
+            session, plant_id=only_old.id, observation_date=target
+        )
+        assert skipped.skip_reason == "performance result unavailable"
+    await engine.dispose()

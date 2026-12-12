@@ -10,7 +10,11 @@ from enum import StrEnum
 # V2 (INT-AUD-2026-12, E-02): o déficit compara PR bruto com a linha de base
 # bruta (V2). A V1 comparava o PR do dia (corrigido ou bruto) com a mediana
 # corrigida e acusava sujeira/perda inexplicada sem perda física.
-LOSS_TAXONOMY_MODEL_VERSION = "MPLACAS_DAILY_LOSS_TAXONOMY_V2"
+# V3 (INT-AUD-2026-12, E-08/E-11): "período seco prolongado" passa a contar
+# dias secos seguidos desde a última chuva de limpeza (a V2 somava os dias
+# secos da janela, mesmo intercalados com chuva), e o PR do dia vem só do
+# modelo solar atual.
+LOSS_TAXONOMY_MODEL_VERSION = "MPLACAS_DAILY_LOSS_TAXONOMY_V3"
 
 
 class LossCategory(StrEnum):
@@ -46,6 +50,7 @@ class DailyLossTaxonomyInput:
     baseline_degradation_percent: Decimal | None = None
     target_clear_sky_index: Decimal | None = None
     precipitation_sample_days: int = 0
+    #: Dias secos seguidos até o dia avaliado (V3, E-08), não o total da janela.
     dry_days: int = 0
 
 

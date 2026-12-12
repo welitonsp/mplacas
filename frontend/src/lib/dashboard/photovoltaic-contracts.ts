@@ -19,7 +19,8 @@ import {
 // produção esperada (`dc_capacity_kwp`, `clear_sky_poa_p90_kwh_m2`,
 // `baseline_median_performance_ratio`) veio nula ou não positiva. Esse quarto
 // código só é emitido em `expected_daily_production_unavailable_reason`, nunca
-// em `baseline_unavailable_reason`, mas o tipo é compartilhado entre os dois
+// em `baseline_unavailable_reason` (assim como `STALE_BASELINE`, E-09: nenhum
+// baseline do mês do dia é recente o bastante), mas o tipo é compartilhado entre os dois
 // campos porque o segundo é um superconjunto do primeiro.
 // `performance_unavailable_reason` e `losses_unavailable_reason` usam outro
 // vocabulário (ex: `NO_PERFORMANCE_RESULTS`, `NO_LOSS_ASSESSMENTS`) que esta
@@ -30,6 +31,7 @@ export type BaselineUnavailableReason =
   | 'REFERENCE_YEAR_INCOMPLETE'
   | 'INSUFFICIENT_SEASONAL_SAMPLES'
   | 'INCOMPLETE_EXPECTATION_INPUTS'
+  | 'STALE_BASELINE'
 
 const BASELINE_UNAVAILABLE_REASONS: ReadonlySet<string> = new Set([
   'NO_PERFORMANCE_HISTORY',
@@ -37,6 +39,7 @@ const BASELINE_UNAVAILABLE_REASONS: ReadonlySet<string> = new Set([
   'REFERENCE_YEAR_INCOMPLETE',
   'INSUFFICIENT_SEASONAL_SAMPLES',
   'INCOMPLETE_EXPECTATION_INPUTS',
+  'STALE_BASELINE',
 ])
 
 // Motivo derivado quando `performance` vem `null` em `/photovoltaic/summary`
@@ -307,6 +310,8 @@ export function baselineUnavailableMessage(
       return 'Produção esperada ainda não disponível — amostras sazonais insuficientes para esta época do ano.'
     case 'INCOMPLETE_EXPECTATION_INPUTS':
       return 'Produção esperada ainda não disponível — dados técnicos desta usina estão incompletos.'
+    case 'STALE_BASELINE':
+      return 'Produção esperada ainda não disponível — sem linha de base recente para este mês.'
   }
 }
 
