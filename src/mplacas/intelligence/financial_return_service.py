@@ -49,6 +49,9 @@ class FinancialReturnUnavailableReason(str, enum.Enum):
     INVESTMENT_NOT_REGISTERED = "INVESTMENT_NOT_REGISTERED"
     NO_CONSOLIDATED_SAVINGS = "NO_CONSOLIDATED_SAVINGS"
     INSUFFICIENT_HISTORY = "INSUFFICIENT_HISTORY"
+    # F-06: histórico suficiente, mas a economia média mensal não é positiva —
+    # não há payback a projetar, e "histórico insuficiente" seria falso.
+    NON_POSITIVE_SAVINGS = "NON_POSITIVE_SAVINGS"
 
 
 class FinancialReturnPlantNotFoundError(LookupError):
@@ -218,8 +221,10 @@ async def get_latest_financial_return(
 
     payback_unavailable_reason: FinancialReturnUnavailableReason | None = None
     payback_projection_months: int | None = None
-    if cycles_counted < _MINIMUM_CYCLES_FOR_PAYBACK or average_monthly_savings_brl <= 0:
+    if cycles_counted < _MINIMUM_CYCLES_FOR_PAYBACK:
         payback_unavailable_reason = FinancialReturnUnavailableReason.INSUFFICIENT_HISTORY
+    elif average_monthly_savings_brl <= 0:
+        payback_unavailable_reason = FinancialReturnUnavailableReason.NON_POSITIVE_SAVINGS
     elif accumulated_savings_brl >= investment_amount_brl:
         # Economia acumulada já cobre o investimento: payback já ocorreu
         # (ADR-067, Decisão item 5).

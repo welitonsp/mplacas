@@ -2,6 +2,8 @@
 // PlantSetupView`). Números chegam como string (`Decimal`) ou `null` e ficam
 // assim — nenhum valor ausente vira zero.
 
+import { fail, isRecord, nullableString, requireCount, requireString } from './onboarding-contracts'
+
 export type PlantSetupItemKey =
   | 'LOCATION'
   | 'DC_CAPACITY'
@@ -71,23 +73,9 @@ const TECHNOLOGIES: readonly ModuleTechnology[] = [
   'OTHER',
 ]
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function fail(key: string): never {
-  throw new Error(`Resposta inválida da API: ${key}`)
-}
-
 function requireRecord(source: Record<string, unknown>, key: string): Record<string, unknown> {
   const value = source[key]
   if (!isRecord(value)) fail(key)
-  return value
-}
-
-function requireString(source: Record<string, unknown>, key: string): string {
-  const value = source[key]
-  if (typeof value !== 'string' || value.trim() === '') fail(key)
   return value
 }
 
@@ -98,19 +86,6 @@ function nullableDecimal(source: Record<string, unknown>, key: string): string |
   if (value === null || value === undefined) return null
   if (typeof value === 'string') return value
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-  fail(key)
-}
-
-function nullableString(source: Record<string, unknown>, key: string): string | null {
-  const value = source[key]
-  if (value === null || value === undefined) return null
-  if (typeof value === 'string') return value
-  fail(key)
-}
-
-function requireCount(source: Record<string, unknown>, key: string): number {
-  const value = source[key]
-  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value
   fail(key)
 }
 

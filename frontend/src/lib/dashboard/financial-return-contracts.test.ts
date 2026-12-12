@@ -138,6 +138,18 @@ describe('parseFinancialReturn', () => {
     expect(result.payback_projection_months).toBeNull()
   })
 
+  it('faz parse de NON_POSITIVE_SAVINGS (payback, F-06) mantendo o ROI', () => {
+    const result = parseFinancialReturn(
+      buildPayload({
+        cycles_counted: 6,
+        payback_projection_months: null,
+        unavailable_reason: null,
+        payback_unavailable_reason: 'NON_POSITIVE_SAVINGS',
+      })
+    )
+    expect(result.payback_unavailable_reason).toBe('NON_POSITIVE_SAVINGS')
+  })
+
   it('lança para payload que não é um objeto', () => {
     expect(() => parseFinancialReturn(null)).toThrow()
     expect(() => parseFinancialReturn('oops')).toThrow()
@@ -224,5 +236,10 @@ describe('financialReturnUnavailableMessage / paybackUnavailableMessage', () => 
     expect(financialReturnUnavailableMessage('INVESTMENT_NOT_REGISTERED')).toMatch(/cadastre/i)
     expect(financialReturnUnavailableMessage('NO_CONSOLIDATED_SAVINGS')).toMatch(/economia calculada/i)
     expect(paybackUnavailableMessage('INSUFFICIENT_HISTORY')).toMatch(/6 ciclos/)
+  })
+
+  it('F-06: economia média ≤ 0 tem motivo próprio, não "histórico insuficiente"', () => {
+    expect(paybackUnavailableMessage('NON_POSITIVE_SAVINGS')).toMatch(/não positiva/)
+    expect(paybackUnavailableMessage('NON_POSITIVE_SAVINGS')).not.toMatch(/6 ciclos/)
   })
 })

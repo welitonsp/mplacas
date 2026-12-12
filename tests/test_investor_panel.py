@@ -408,3 +408,37 @@ def test_rebilled_month_uses_only_the_winning_cycle(monkeypatch) -> None:
     assert panel.cycles_counted == 1
     assert panel.includes_pre_correction_cycles is False
 
+
+
+def test_without_today_the_panel_uses_the_plant_local_day(monkeypatch) -> None:
+    """F-03: sem `today`, o painel usa a data no fuso da usina, não a do processo."""
+    factory, engine = asyncio.run(_factory())
+    asyncio.run(_seed(factory, timezone="America/Manaus"))
+    _FakeSnapshots.items = ()
+    monkeypatch.setattr(investor_service, "MonthlyReportSnapshotRepository", _FakeSnapshots)
+    seen: list[str | None] = []
+
+    def fake_local_today(timezone, **_):
+        seen.append(timezone)
+        return TODAY
+
+    monkeypatch.setattr(investor_service, "plant_local_today", fake_local_today)
+
+    async def run():
+        async with factory() as session:
+            return await get_investor_panel(session, plant_id=PLANT, bcb_client=None)
+
+    asyncio.run(run())
+    asyncio.run(engine.dispose())
+
+    assert seen == ["America/Manaus"]
+
+
+def test_routes_do_not_take_today_from_the_process_clock() -> None:
+    """E-10/F-03: as rotas de investidor, ampliação e proposta não usam `date.today()`."""
+    import inspect
+
+    import mplacas.plants.router as plants_router
+
+    assert "date.today()" not in inspect.getsource(intelligence_router)
+    assert "date.today()" not in inspect.getsource(plants_router)

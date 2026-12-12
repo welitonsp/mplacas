@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.data_quality import is_nonnegative_finite
-from mplacas.db.models import DailyEnergy, DataStatus, Device
+from mplacas.core.plant_time import plant_local_today
+from mplacas.db.models import DailyEnergy, DataStatus, Device, Plant
 
 # Reusados de `devices.metrics` de propósito: o projeto passa a ter UMA
 # definição de janela e piso de amostra para mediana de rendimento, em vez de
@@ -306,7 +307,13 @@ async def analyze_recent_persisted_anomalies(
     if not 1 <= days <= 90:
         raise ValueError("days must be between 1 and 90")
 
-    last_day = end_date or date.today()
+    # E-10: sem data explícita, "hoje" é o dia no fuso da usina, não o do
+    # processo (UTC no Render): entre 21h e meia-noite o dia do processo já é
+    # o seguinte, e a janela pularia o dia em curso da usina.
+    if end_date is None:
+        plant = await session.get(Plant, plant_id)
+        end_date = plant_local_today(plant.timezone if plant is not None else None)
+    last_day = end_date
     first_day = last_day - timedelta(days=days - 1)
 
     # Alargada para trás pelo mesmo motivo que a consulta de clima abaixo já

@@ -10,8 +10,7 @@ FastAPI app.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import date
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -20,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mplacas.billing.db_models import BillStatus, UtilityBillRecord
 from mplacas.core.authorization import PlantScope
 from mplacas.db.models import DailyEnergy, Device, DeviceCapacityEvidence, Plant
+from mplacas.core.plant_time import plant_local_today as plant_local_today
 from mplacas.db.quality import usable_measurement_predicates
 from mplacas.db.capacity_evidence import (
     CapacityEvidenceInconsistentError,
@@ -58,18 +58,6 @@ _TECHNICAL_PASSTHROUGH_FIELDS = (
     "commissioned_on",
 )
 _FINANCIAL_FIELDS = ("investment_amount_brl", "investment_recorded_on")
-
-
-_DEFAULT_TIMEZONE = "America/Sao_Paulo"
-
-
-def plant_local_today(timezone: str | None, *, now: datetime | None = None) -> date:
-    """Calendar date at the plant (the column defaults to America/Sao_Paulo)."""
-    try:
-        zone = ZoneInfo(timezone or _DEFAULT_TIMEZONE)
-    except (ZoneInfoNotFoundError, ValueError, OSError):
-        zone = ZoneInfo(_DEFAULT_TIMEZONE)
-    return (now or datetime.now(zone)).astimezone(zone).date()
 
 
 class PlantNotFoundError(LookupError):

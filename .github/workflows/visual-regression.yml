@@ -93,8 +93,10 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: frontend
         run: test "$(find e2e/capturas -type f -name '*.png' | wc -l)" -eq 16
-      # Only the maintainer applies `visual-change-approved`, after looking at
-      # the evidence of an earlier run. Approval counts only on the event that
+      # `visual-change-approved` is the maintainer's approval, given after
+      # looking at the evidence of an earlier run: applied by the maintainer,
+      # or by an agent quoting the maintainer's written approval of that exact
+      # commit (docs/MPL_011_VISUAL_REGRESSION.md, rule 1). Approval counts only on the event that
       # applies that label, and only if the commit compared here is the PR head
       # carried by that event: a label left on the PR approves nothing on any
       # later push, reopen or other label change. It approves measured pixel

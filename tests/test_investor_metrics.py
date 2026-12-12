@@ -414,3 +414,18 @@ def test_rounding_is_half_up_on_four_decimals() -> None:
 
     assert _q4(Decimal("0.12345")) == Decimal("0.1235")
     assert _q4(Decimal("0.12355")) == Decimal("0.1236")
+
+
+def test_simple_payback_uses_the_definitive_crossing_like_the_cdi_one() -> None:
+    # F-04: R$ 230/mês sem reajuste cruzam o investimento no mês 98, mas a troca
+    # do inversor no mês 144 joga o acumulado de volta para baixo; o payback
+    # simples é o cruzamento que se sustenta até o fim do horizonte.
+    flat = replace(PREMISES, tariff_growth_per_year=Decimal("0"))
+    result = _basic_project(premises=flat, savings_by_month={"2025-10": Decimal("230")})
+    assert result is not None
+    assert result.payback_simple_months == 161
+    # Com R$ 200/mês o acumulado termina negativo (segunda troca no ano 24):
+    # não há payback, embora o primeiro cruzamento acontecesse no mês 115.
+    short = _basic_project(premises=flat, savings_by_month={"2025-10": Decimal("200")})
+    assert short is not None
+    assert short.payback_simple_months is None
