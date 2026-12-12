@@ -68,7 +68,8 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 
 | Verificação | Resultado |
 |---|---|
-| Deploy | `dep-dces3unf3r2c73ercu3g`, autorizado pelo dono, commit `a9d6003` (main) |
+| Deploy | `dep-dces3unf3r2c73ercu3g`, autorizado pelo dono, commit `a9d6003` (main), status `live`; anterior `f2ca143` desativado |
+| Inicialização | Log do Render: `Application startup complete` 21:52:39 UTC; nenhum log de erro nem resposta 5xx desde o deploy |
 | Conteúdo novo | #397 (E-06): modelo solar `MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2`, comando `recalculate-analyses` e opção `recalcular_analises` no `climate-history` |
 | Migrations | `git diff f2ca143 a9d6003 -- migrations` vazio: nenhuma DDL |
 | CI do PR | 13 verificações verdes; achado do Codex (runtime fixado sem o comando novo) respondido: é este avanço de pins |
