@@ -85,7 +85,7 @@ describe("ForecastContent", () => {
     expect(screen.getByText("Geração prevista no ciclo")).toBeInTheDocument();
     expect(screen.getByText(/417\s*kWh/)).toBeInTheDocument();
     expect(screen.getByText(/de 380\s*kWh a 450\s*kWh/)).toBeInTheDocument();
-    expect(screen.getByText(/hoje: 1\.000\s*kWh/)).toBeInTheDocument();
+    expect(screen.getByText(/Créditos hoje: 1\.000\s*kWh/)).toBeInTheDocument();
     expect(screen.getByText(/estimativa: de R\$\s*108,10 a R\$\s*118,90/)).toBeInTheDocument();
     expect(screen.getByText(/créditos vence nos próximos 30 dias/)).toBeInTheDocument();
     expect(screen.getByText("11 dias medidos pelo inversor")).toBeInTheDocument();
@@ -100,6 +100,32 @@ describe("ForecastContent", () => {
     });
     render(<ForecastContent forecast={forecast} />);
     expect(screen.getByText(/faltam 42\s*kWh de crédito/)).toBeInTheDocument();
+  });
+
+  it("mostra a faixa de créditos e o risco do pior cenário", () => {
+    const forecast = parseNextBillForecast({
+      ...payload,
+      scenarios: {
+        pessimistic: scenario({ shortfall_kwh: "15.000", credit_balance_end_kwh: "0.000" }),
+        likely: scenario({ credit_balance_end_kwh: "120.000" }),
+        optimistic: scenario({ credit_balance_end_kwh: "260.000" }),
+      },
+    });
+    render(<ForecastContent forecast={forecast} />);
+    expect(screen.getByText(/no pior cenário, faltam 15\s*kWh/)).toBeInTheDocument();
+  });
+
+  it("mostra a faixa de créditos quando nenhum cenário zera", () => {
+    const forecast = parseNextBillForecast({
+      ...payload,
+      scenarios: {
+        pessimistic: scenario({ credit_balance_end_kwh: "900.000" }),
+        likely: scenario(),
+        optimistic: scenario({ credit_balance_end_kwh: "1010.000" }),
+      },
+    });
+    render(<ForecastContent forecast={forecast} />);
+    expect(screen.getByText(/de 900\s*kWh a 1\.010\s*kWh/)).toBeInTheDocument();
   });
 
   it("explica por que o valor em reais ficou de fora", () => {

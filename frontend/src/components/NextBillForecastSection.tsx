@@ -92,6 +92,15 @@ export function ForecastContent({ forecast }: { forecast: NextBillForecast }) {
   }
 
   const shortfall = toNumber(likely.shortfallKwh) ?? 0
+  // O pior cenário pode zerar os créditos mesmo quando o provável não zera.
+  const worstShortfall = toNumber(pessimistic?.shortfallKwh ?? null) ?? 0
+  const creditRange = range(pessimistic, optimistic, (s) => s.creditBalanceEndKwh, kwh)
+  const creditNote =
+    shortfall > 0
+      ? `faltam ${kwh(likely.shortfallKwh)} de crédito`
+      : worstShortfall > 0
+        ? `no pior cenário, faltam ${kwh(pessimistic?.shortfallKwh ?? null)}`
+        : (creditRange ?? 'cenário provável')
   const bill = likely.billEstimateBrl
   const billRange = range(pessimistic, optimistic, (s) => s.billEstimateBrl, formatCurrency)
   const days = DAY_SOURCES.filter(([key]) => (forecast.daysBySource[key] ?? 0) > 0)
@@ -107,12 +116,8 @@ export function ForecastContent({ forecast }: { forecast: NextBillForecast }) {
         <SummaryTile
           label="Créditos ao fim do ciclo"
           value={kwh(likely.creditBalanceEndKwh)}
-          supportingText={
-            shortfall > 0
-              ? `faltam ${kwh(likely.shortfallKwh)} de crédito`
-              : `hoje: ${kwh(forecast.creditBalanceStartKwh)}`
-          }
-          tone={shortfall > 0 ? 'warning' : 'success'}
+          supportingText={creditNote}
+          tone={shortfall > 0 || worstShortfall > 0 ? 'warning' : 'success'}
         />
         <SummaryTile
           label="Conta estimada"
@@ -122,7 +127,7 @@ export function ForecastContent({ forecast }: { forecast: NextBillForecast }) {
         />
       </div>
       <p className="text-[13px] leading-5 text-[var(--color-text-secondary)]">
-        Consumo da rede previsto: {kwh(likely.gridConsumptionKwh)}, dos quais {kwh(likely.compensatedKwh)} pagos
+        Créditos hoje: {kwh(forecast.creditBalanceStartKwh)}. Consumo da rede previsto: {kwh(likely.gridConsumptionKwh)}, dos quais {kwh(likely.compensatedKwh)} pagos
         com créditos.{' '}
         {bill === null
           ? (BILL_UNAVAILABLE[forecast.billEstimateUnavailableReason ?? ''] ?? 'Valor em reais indisponível.')
