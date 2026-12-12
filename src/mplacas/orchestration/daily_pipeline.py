@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +41,29 @@ ALERTS_SKIPPED_NO_EXPECTATION_REASON = (
     "no derivable expected daily production for alerts"
 )
 
+# INT-AUD-2026-12 E-03: energia que chega ou se consolida depois do D-1 (o
+# backfill semanal recoleta os últimos 7 dias) precisa refazer PR, linha de
+# base e perdas desses dias. A janela cobre os 7 dias anteriores ao alvo.
+RECALCULATION_WINDOW_DAYS = 7
+MAXIMUM_RECALCULATION_WINDOW_DAYS = 31
+
+
+@dataclass(frozen=True, slots=True)
+class TrailingWindowRecalculationSummary:
+    """Totais da janela móvel recalculada antes do dia alvo.
+
+    Só PR, linha de base e perdas: o clima desses dias já foi coletado nas
+    execuções anteriores e os alertas continuam só no dia alvo, porque as
+    anomalias leem a energia diretamente e não estas tabelas.
+    """
+
+    start_date: date | None
+    end_date: date | None
+    days: int
+    performance: PerformanceComputationSummary
+    seasonal_baseline: SeasonalBaselineComputationSummary
+    loss_taxonomy: LossTaxonomyComputationSummary
+
 
 @dataclass(frozen=True, slots=True)
 class DailyEnergyPipelineResult:
@@ -51,6 +74,7 @@ class DailyEnergyPipelineResult:
     seasonal_baseline: SeasonalBaselineComputationSummary
     loss_taxonomy: LossTaxonomyComputationSummary
     alerts: AlertPipelineResult
+    recalculated_window: TrailingWindowRecalculationSummary
 
 
 async def run_daily_energy_pipeline(
@@ -66,6 +90,7 @@ async def run_daily_energy_pipeline(
     anomaly_days: int = 7,
     minimum_severity: AlertSeverity = AlertSeverity.WARNING,
     outbox_max_attempts: int = 10,
+    recalculation_window_days: int = RECALCULATION_WINDOW_DAYS,
 ) -> DailyEnergyPipelineResult:
     """Collect climate data and dispatch alerts in one auditable execution.
 
@@ -79,6 +104,12 @@ async def run_daily_energy_pipeline(
     the alert dispatch step is skipped, since alert severity depends on the
     expectation. This lets the baseline accumulate over successive runs
     instead of being permanently starved (ADR-069 § E9 correction).
+
+    Before the target day, the ``recalculation_window_days`` previous days are
+    recalculated in chronological order (performance, seasonal baseline, loss
+    taxonomy), so energy that arrived or was consolidated after its own run is
+    reflected (INT-AUD-2026-12 E-03). Every step is an idempotent upsert, so an
+    unchanged day stays unchanged. ``0`` disables the window.
     """
     if expected_daily_production_kwh is not None and expected_daily_production_kwh <= 0:
         raise ValueError("expected daily production must be positive")
@@ -88,6 +119,11 @@ async def run_daily_energy_pipeline(
         raise ValueError("anomaly days must be between 1 and 90")
     if not alert_destination_ref.strip():
         raise ValueError("alert destination reference is required")
+    if not 0 <= recalculation_window_days <= MAXIMUM_RECALCULATION_WINDOW_DAYS:
+        raise ValueError(
+            "recalculation window days must be between 0 and "
+            f"{MAXIMUM_RECALCULATION_WINDOW_DAYS}"
+        )
 
     operation_fields = {
         "plant_id": str(plant_id),
@@ -115,6 +151,31 @@ async def run_daily_energy_pipeline(
                 climate.solar_projection.inserted + climate.solar_projection.updated
             ),
             solar_skipped=climate.solar_projection.skipped,
+        )
+    with observe_operation(
+        logger,
+        "daily_pipeline.trailing_window_recalculation",
+        window_days=recalculation_window_days,
+        **operation_fields,
+    ) as window_operation:
+        recalculated_window = await recalculate_trailing_window(
+            session,
+            plant_id=plant_id,
+            target_date=target_date,
+            window_days=recalculation_window_days,
+        )
+        window_operation.add_result(
+            days=recalculated_window.days,
+            performance_updated=recalculated_window.performance.updated,
+            performance_inserted=recalculated_window.performance.inserted,
+            baseline_changed=(
+                recalculated_window.seasonal_baseline.inserted
+                + recalculated_window.seasonal_baseline.updated
+            ),
+            losses_changed=(
+                recalculated_window.loss_taxonomy.inserted
+                + recalculated_window.loss_taxonomy.updated
+            ),
         )
     with observe_operation(
         logger,
@@ -233,6 +294,11 @@ async def run_daily_energy_pipeline(
                 loss_taxonomy.inserted + loss_taxonomy.updated
             ),
             "loss_taxonomy_skipped": loss_taxonomy.skipped,
+            "window_days_recalculated": recalculated_window.days,
+            "window_performance_changed": (
+                recalculated_window.performance.inserted
+                + recalculated_window.performance.updated
+            ),
             "alerts_evaluated": alerts.metrics.evaluated,
             "alerts_sent": alerts.metrics.sent,
             "alerts_failed": alerts.metrics.failed,
@@ -247,4 +313,69 @@ async def run_daily_energy_pipeline(
         seasonal_baseline=seasonal_baseline,
         loss_taxonomy=loss_taxonomy,
         alerts=alerts,
+        recalculated_window=recalculated_window,
     )
+
+
+async def recalculate_trailing_window(
+    session: AsyncSession,
+    *,
+    plant_id: uuid.UUID,
+    target_date: date,
+    window_days: int = RECALCULATION_WINDOW_DAYS,
+) -> TrailingWindowRecalculationSummary:
+    """Recalculate PR, baseline and losses for the days before ``target_date``.
+
+    Oldest day first, each day in the same order as the daily run, so a day's
+    baseline sees the history already recalculated before it.
+    """
+    if not 0 <= window_days <= MAXIMUM_RECALCULATION_WINDOW_DAYS:
+        raise ValueError(
+            "recalculation window days must be between 0 and "
+            f"{MAXIMUM_RECALCULATION_WINDOW_DAYS}"
+        )
+    days = tuple(
+        target_date - timedelta(days=offset) for offset in range(window_days, 0, -1)
+    )
+    performance = [0, 0, 0, 0]
+    baseline = [0, 0, 0, 0]
+    losses = [0, 0, 0, 0]
+    for observation_date in days:
+        _add_counts(
+            performance,
+            await calculate_and_persist_daily_performance(
+                session, plant_id=plant_id, observation_date=observation_date
+            ),
+        )
+        _add_counts(
+            baseline,
+            await calculate_and_persist_seasonal_baseline(
+                session, plant_id=plant_id, observation_date=observation_date
+            ),
+        )
+        _add_counts(
+            losses,
+            await classify_and_persist_daily_losses(
+                session, plant_id=plant_id, observation_date=observation_date
+            ),
+        )
+    return TrailingWindowRecalculationSummary(
+        start_date=days[0] if days else None,
+        end_date=days[-1] if days else None,
+        days=len(days),
+        performance=PerformanceComputationSummary(*performance),
+        seasonal_baseline=SeasonalBaselineComputationSummary(*baseline),
+        loss_taxonomy=LossTaxonomyComputationSummary(*losses),
+    )
+
+
+def _add_counts(
+    totals: list[int],
+    summary: PerformanceComputationSummary
+    | SeasonalBaselineComputationSummary
+    | LossTaxonomyComputationSummary,
+) -> None:
+    totals[0] += summary.inserted
+    totals[1] += summary.updated
+    totals[2] += summary.unchanged
+    totals[3] += summary.skipped
