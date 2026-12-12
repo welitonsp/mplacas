@@ -145,8 +145,10 @@ async def run_pipeline(
             if per_plant_expected_daily is None:
                 # ADR-069 § E.11.5: derive the expectation for this plant
                 # instead of requiring the caller to pass it.
+                # E-09: a expectativa é a do mês do dia processado, não a do
+                # dia em que a rota roda (ex.: 31/07 processado em 01/08).
                 resolution = await resolve_expected_daily_production(
-                    session, plant_id=plant_id
+                    session, plant_id=plant_id, today=target_date
                 )
                 if resolution.expected is None:
                     if scoped.explicit:

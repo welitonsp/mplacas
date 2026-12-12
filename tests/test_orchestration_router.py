@@ -201,8 +201,10 @@ def test_pipeline_run_derives_expected_daily_production_when_omitted(monkeypatch
         nature=EXPECTED_PRODUCTION_NATURE,
     )
     received_kwargs: dict[str, object] = {}
+    resolved_for: list[object] = []
 
     async def fake_resolve(session, *, plant_id, today=None):
+        resolved_for.append(today)
         return ExpectedProductionResolution(
             expected=derived, unavailable_reason=None, reference_complete_on=None
         )
@@ -252,6 +254,8 @@ def test_pipeline_run_derives_expected_daily_production_when_omitted(monkeypatch
 
     assert response.status_code == 200
     assert received_kwargs["expected_daily_production_kwh"] == Decimal("552.500")
+    # E-09: a expectativa é a do mês do dia processado.
+    assert resolved_for == [date(2026, 7, 13)]
     get_settings.cache_clear()
 
 
