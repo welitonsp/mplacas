@@ -5,7 +5,13 @@
 # sem internet no passado, o sistema precisa do sol daqueles dias para estimar
 # a produção. Este workflow busca o arquivo histórico do Open-Meteo (gratuito,
 # um pedido por bloco de até 366 dias por usina) e grava pelo mesmo caminho
-# idempotente do ciclo diário. Não roda análise nem gera alerta.
+# idempotente do ciclo diário. Não gera alerta.
+#
+# Com "recalcular_analises", refaz em seguida o PR, a linha de base sazonal e a
+# classificação de perdas dos mesmos dias (INT-AUD-2026-12 E-06), do mais antigo
+# para o mais novo. Serve para trocar a versão do modelo solar no histórico.
+# Regrava a linha de base e as perdas desses dias; não coleta telemetria nem
+# envia alerta.
 name: climate-history
 
 on:
@@ -21,6 +27,10 @@ on:
         description: "Digite CLIMA para confirmar a execução contra produção"
         required: true
         default: ""
+      recalcular_analises:
+        description: "Recalcular PR, linha de base e perdas dos mesmos dias (sem alertas)"
+        type: boolean
+        default: false
 
 concurrency:
   # Mesmo grupo do ciclo diário e do backfill: escrevem nas mesmas tabelas.
@@ -33,7 +43,8 @@ permissions:
 jobs:
   clima:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # O recálculo opcional percorre o intervalo dia a dia para cada usina.
+    timeout-minutes: 90
     env:
       MPLACAS_ENVIRONMENT: production
       MPLACAS_TIMEZONE: America/Sao_Paulo
@@ -85,3 +96,10 @@ jobs:
           # mesmo que este comando não chame a API.
           MPLACAS_OPERATIONS_API_KEY: ${{ secrets.MPLACAS_OPERATIONS_API_KEY }}
         run: python -m mplacas.cloud_jobs collect-climate --start-date "$DATA_INICIAL" --end-date "$DATA_FINAL"
+
+      - name: Recalcular PR, linha de base e perdas
+        if: ${{ inputs.recalcular_analises }}
+        env:
+          MPLACAS_DATABASE_URL: ${{ secrets.MPLACAS_DATABASE_URL }}
+          MPLACAS_OPERATIONS_API_KEY: ${{ secrets.MPLACAS_OPERATIONS_API_KEY }}
+        run: python -m mplacas.cloud_jobs recalculate-analyses --start-date "$DATA_INICIAL" --end-date "$DATA_FINAL"

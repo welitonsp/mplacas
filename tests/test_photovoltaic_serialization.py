@@ -23,7 +23,7 @@ def _performance_record(**overrides: object) -> DailyPvPerformanceRecord:
         "id": uuid.uuid4(),
         "plant_id": uuid.uuid4(),
         "observation_date": date(2026, 7, 1),
-        "solar_model_version": "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1",
+        "solar_model_version": "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2",
         "performance_model_version": "MPLACAS_IEC61724_DAILY_PR_V1",
         "climate_source": "OPEN_METEO_ARCHIVE",
         "performance_ratio_nature": "IEC_61724_STYLE_AC_PR_MODELED_POA",
@@ -139,7 +139,7 @@ def test_serialize_performance_produces_expected_shape() -> None:
         "availability_nature": "CAPACITY_WEIGHTED_DAILY_REPORTING_PROXY",
         "uncertainty_nature": "NOT_QUANTIFIED_SENSOR_CLASSES_UNAVAILABLE",
         "climate_source": "OPEN_METEO_ARCHIVE",
-        "solar_model_version": "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V1",
+        "solar_model_version": "MPLACAS_POA_DAILY_ERBS_ISOTROPIC_V2",
         "performance_model_version": "MPLACAS_IEC61724_DAILY_PR_V1",
         "units": {
             "measured_energy": "kWh_AC",

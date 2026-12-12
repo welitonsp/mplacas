@@ -17,6 +17,7 @@ _COMMANDS = {
     "dispatch-outbox": "_handle_outbox_dispatch",
     "collect": "_handle_collect",
     "collect-climate": "_handle_collect_climate",
+    "recalculate-analyses": "_handle_recalculate_analyses",
     "import-tariffs": "_handle_import_tariffs",
     "rotate-provider-secrets": "_handle_rotate_provider_secrets",
     "drain-collection": "_handle_drain_collection",
@@ -41,7 +42,7 @@ def test_every_command_dispatches_to_injected_handler(command, handler_name) -> 
     handlers[handler_name] = fake_handler
     parser = build_parser(handlers)
     argv = [command]
-    if command == "collect-climate":
+    if command in {"collect-climate", "recalculate-analyses"}:
         argv += ["--start-date", "2026-01-01", "--end-date", "2026-01-02"]
     args = parser.parse_args(argv)
     assert args.handler(args) == 42

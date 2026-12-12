@@ -116,6 +116,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "_handle_outbox_dispatch": _handle_outbox_dispatch,
         "_handle_collect": _handle_collect,
         "_handle_collect_climate": _handle_collect_climate,
+        "_handle_recalculate_analyses": _handle_recalculate_analyses,
         "_handle_import_tariffs": _handle_import_tariffs,
         "_handle_rotate_provider_secrets": _handle_rotate_provider_secrets,
         "_handle_drain_collection": _handle_drain_collection,
@@ -176,6 +177,14 @@ def _handle_collect_climate(args: argparse.Namespace) -> int:
         args=args,
         get_settings=get_settings,
         OpenMeteoHistoricalProvider=OpenMeteoHistoricalProvider,
+        _list_organization_plants=_list_organization_plants,
+        logger=logger,
+    )
+
+
+def _handle_recalculate_analyses(args: argparse.Namespace) -> int:
+    return climate._handle_recalculate_analyses(
+        args=args,
         _list_organization_plants=_list_organization_plants,
         logger=logger,
     )
