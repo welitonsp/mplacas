@@ -19,6 +19,9 @@
 # código de terceiros — não enxergam a URL do banco, o token do bot nem a senha
 # da NEPViewer. Esquecer o bloco num passo novo falha alto e na hora.
 name: operational-jobs
+# O nome identifica o ciclo automático para a trava contra rodada dupla
+# (job guard). Reprocessamento manual leva a data no nome.
+run-name: ${{ inputs.target_date && format('ciclo {0}', inputs.target_date) || 'ciclo diário' }}
 
 on:
   schedule:
@@ -45,7 +48,79 @@ permissions:
   contents: read
 
 jobs:
+  # O ciclo tem dois disparos: o gatilho externo pontual das 06:07 (Cloudflare,
+  # via workflow_dispatch) e esta agenda do GitHub, que fica de reserva e
+  # costuma atrasar horas. O resumo do Telegram não tem deduplicação, então a
+  # segunda rodada do mesmo dia local encerra aqui sem tocar no banco.
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      # Sem checkout de propósito: a trava não toca no banco nem no código.
+      # Regras:
+      #   - Data alvo manual (TARGET_DATE) nunca é bloqueada.
+      #   - Só conta rodada concluída com sucesso do ciclo automático (run-name
+      #     "ciclo diário"), criada desde a meia-noite local, e que não seja esta.
+      #   - Na dúvida (API fora, resposta estranha) roda: um resumo repetido
+      #     custa menos que perder a telemetria do dia.
+      - name: O ciclo de hoje já rodou?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_DATE: ${{ inputs.target_date || '' }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          OPERATION_TZ: America/Sao_Paulo
+        run: |
+          set -euo pipefail
+          : "${GITHUB_OUTPUT:?GITHUB_OUTPUT ausente}"
+          saida() {
+            echo "skip=$1" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          if [[ -n "${TARGET_DATE:-}" ]]; then
+            echo "Data alvo manual ${TARGET_DATE}; a trava não se aplica."
+            saida false
+          fi
+
+          : "${REPO:?REPO ausente}"
+          : "${RUN_ID:?RUN_ID ausente}"
+          zona="${OPERATION_TZ:-America/Sao_Paulo}"
+
+          hoje=$(TZ="$zona" date +%F)
+          meia_noite=$(TZ="$zona" date -d "${hoje} 00:00" +%s)
+          inicio=$(date -u -d "@${meia_noite}" +%Y-%m-%dT%H:%M:%SZ)
+
+          if ! anteriores=$(gh api "repos/${REPO}/actions/workflows/operational-jobs.yml/runs?status=success&created=>=${inicio}&per_page=50" \
+                --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and .display_title == \"ciclo diário\")] | length" 2>&1); then
+            echo "::warning::Não foi possível consultar as rodadas de hoje; o ciclo roda mesmo assim. ${anteriores}"
+            saida false
+          fi
+
+          if [[ ! "$anteriores" =~ ^[0-9]+$ ]]; then
+            echo "::warning::Resposta inesperada ao consultar as rodadas de hoje (${anteriores}); o ciclo roda mesmo assim."
+            saida false
+          fi
+
+          if (( anteriores > 0 )); then
+            echo "O ciclo de ${hoje} já rodou com sucesso; esta rodada encerra sem fazer nada."
+            saida true
+          fi
+
+          echo "Nenhum ciclo bem-sucedido em ${hoje} desde ${inicio}; o ciclo roda."
+          saida false
+
   daily-cycle:
+    needs: guard
+    # Falha da trava não pode custar a telemetria do dia: só pula quando ela
+    # afirma que o ciclo de hoje já rodou.
+    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
