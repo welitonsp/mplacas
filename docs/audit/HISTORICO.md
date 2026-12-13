@@ -61,3 +61,5 @@
 13/12/2026 (00h20): #406 mesclado (`c6f5800`): pins dos jobs de produção em `72441aa`, então a próxima execução agendada do `daily-pipeline` grava a primeira previsão guardada. INT-002: a taxonomia de perdas passou a usar a AC comprovada (DQ-003) vigente no dia quando ela cobre todos os inversores em operação; sem essa cobertura vale a AC cadastrada e nenhum registro muda. Sem DDL. Itens 3 a 5 das pendências (já em produção) consolidados.
 
 13/12/2026 (00h10): #407 mesclado (`4d86af5`) e publicado no Render (`dep-dcf0o0t6e07s73b5hih0`), sem erros nos logs. Sem DDL. Pins avançados para `4d86af5`.
+
+13/12/2026 (09h40): dono aprovou o plano do disparo pontual do ciclo diário ("Pode seguir"). O GitHub vem iniciando a agenda das 06:07 entre 14h e 23h. Primeira parte: trava contra rodada dupla no `operational-jobs` (job `guard`, sem checkout e sem segredos): rodada automática encerra sem tocar no banco quando o ciclo do dia local já terminou com sucesso; data manual nunca é bloqueada e, na dúvida, o ciclo roda. Próximo: gatilho gratuito na Cloudflare chamando `workflow_dispatch` às 06:07, com chave criada pelo dono.
