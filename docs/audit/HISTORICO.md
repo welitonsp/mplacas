@@ -55,3 +55,5 @@
 12/12/2026 (23h30): dono aprovou por escrito o cartão "Próxima fatura" ("Aprovo o quadro") para o commit `00b7e25`; rótulo `visual-change-approved` aplicado em nome dele. #404 mesclado (`bd7d85b`) e frontend publicado (execução 49056770398), verificações do site aprovadas. Só frontend: sem deploy do backend nem pins.
 
 12/12/2026 (23h40): dono respondeu "Sim, pode criar" à tabela das previsões. INT-014, etapa 6: tabela `next_bill_forecast_snapshots` (migração aditiva `20261213_0059`, RLS por usina) e passo no `daily-pipeline` que grava a previsão do dia uma vez, sem reescrever; falha no passo não derruba o job.
+
+12/12/2026 (23h55): #405 mesclado (`72441aa`), CI verde e revisão do Codex sem achados. Tabela criada em produção pelo workflow `migrate` (execução 49058641229) e depois deploy no Render (`dep-dcf0hdmtlv9c73bvu6g0`), sem erros nos logs. Pins avançados para `72441aa`: a próxima rodada agendada do `daily-pipeline` grava a primeira previsão guardada.

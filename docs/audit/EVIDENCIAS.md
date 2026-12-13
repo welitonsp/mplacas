@@ -76,6 +76,18 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | Perdas | Classificação regravada em todos os dias do intervalo |
 | Alertas | Nenhum: o workflow não tem segredos do Telegram e não chama o envio |
 
+## Migração 0059 e deploy do backend em produção (12/12/2026, 23h55)
+
+| Verificação | Resultado |
+|---|---|
+| Autorização | Dono, no chat, 12/12/2026 23h36: "Sim, pode criar" (tabela das previsões da fatura) |
+| PR | #405 (INT-014, etapa 6), squash `72441aa`; 13 verificações verdes; revisão do Codex sem achados |
+| Migração | Workflow `migrate`, execução 49058641229, sucesso (`cloud_job_migration_completed`); só cria `next_bill_forecast_snapshots` (`20261213_0059`), nada existente muda |
+| Ordem | Migração antes do deploy; o serviço web não lê nem grava a tabela nova |
+| Deploy | `dep-dcf0hdmtlv9c73bvu6g0`, commit `72441aa` (main), status `live` |
+| Inicialização | Log do Render: `Application startup complete` 02:54:27 UTC; nenhum log de erro nem aviso desde o deploy |
+| Pins | Seis workflows de produção e o contrato avançados de `5746e2e` para `72441aa`: o `daily-pipeline` passa a gravar a previsão do dia |
+
 ## Publicação do frontend após #404 (12/12/2026, 23h30)
 
 | Verificação | Resultado |
