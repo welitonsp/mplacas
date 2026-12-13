@@ -246,6 +246,46 @@ class MeterReading(Base):
     )
 
 
+class NextBillForecastSnapshot(Base):
+    """Previsão da próxima fatura guardada pelo job diário (INT-014, etapa 6).
+
+    Uma linha por usina e dia, nunca reescrita: a primeira gravação do dia
+    vale. Serve para comparar, quando a fatura chegar, o que foi previsto com
+    o que veio (ADR-104).
+    """
+
+    __tablename__ = "next_bill_forecast_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "plant_id", "forecast_date", name="uq_next_bill_forecast_snapshots_plant_date"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    plant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("plants.id", ondelete="CASCADE"), index=True
+    )
+    forecast_date: Mapped[date] = mapped_column(Date)
+    model_version: Mapped[str] = mapped_column(String(40))
+    available: Mapped[bool] = mapped_column(Boolean)
+    reference_month: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    cycle_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expected_reading_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    likely_production_kwh: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 3), nullable=True
+    )
+    likely_credit_balance_end_kwh: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 3), nullable=True
+    )
+    likely_bill_estimate_brl: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2), nullable=True
+    )
+    payload: Mapped[dict[str, object]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class DailyEnergyVersion(Base):
     __tablename__ = "daily_energy_versions"
 

@@ -171,6 +171,7 @@ async def test_migrated_schema_serves_real_readiness_contract(
         "seasonal_pv_baseline_results",
         "daily_pv_loss_assessments",
         "device_capacity_evidence",
+        "next_bill_forecast_snapshots",
     }.issubset(tables)
 
     monkeypatch.setattr(main_module, "SessionFactory", postgres_factory)

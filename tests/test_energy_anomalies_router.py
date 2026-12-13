@@ -30,6 +30,7 @@ import mplacas.db.session as db_session
 import mplacas.intelligence.router as anomalies_router
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.core.config import get_settings
+from mplacas.core.plant_time import plant_local_today
 from mplacas.core.jwt import encode_access_token
 from mplacas.core.security import OperationsRole
 from mplacas.db.base import Base
@@ -192,7 +193,7 @@ def resolvable_plant(monkeypatch):
 
     org_id = uuid.uuid4()
     plant_id = uuid.uuid4()
-    today = date.today()
+    today = plant_local_today(None)
     asyncio.run(
         _seed_plant_with_resolvable_expectation(
             factory, organization_id=org_id, plant_id=plant_id, today=today
@@ -253,9 +254,9 @@ def test_yield_fields_computed_end_to_end_when_irradiation_is_available(monkeypa
     org_id = uuid.uuid4()
     plant_id = uuid.uuid4()
     # `analyze_recent_persisted_anomalies` is called by the router without an
-    # explicit `end_date`, so it defaults to `date.today()` (see
-    # `resolvable_plant`'s own `today = date.today()` for the same reason).
-    day_b = date.today()
+    # explicit `end_date`, so it defaults to the plant's local day (see
+    # `resolvable_plant`'s own `today` for the same reason; E-10).
+    day_b = plant_local_today(None)
     day_a = day_b - timedelta(days=1)
 
     async def _seed_plant_with_irradiation() -> None:
@@ -347,7 +348,7 @@ def test_zero_production_day_with_sun_gets_a_defined_yield_end_to_end(monkeypatc
 
     org_id = uuid.uuid4()
     plant_id = uuid.uuid4()
-    day_b = date.today()
+    day_b = plant_local_today(None)
     day_a = day_b - timedelta(days=1)
 
     async def _seed_plant_with_an_outage_day() -> None:
@@ -431,7 +432,7 @@ def test_temperature_mean_c_serialized_per_day_end_to_end(monkeypatch) -> None:
 
     org_id = uuid.uuid4()
     plant_id = uuid.uuid4()
-    day_b = date.today()
+    day_b = plant_local_today(None)
     day_a = day_b - timedelta(days=1)
 
     async def _seed_plant_with_temperature() -> None:
@@ -573,7 +574,7 @@ def test_200_with_null_level_when_production_exists_but_no_expectation_available
 
     org_id = uuid.uuid4()
     plant_id = uuid.uuid4()
-    today = date.today()
+    today = plant_local_today(None)
 
     async def _seed_plant_without_baseline() -> None:
         async with factory() as session:

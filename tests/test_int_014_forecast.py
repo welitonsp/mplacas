@@ -677,3 +677,66 @@ def test_weather_fetcher_respects_egress_allowlist(monkeypatch) -> None:
     get_settings.cache_clear()
     assert forecast_router.weather_fetcher() is None
     get_settings.cache_clear()
+
+
+# --- Etapa 6: previsão guardada pelo job diário --------------------------------
+
+
+async def test_snapshot_is_recorded_once_per_day(session: AsyncSession) -> None:
+    from mplacas.db.models import NextBillForecastSnapshot
+    from mplacas.intelligence.forecast_snapshot import record_next_bill_forecast
+
+    plant = await _plant(session)
+
+    assert await record_next_bill_forecast(
+        session, plant_id=plant.id, today=TODAY, weather=_weather
+    )
+    await session.commit()
+    row = (await session.scalars(select(NextBillForecastSnapshot))).one()
+    assert row.plant_id == plant.id
+    assert row.forecast_date == TODAY
+    assert row.available is True
+    assert row.reference_month == "2026-07"
+    assert row.expected_reading_date == date(2026, 7, 31)
+    assert row.likely_production_kwh == D("417.000")
+    assert row.likely_bill_estimate_brl is not None
+    assert row.payload["scenarios"]["likely"]["production_kwh"] == "417.000"
+    assert row.payload["nature"] == "ESTIMATED"
+
+    # Segunda gravação no mesmo dia não reescreve a primeira.
+    async def other(latitude: float, longitude: float) -> dict[date, Decimal]:
+        return {TODAY + timedelta(days=i): D("1") for i in range(16)}
+
+    clear_forecast_cache()
+    assert not await record_next_bill_forecast(
+        session, plant_id=plant.id, today=TODAY, weather=other
+    )
+    await session.commit()
+    rows = (await session.scalars(select(NextBillForecastSnapshot))).all()
+    assert len(rows) == 1
+    assert rows[0].likely_production_kwh == D("417.000")
+
+    # Outro dia vira outra linha.
+    assert await record_next_bill_forecast(
+        session, plant_id=plant.id, today=TODAY + timedelta(days=1), weather=_weather
+    )
+    await session.commit()
+    assert await session.scalar(select(func.count(NextBillForecastSnapshot.id))) == 2
+
+
+async def test_snapshot_keeps_unavailable_forecast(session: AsyncSession) -> None:
+    from mplacas.db.models import NextBillForecastSnapshot
+    from mplacas.intelligence.forecast_snapshot import record_next_bill_forecast
+
+    empty = Plant(name="Sem faturas")
+    session.add(empty)
+    await session.commit()
+
+    assert await record_next_bill_forecast(
+        session, plant_id=empty.id, today=TODAY, weather=None
+    )
+    await session.commit()
+    row = (await session.scalars(select(NextBillForecastSnapshot))).one()
+    assert row.available is False
+    assert row.likely_production_kwh is None
+    assert row.payload["unavailable_reasons"] == ["INSUFFICIENT_BILLS"]
