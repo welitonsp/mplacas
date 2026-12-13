@@ -28,6 +28,14 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # O Worker é um segundo agendador: sem a trava do job `guard`, a agenda
+      # atrasada do GitHub repetiria o ciclo no mesmo dia.
+      - name: Exigir a trava contra rodada dupla
+        run: |
+          grep -Eq '^  guard:' .github/workflows/operational-jobs.yml \
+            && grep -Eq '^    needs: guard$' .github/workflows/operational-jobs.yml \
+            || { echo "operational-jobs.yml sem o job guard: publicação bloqueada" >&2; exit 1; }
+
       # Reaproveita o wrangler já travado no lock do frontend.
       - name: Install wrangler
         working-directory: frontend

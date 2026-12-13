@@ -124,3 +124,28 @@ def test_deploy_workflow_is_manual_main_only_and_never_touches_the_dispatch_toke
     )
     assert "secrets.MPLACAS_DATABASE_URL" not in text
     assert "wrangler deploy --config ../infra/cloudflare/disparo-ciclo-diario/wrangler.toml" in text
+
+
+def test_daily_cycle_guard_is_wired_before_the_worker_can_be_enabled() -> None:
+    """O Worker vira um segundo agendador; sem a trava, o GitHub repetiria o ciclo."""
+    import yaml
+
+    workflow = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "operational-jobs.yml").read_text(encoding="utf-8")
+    )
+    jobs = workflow["jobs"]
+    assert "guard" in jobs
+    assert jobs["daily-cycle"]["needs"] == "guard"
+    assert "needs.guard.outputs.skip != 'true'" in jobs["daily-cycle"]["if"]
+
+
+def test_deploy_workflow_blocks_publication_without_the_guard() -> None:
+    import re
+
+    text = (ROOT / ".github" / "workflows" / "deploy-daily-trigger.yml").read_text(encoding="utf-8")
+    assert "Exigir a trava contra rodada dupla" in text
+    workflows = ROOT / ".github" / "workflows"
+    operational = (workflows / "operational-jobs.yml").read_text(encoding="utf-8")
+    # Os mesmos padrões do passo de publicação precisam casar com o workflow atual.
+    assert re.search(r"^  guard:", operational, re.M)
+    assert re.search(r"^    needs: guard$", operational, re.M)
