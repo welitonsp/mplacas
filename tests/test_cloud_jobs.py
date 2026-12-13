@@ -852,3 +852,87 @@ def test_daily_pipeline_cli_exits_non_zero_on_partial_failure(monkeypatch) -> No
     monkeypatch.setattr(cloud_jobs, "run_daily_pipeline", failing_run)
 
     assert main(["daily-pipeline"]) == 1
+
+
+def _patch_daily_pipeline_plant(monkeypatch, plant_id) -> FakeSession:
+    session = FakeSession()
+
+    async def fake_runtime(*args, **kwargs):
+        return SimpleNamespace()
+
+    async def fake_list_plants(_organization_id):
+        return [(plant_id, "Usina Caldas")]
+
+    monkeypatch.setattr(cloud_jobs, "SessionFactory", lambda: session)
+    monkeypatch.setattr(cloud_jobs, "run_ledger_backed_daily_pipeline", fake_runtime)
+    monkeypatch.setattr(cloud_jobs, "_list_organization_plants", fake_list_plants)
+    monkeypatch.setattr(
+        cloud_jobs,
+        "resolve_expected_daily_production",
+        _fake_expected_production_resolver({plant_id: Decimal("12.5")}),
+    )
+    return session
+
+
+def test_daily_pipeline_records_next_bill_forecast_for_today(monkeypatch) -> None:
+    plant_id = uuid.UUID("00000000-0000-0000-0000-000000000041")
+    _set_daily_pipeline_env(monkeypatch)
+    _patch_daily_pipeline_plant(monkeypatch, plant_id)
+    calls: list[dict[str, object]] = []
+
+    async def fake_record(session, **kwargs):
+        calls.append(kwargs)
+        return True
+
+    monkeypatch.setattr(cloud_jobs, "_record_next_bill_forecast", fake_record)
+    cloud_jobs.asyncio.run(
+        cloud_jobs.run_daily_pipeline(
+            target_date=None, now=datetime.fromisoformat("2026-07-13T00:30:00-03:00")
+        )
+    )
+
+    # Análise de ontem; previsão com a data de hoje.
+    assert calls == [{"plant_id": plant_id, "today": date(2026, 7, 13)}]
+    get_settings.cache_clear()
+
+
+def test_daily_pipeline_skips_forecast_when_reprocessing_a_date(monkeypatch) -> None:
+    plant_id = uuid.UUID("00000000-0000-0000-0000-000000000042")
+    _set_daily_pipeline_env(monkeypatch)
+    _patch_daily_pipeline_plant(monkeypatch, plant_id)
+    calls: list[object] = []
+
+    async def fake_record(session, **kwargs):
+        calls.append(kwargs)
+        return True
+
+    monkeypatch.setattr(cloud_jobs, "_record_next_bill_forecast", fake_record)
+    cloud_jobs.asyncio.run(
+        cloud_jobs.run_daily_pipeline(
+            target_date="2026-07-10", now=datetime.fromisoformat("2026-07-13T00:30:00-03:00")
+        )
+    )
+
+    assert calls == []
+    get_settings.cache_clear()
+
+
+def test_daily_pipeline_forecast_failure_does_not_fail_job(monkeypatch, caplog) -> None:
+    plant_id = uuid.UUID("00000000-0000-0000-0000-000000000043")
+    _set_daily_pipeline_env(monkeypatch)
+    session = _patch_daily_pipeline_plant(monkeypatch, plant_id)
+
+    async def broken_record(session, **kwargs):
+        raise RuntimeError("weather down")
+
+    monkeypatch.setattr(cloud_jobs, "_record_next_bill_forecast", broken_record)
+    with caplog.at_level("WARNING"):
+        cloud_jobs.asyncio.run(
+            cloud_jobs.run_daily_pipeline(
+                target_date=None, now=datetime.fromisoformat("2026-07-13T00:30:00-03:00")
+            )
+        )
+
+    assert session.committed is True
+    assert "cloud_job_next_bill_forecast_failed" in caplog.text
+    get_settings.cache_clear()

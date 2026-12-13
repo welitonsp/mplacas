@@ -24,7 +24,8 @@ from mplacas.collection import db_models as _collection  # noqa: F401
 from mplacas.credentials.db_models import ApiCredentialRecord, OperationalUserRecord
 from mplacas.db.base import Base
 from mplacas.db.models import (
-    DailyEnergy, DailyEnergyVersion, Device, DeviceCapacityEvidence, MeterReading, Plant,
+    DailyEnergy, DailyEnergyVersion, Device, DeviceCapacityEvidence, MeterReading,
+    NextBillForecastSnapshot, Plant,
 )
 from mplacas.events import db_models as _events  # noqa: F401
 from mplacas.operations import models as _operations  # noqa: F401
@@ -151,6 +152,15 @@ async def _seed_plant(
             reading_date=dt.date(2026, 1, 1),
             total_kwh=Decimal("5"),
             source="x",
+        )
+    )
+    session.add(
+        NextBillForecastSnapshot(
+            plant_id=plant_id,
+            forecast_date=dt.date(2026, 1, 1),
+            model_version="x",
+            available=False,
+            payload={},
         )
     )
     session.add(

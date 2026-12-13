@@ -34,7 +34,13 @@ from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.collection.db_models import CollectionTaskRecord
 from mplacas.credentials.db_models import ApiCredentialRecord, OperationalUserRecord
 from mplacas.db.models import (
-    DailyEnergy, DailyEnergyVersion, Device, DeviceCapacityEvidence, MeterReading, Plant,
+    DailyEnergy,
+    DailyEnergyVersion,
+    Device,
+    DeviceCapacityEvidence,
+    MeterReading,
+    NextBillForecastSnapshot,
+    Plant,
 )
 from mplacas.events.db_models import OutboxEventRecord
 from mplacas.orchestration.db_models import PipelineExecutionRecord
@@ -110,6 +116,11 @@ CATEGORIES: tuple[_Category, ...] = (
         ),
     ),
     _Category("meter_readings", _table(MeterReading), _by_plant(MeterReading)),
+    _Category(
+        "next_bill_forecast_snapshots",
+        _table(NextBillForecastSnapshot),
+        _by_plant(NextBillForecastSnapshot),
+    ),
     # RESTRICT para utility_bills: relatório antes da fatura.
     _Category(
         "monthly_report_snapshots",

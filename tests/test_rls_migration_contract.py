@@ -36,6 +36,10 @@ LATER_RLS_MIGRATIONS = {
     / "versions"
     / "20261029_0051_add_provider_accounts.py",
     "meter_readings": ROOT / "migrations" / "versions" / "20261102_0054_add_meter_readings.py",
+    "next_bill_forecast_snapshots": ROOT
+    / "migrations"
+    / "versions"
+    / "20261213_0059_next_bill_forecast_snapshots.py",
     "provider_plant_claims": ROOT
     / "migrations"
     / "versions"

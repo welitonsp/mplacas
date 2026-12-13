@@ -89,3 +89,21 @@ não há regra e o valor fica indisponível (`WIRE_B_TRANSITION_UNKNOWN`).
   PR separado com migração aditiva).
 - `cycle_service.load_window_readings` foi extraído de `load_cycle_inputs` sem mudar o que
   ele lê; a impressão dos insumos do ciclo continua igual.
+
+## Adendo de 12/12/2026: previsões guardadas (etapa 6)
+
+- Tabela nova `next_bill_forecast_snapshots` (migração `20261213_0059`, só acrescenta), uma
+  linha por usina e dia, com o resumo do cenário provável (produção, créditos ao fim do ciclo,
+  conta estimada) e a resposta inteira da rota em `payload`. RLS forçado com a política por
+  usina, como `meter_readings`. Autorizada pelo dono em 12/12/2026 ("Sim, pode criar").
+- Linhas nunca reescritas: a primeira gravação do dia vale (`ON CONFLICT DO NOTHING`).
+  Previsão indisponível também é guardada, com os motivos, para mostrar desde quando a
+  usina tem previsão.
+- O job `daily-pipeline` grava a previsão de hoje para cada usina, em sessão própria, depois
+  da análise de ontem. Só a rodada agendada grava: um reprocessamento com `--target-date`
+  não grava, porque usaria os dados de hoje sob a data de outro dia. Falha neste passo vai
+  para o log (`cloud_job_next_bill_forecast_failed`) e não derruba o job.
+- Sem workflow nem horário novos. A exclusão de usinas descontinuadas (ADR-101) apaga também
+  as previsões guardadas da usina.
+- Ainda não há leitura dessas linhas: comparar o previsto com a fatura que chegar fica para
+  o backtesting (ADR-103), depois que houver ciclos completos guardados.

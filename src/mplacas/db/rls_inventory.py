@@ -37,6 +37,8 @@ RLS_TABLES: dict[str, RlsTable] = {
     "provider_accounts": RlsTable(RlsScope.PLANT, "plant_id"),
     # Criada na 20261102_0054 com a política por usina (ADR-098).
     "meter_readings": RlsTable(RlsScope.PLANT, "plant_id"),
+    # Criada na 20261213_0059 com a política por usina (INT-014, etapa 6).
+    "next_bill_forecast_snapshots": RlsTable(RlsScope.PLANT, "plant_id"),
     # Criada na 20261111_0055 com a política por usina (reserva de usina do fabricante).
     "provider_plant_claims": RlsTable(RlsScope.PLANT, "plant_id"),
     "pipeline_executions": RlsTable(RlsScope.PLANT, "plant_id"),

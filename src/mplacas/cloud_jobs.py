@@ -4,7 +4,7 @@ import argparse
 import asyncio
 import logging
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from mplacas.job_bootstrap import ensure_valid_settings
 
@@ -46,6 +46,7 @@ from mplacas.collection.catch_up import missing_collection_days
 from mplacas.core.config import get_settings
 from mplacas.db.repositories.plant import PlantRepository
 from mplacas.db.session import SessionFactory
+from sqlalchemy.ext.asyncio import AsyncSession
 from mplacas.db.session import engine as database_engine
 from mplacas.db.tenant_context import set_platform_context
 from mplacas.retention.service import RetentionService
@@ -391,6 +392,19 @@ async def run_daily_pipeline(
         run_ledger_backed_daily_pipeline=run_ledger_backed_daily_pipeline,
         _destination_ref=_destination_ref,
         logger=logger,
+        record_next_bill_forecast=_record_next_bill_forecast,
+    )
+
+
+async def _record_next_bill_forecast(
+    session: AsyncSession, *, plant_id: uuid.UUID, today: date
+) -> bool:
+    """Previsão da próxima fatura do dia, guardada pelo job (INT-014, etapa 6)."""
+    from mplacas.intelligence.forecast_router import weather_fetcher
+    from mplacas.intelligence.forecast_snapshot import record_next_bill_forecast
+
+    return await record_next_bill_forecast(
+        session, plant_id=plant_id, today=today, weather=weather_fetcher()
     )
 
 

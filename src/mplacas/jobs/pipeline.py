@@ -141,6 +141,7 @@ async def run_daily_pipeline(
     run_ledger_backed_daily_pipeline: Callable[..., Awaitable[Any]],
     _destination_ref: Callable[[str], str],
     logger: logging.Logger,
+    record_next_bill_forecast: Callable[..., Awaitable[Any]] | None = None,
 ) -> None:
     """Run the ledger-backed daily pipeline for every plant of the default org.
 
@@ -193,6 +194,14 @@ async def run_daily_pipeline(
     if not plants:
         raise OperatorError("no plants found for the default organization")
 
+    # INT-014, etapa 6: só a rodada agendada guarda a previsão do dia. Uma
+    # rodada com data escolhida (reprocessamento) usaria os dados de hoje sob
+    # a data de outro dia.
+    forecast_today = (
+        resolved_date + timedelta(days=1)
+        if target_date is None and record_next_bill_forecast is not None
+        else None
+    )
     failures: list[str] = []
     for plant_id, _plant_name, is_owner_plant in plants:
         logger.info(
@@ -276,7 +285,58 @@ async def run_daily_pipeline(
             )
             failures.append(f"plant {plant_id}: {_operator_reason(exc)}")
 
+        if forecast_today is not None and record_next_bill_forecast is not None:
+            await _record_forecast_snapshot(
+                plant_id=plant_id,
+                today=forecast_today,
+                SessionFactory=SessionFactory,
+                set_platform_context=set_platform_context,
+                record_next_bill_forecast=record_next_bill_forecast,
+                logger=logger,
+            )
+
     if failures:
         raise OperatorError(
             "daily pipeline failed for plant(s): " + "; ".join(failures)
         )
+
+
+async def _record_forecast_snapshot(
+    *,
+    plant_id: uuid.UUID,
+    today: date,
+    SessionFactory: async_sessionmaker[AsyncSession],
+    set_platform_context: Callable[[AsyncSession], Awaitable[None]],
+    record_next_bill_forecast: Callable[..., Awaitable[Any]],
+    logger: logging.Logger,
+) -> None:
+    """Guarda a previsão da próxima fatura da usina (INT-014, etapa 6).
+
+    Passo acessório: uma falha aqui fica no log e não derruba o job nem a
+    análise do dia, que já foi gravada na sessão própria da usina.
+    """
+    try:
+        async with SessionFactory() as session:
+            await set_platform_context(session)
+            recorded = await record_next_bill_forecast(
+                session, plant_id=plant_id, today=today
+            )
+            await session.commit()
+    except Exception as exc:
+        logger.warning(
+            "cloud_job_next_bill_forecast_failed",
+            extra={
+                "plant_id": str(plant_id),
+                "forecast_date": today.isoformat(),
+                "error_code": type(exc).__name__,
+            },
+        )
+        return
+    logger.info(
+        "cloud_job_next_bill_forecast_recorded",
+        extra={
+            "plant_id": str(plant_id),
+            "forecast_date": today.isoformat(),
+            "recorded": bool(recorded),
+        },
+    )

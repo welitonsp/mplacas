@@ -76,6 +76,15 @@ Orçamento de bundle após #354: 22 categorias (react-router + App + api fundida
 | Perdas | Classificação regravada em todos os dias do intervalo |
 | Alertas | Nenhum: o workflow não tem segredos do Telegram e não chama o envio |
 
+## Publicação do frontend após #404 (12/12/2026, 23h30)
+
+| Verificação | Resultado |
+|---|---|
+| PR | #404 (cartão "Próxima fatura", INT-014 etapa 4), squash `bd7d85b` |
+| Aprovação visual | Dono, por escrito, para o commit `00b7e25`; rótulo `visual-change-approved` aplicado em nome dele; regressão visual aprovada depois do rótulo |
+| Publicação | Workflow deploy-frontend, execução 49056770398, sucesso; verificações do site aprovadas |
+| Backend | Sem mudança: sem deploy no Render nem avanço de pins |
+
 ## Deploy do backend em produção (12/12/2026, 20h30)
 
 | Verificação | Resultado |
