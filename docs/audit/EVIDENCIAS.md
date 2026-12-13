@@ -207,3 +207,9 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 | Navegador | Só preferências em `localStorage` (usina selecionada, período, tema, sinal de sessão); nenhum dado da API; usina selecionada apagada ao sair |
 | Serviços pagos | Nenhum (sem Redis) |
 
+
+## Deploy do backend após #407 (13/12/2026, 00h10)
+
+- #407 (INT-002: taxonomia de perdas usa a AC comprovada vigente no dia) mesclado como `4d86af5`, com CI verde e revisão do Codex sem achados. Sem DDL.
+- Deploy no Render `dep-dcf0o0t6e07s73b5hih0` no ar às 03h08 UTC; "Application startup complete" às 03h08min34s UTC, sem erros nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `72441aa` para `4d86af5`.
