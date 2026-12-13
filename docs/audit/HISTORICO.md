@@ -61,3 +61,5 @@
 13/12/2026 (00h20): #406 mesclado (`c6f5800`): pins dos jobs de produção em `72441aa`, então a próxima execução agendada do `daily-pipeline` grava a primeira previsão guardada. INT-002: a taxonomia de perdas passou a usar a AC comprovada (DQ-003) vigente no dia quando ela cobre todos os inversores em operação; sem essa cobertura vale a AC cadastrada e nenhum registro muda. Sem DDL. Itens 3 a 5 das pendências (já em produção) consolidados.
 
 13/12/2026 (00h10): #407 mesclado (`4d86af5`) e publicado no Render (`dep-dcf0o0t6e07s73b5hih0`), sem erros nos logs. Sem DDL. Pins avançados para `4d86af5`.
+
+13/12/2026 (10h10): Worker da Cloudflare que pede o ciclo diário às 06:07 (`infra/cloudflare/disparo-ciclo-diario`) e workflow manual `deploy-daily-trigger` para publicá-lo, sem URL pública e sem segredo no repositório. Fica ativo depois que o dono criar a chave do GitHub e guardá-la na Cloudflare.

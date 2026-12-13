@@ -1,0 +1,19 @@
+# Gatilho pontual do ciclo diário do Mplacas (plano aprovado em 13/12/2026).
+# A agenda do GitHub vem iniciando o ciclo das 06:07 entre 14h e 23h; este
+# Worker pede a execução no horário certo. A agenda do GitHub fica de reserva,
+# e o job `guard` do operational-jobs impede a segunda rodada do dia.
+name = "mplacas-disparo-ciclo-diario"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+# Sem URL pública: o Worker só reage à agenda.
+workers_dev = false
+preview_urls = false
+
+[triggers]
+# Cron do Cloudflare é sempre UTC: 09:07 UTC = 06:07 em Brasília (sem horário
+# de verão desde 2019). Minuto 7 pelo mesmo motivo do workflow.
+crons = ["7 9 * * *"]
+
+# Segredo GITHUB_DISPATCH_TOKEN: criado pelo dono, nunca versionado. Token
+# fine-grained só do repositório welitonsp/mplacas, permissão Actions: leitura
+# e escrita, validade de 1 ano.
