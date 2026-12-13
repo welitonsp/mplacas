@@ -57,3 +57,5 @@
 12/12/2026 (23h40): dono respondeu "Sim, pode criar" à tabela das previsões. INT-014, etapa 6: tabela `next_bill_forecast_snapshots` (migração aditiva `20261213_0059`, RLS por usina) e passo no `daily-pipeline` que grava a previsão do dia uma vez, sem reescrever; falha no passo não derruba o job.
 
 12/12/2026 (23h55): #405 mesclado (`72441aa`), CI verde e revisão do Codex sem achados. Tabela criada em produção pelo workflow `migrate` (execução 49058641229) e depois deploy no Render (`dep-dcf0hdmtlv9c73bvu6g0`), sem erros nos logs. Pins avançados para `72441aa`: a próxima rodada agendada do `daily-pipeline` grava a primeira previsão guardada.
+
+13/12/2026 (00h20): #406 mesclado (`c6f5800`): pins dos jobs de produção em `72441aa`, então a próxima execução agendada do `daily-pipeline` grava a primeira previsão guardada. INT-002: a taxonomia de perdas passou a usar a AC comprovada (DQ-003) vigente no dia quando ela cobre todos os inversores em operação; sem essa cobertura vale a AC cadastrada e nenhum registro muda. Sem DDL. Itens 3 a 5 das pendências (já em produção) consolidados.
