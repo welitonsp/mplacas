@@ -270,6 +270,11 @@ export async function fetchBacktest(plantId: string): Promise<Response> {
   return apiFetch(`/energy/backtest/latest?plant_id=${encodeURIComponent(plantId)}`)
 }
 
+// Previsão da próxima fatura (INT-014, ADR-104): estimativa em kWh e créditos.
+export async function fetchNextBillForecast(plantId: string): Promise<Response> {
+  return apiFetch(`/energy/forecast/latest?plant_id=${encodeURIComponent(plantId)}`)
+}
+
 export async function fetchExpansionAssessment(plantId: string): Promise<Response> {
   return apiFetch(`/energy/expansion/latest?plant_id=${encodeURIComponent(plantId)}`)
 }

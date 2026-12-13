@@ -48,4 +48,6 @@
 
 12/12/2026 (20h40): dono pediu "Tome as decisões conforme as melhores práticas" sobre o plano do INT-014. Implementada a previsão da próxima fatura (ADR-104): motor puro com três cenários, previsão do tempo de 16 dias do Open-Meteo (gratuita, citada na resposta) e rota de leitura `GET /energy/forecast/latest`. Sem DDL, sem escrita e sem job novo.
 
+12/12/2026 (20h45): dono pediu "E continuemos com as melhorias". Cartão "Próxima fatura" na aba Dinheiro (INT-014, etapa 4): geração prevista, créditos ao fim do ciclo e conta estimada (sempre "estimativa"), com faixa entre o cenário pessimista e o otimista, avisos e a fonte da previsão do tempo (Open-Meteo, CC BY 4.0). Chunk próprio com teto de 4 kB; nenhum teto existente alterado. Espera a aprovação visual do dono.
+
 12/12/2026 (20h30): #402 (previsão da próxima fatura, ADR-104) mesclado e publicado no Render (`dep-dcetgqtg1s2s738mmnng`, `5746e2e`). Sem DDL; sem erro nem 5xx nos logs. Pins avançados.

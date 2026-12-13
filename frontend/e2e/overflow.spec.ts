@@ -27,6 +27,7 @@ import {
 import { investorAvailablePayload } from '../src/test/investorFixtures'
 import { expansionAvailablePayload } from '../src/test/expansionFixtures'
 import { backtestAvailablePayload } from '../src/test/backtestFixtures'
+import { forecastAvailablePayload } from '../src/test/forecastFixtures'
 
 const MODULOS = ['Início', 'Energia', 'Dinheiro', 'Minha usina'] as const
 
@@ -65,6 +66,7 @@ test.describe('layout não rola de lado', () => {
       ['**/energy/investor/latest*', investorAvailablePayload],
       ['**/energy/expansion/latest*', expansionAvailablePayload],
     ['**/energy/backtest/latest*', backtestAvailablePayload],
+    ['**/energy/forecast/latest*', forecastAvailablePayload],
     ['**/device-operating-periods', [{ device_id: 'device-1', active_from: '2025-09-01', retired_on: null }]],
     [
       '**/devices/*/capacity-evidence',

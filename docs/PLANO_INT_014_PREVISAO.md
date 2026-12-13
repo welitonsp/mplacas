@@ -1,8 +1,9 @@
 # Plano — Previsão de injeção, consumo e saldo de créditos (INT-014)
 
-Status: **etapas 1 a 3 implementadas** (ADR-104, 12/12/2026). O dono pediu "Tome as decisões
-conforme as melhores práticas": as decisões abaixo foram tomadas assim. A tela (etapa 4) vem em
-seguida; a etapa 6 vem em PR separado; a etapa 5 espera a medida de acerto.
+Status: **etapas 1 a 4 implementadas** (ADR-104, 12/12/2026). O dono pediu "Tome as decisões
+conforme as melhores práticas": as decisões abaixo foram tomadas assim. A tela (etapa 4, cartão
+"Próxima fatura" na aba Dinheiro, citando o Open-Meteo) espera a aprovação visual do dono; a etapa 6
+vem em PR separado; a etapa 5 espera a medida de acerto.
 
 ## O que falta hoje
 
