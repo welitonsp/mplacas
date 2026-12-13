@@ -63,3 +63,5 @@
 13/12/2026 (00h10): #407 mesclado (`4d86af5`) e publicado no Render (`dep-dcf0o0t6e07s73b5hih0`), sem erros nos logs. Sem DDL. Pins avançados para `4d86af5`.
 
 13/12/2026 (09h40): dono aprovou o plano do disparo pontual do ciclo diário ("Pode seguir"). O GitHub vem iniciando a agenda das 06:07 entre 14h e 23h. Primeira parte: trava contra rodada dupla no `operational-jobs` (job `guard`, sem checkout e sem segredos): rodada automática encerra sem tocar no banco quando o ciclo do dia local já terminou com sucesso; data manual nunca é bloqueada e, na dúvida, o ciclo roda. Próximo: gatilho gratuito na Cloudflare chamando `workflow_dispatch` às 06:07, com chave criada pelo dono.
+
+13/12/2026 (10h10): Worker da Cloudflare que pede o ciclo diário às 06:07 (`infra/cloudflare/disparo-ciclo-diario`) e workflow manual `deploy-daily-trigger` para publicá-lo, sem URL pública e sem segredo no repositório. Fica ativo depois que o dono criar a chave do GitHub e guardá-la na Cloudflare.

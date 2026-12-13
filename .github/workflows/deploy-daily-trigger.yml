@@ -1,0 +1,50 @@
+name: Deploy Cloudflare Worker (ciclo diário)
+
+# Publica o Worker que pede o ciclo diário às 06:07 (infra/cloudflare/
+# disparo-ciclo-diario). Só manual: o Worker muda raramente e a publicação
+# não deve acontecer sem o dono saber. O segredo GITHUB_DISPATCH_TOKEN fica
+# só no painel da Cloudflare; este workflow não o lê nem o envia.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-daily-trigger
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # O Worker é um segundo agendador: sem a trava do job `guard`, a agenda
+      # atrasada do GitHub repetiria o ciclo no mesmo dia.
+      - name: Exigir a trava contra rodada dupla
+        run: |
+          grep -Eq '^  guard:' .github/workflows/operational-jobs.yml \
+            && grep -Eq '^    needs: guard$' .github/workflows/operational-jobs.yml \
+            || { echo "operational-jobs.yml sem o job guard: publicação bloqueada" >&2; exit 1; }
+
+      # Reaproveita o wrangler já travado no lock do frontend.
+      - name: Install wrangler
+        working-directory: frontend
+        run: npm ci
+
+      - name: Deploy Worker
+        working-directory: frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: npx wrangler deploy --config ../infra/cloudflare/disparo-ciclo-diario/wrangler.toml
