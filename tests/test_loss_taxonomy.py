@@ -10,11 +10,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.db.base import Base
-from mplacas.db.models import Plant
+from mplacas.db.models import Device, DeviceCapacityEvidence, Plant
 from mplacas.organizations.db_models import DEFAULT_ORGANIZATION_ID, OrganizationRecord
 from mplacas.photovoltaic.db_models import (
     DailyPvLossAssessmentRecord,
     DailyPvPerformanceRecord,
+    SeasonalPvBaselineRecord,
 )
 from mplacas.photovoltaic.loss_taxonomy import (
     EvidenceLevel,
@@ -29,6 +30,7 @@ from mplacas.photovoltaic.loss_taxonomy_service import (
 )
 from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
 from mplacas.photovoltaic.poa import MODEL_VERSION as SOLAR_MODEL_VERSION
+from mplacas.photovoltaic.seasonal_baseline import BASELINE_MODEL_VERSION
 
 
 def _input(**overrides) -> DailyLossTaxonomyInput:
@@ -409,3 +411,120 @@ async def test_taxonomy_ignores_performance_of_an_older_solar_model() -> None:
         )
         assert skipped.skip_reason == "performance result unavailable"
     await engine.dispose()
+
+
+_BASELINE_REQUIRED = {
+    "performance_model_version": PERFORMANCE_MODEL_VERSION,
+    "metric_nature": "TEST",
+    "clear_sky_index_nature": "TEST",
+    "season_key": "JJA",
+    "reference_start_date": date(2025, 6, 1),
+    "reference_end_date": date(2025, 8, 31),
+    "baseline_sample_count": 60,
+    "baseline_excluded_count": 0,
+    "comparison_start_date": date(2026, 7, 1),
+    "comparison_sample_count": 30,
+    "clear_sky_poa_p90_kwh_m2": Decimal("6.3"),
+    "baseline_median_performance_ratio": Decimal("0.72"),
+    "baseline_mad": Decimal("0.02"),
+    "baseline_q10": Decimal("0.68"),
+    "baseline_q90": Decimal("0.76"),
+    "comparison_median_performance_ratio": Decimal("0.72"),
+    "degradation_percent": Decimal("0"),
+    "degradation_status": "STABLE",
+    "quality_flags": [],
+    "assumptions_json": {},
+}
+
+
+async def _clipping_with_evidence(
+    *, evidence_kw: list[str | None], plant_ac: str = "9"
+) -> tuple[str, dict[str, str]]:
+    """Dia claro com DC 10 kWp; um inversor por item de ``evidence_kw``."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    target = date(2026, 7, 30)
+    async with factory() as session:
+        session.add(
+            OrganizationRecord(
+                id=DEFAULT_ORGANIZATION_ID, name="Default", slug="default-ac-evidence", active=True
+            )
+        )
+        plant = Plant(name="AC plant", ac_capacity_kw=Decimal(plant_ac))
+        session.add(plant)
+        await session.flush()
+        for index, max_ac in enumerate(evidence_kw):
+            device = Device(plant_id=plant.id, serial_number=f"INV-{index}")
+            session.add(device)
+            await session.flush()
+            if max_ac is not None:
+                session.add(
+                    DeviceCapacityEvidence(
+                        device_id=device.id,
+                        valid_from=target - timedelta(days=10),
+                        valid_until=target + timedelta(days=1),
+                        max_ac_output_kw=Decimal(max_ac),
+                        timezone="America/Sao_Paulo",
+                        evidence_ref="datasheet",
+                    )
+                )
+        session.add(_performance(plant.id, target))
+        session.add(
+            SeasonalPvBaselineRecord(
+                plant_id=plant.id,
+                observation_date=target,
+                baseline_model_version=BASELINE_MODEL_VERSION,
+                target_clear_sky_index=Decimal("0.95"),
+                **_BASELINE_REQUIRED,
+            )
+        )
+        await session.flush()
+        await classify_and_persist_daily_losses(
+            session, plant_id=plant.id, observation_date=target
+        )
+        record = await session.scalar(
+            select(DailyPvLossAssessmentRecord).where(
+                DailyPvLossAssessmentRecord.category == "CLIPPING"
+            )
+        )
+        assert record is not None
+        result = (record.evidence_level, dict(record.assumptions_json))
+    await engine.dispose()
+    return result
+
+
+@pytest.mark.asyncio
+async def test_clipping_uses_the_ac_proven_for_that_day() -> None:
+    # AC atual 9 kW (DC/AC 1,11, sem risco); no dia valia a evidência de 8 kW (1,25).
+    level, assumptions = await _clipping_with_evidence(evidence_kw=["8"])
+    assert level == "POSSIBLE"
+    assert assumptions["ac_capacity_source"] == "DQ003_CAPACITY_EVIDENCE"
+
+
+@pytest.mark.asyncio
+async def test_evidence_of_every_inverter_is_summed() -> None:
+    level, assumptions = await _clipping_with_evidence(evidence_kw=["4", "4"])
+    assert level == "POSSIBLE"
+    assert assumptions["ac_capacity_source"] == "DQ003_CAPACITY_EVIDENCE"
+
+
+@pytest.mark.asyncio
+async def test_partial_evidence_falls_back_to_the_registered_ac() -> None:
+    # Somar só um inversor daria 4 kW e uma razão DC/AC falsa de 2,5.
+    level, assumptions = await _clipping_with_evidence(evidence_kw=["4", None])
+    assert level == "NOT_DETECTED"
+    assert "ac_capacity_source" not in assumptions
+
+
+@pytest.mark.asyncio
+async def test_without_evidence_the_assumptions_stay_as_before() -> None:
+    level, assumptions = await _clipping_with_evidence(evidence_kw=[None])
+    assert level == "NOT_DETECTED"
+    assert assumptions == {
+        "input_granularity": "DAILY",
+        "technical_availability": "NOT_MEASURED",
+        "interval_power": "UNAVAILABLE",
+        "dry_day_precipitation_threshold_mm": "0.5",
+    }

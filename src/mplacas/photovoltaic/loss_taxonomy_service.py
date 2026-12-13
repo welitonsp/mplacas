@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.climate.db_models import DailyClimateObservationRecord
-from mplacas.db.models import Plant
+from mplacas.db.models import Device, DeviceCapacityEvidence, Plant
 from mplacas.photovoltaic.db_models import (
     DailyPvLossAssessmentRecord,
     DailyPvPerformanceRecord,
@@ -19,6 +19,7 @@ from mplacas.photovoltaic.db_models import (
 from mplacas.photovoltaic.loss_taxonomy import (
     LOSS_TAXONOMY_MODEL_VERSION,
     DailyLossTaxonomyInput,
+    LossCategory,
     classify_daily_losses,
 )
 from mplacas.photovoltaic.performance import PERFORMANCE_MODEL_VERSION
@@ -73,6 +74,63 @@ def _consecutive_dry_days(
         day -= timedelta(days=1)
 
 
+#: Origem da AC gravada nas premissas do recorte quando vem da evidência DQ-003.
+AC_CAPACITY_SOURCE_EVIDENCE = "DQ003_CAPACITY_EVIDENCE"
+
+
+def _assumptions(category: LossCategory, *, ac_from_evidence: bool) -> dict[str, str]:
+    assumptions = {
+        "input_granularity": "DAILY",
+        "technical_availability": "NOT_MEASURED",
+        "interval_power": "UNAVAILABLE",
+        "dry_day_precipitation_threshold_mm": "0.5",
+    }
+    # Só o recorte usa a AC. Sem evidência a premissa fica como antes, para que
+    # usinas sem DQ-003 não tenham nenhum registro reescrito.
+    if ac_from_evidence and category == LossCategory.CLIPPING:
+        assumptions["ac_capacity_source"] = AC_CAPACITY_SOURCE_EVIDENCE
+    return assumptions
+
+
+async def _ac_capacity_for_day(
+    session: AsyncSession, *, plant: Plant, observation_date: date
+) -> tuple[Decimal | None, bool]:
+    """AC da usina no dia: evidência DQ-003 vigente, senão a AC cadastrada.
+
+    INT-002: a AC atual da usina misturava, depois de uma troca de inversor,
+    a DC da época com a AC de hoje. A evidência DQ-003 tem vigência própria;
+    quando cobre todos os inversores em operação no dia, a soma das máximas
+    comprovadas é a AC daquele dia. Cobertura parcial não é somada (subestimaria
+    a AC e inflaria a razão DC/AC); nesse caso vale a AC cadastrada, como antes.
+    """
+    device_ids = set(
+        (
+            await session.scalars(
+                select(Device.id).where(
+                    Device.plant_id == plant.id,
+                    or_(Device.active_from.is_(None), Device.active_from <= observation_date),
+                    or_(Device.retired_on.is_(None), Device.retired_on > observation_date),
+                )
+            )
+        ).all()
+    )
+    if not device_ids:
+        return plant.ac_capacity_kw, False
+    evidence = (
+        await session.execute(
+            select(DeviceCapacityEvidence.device_id, DeviceCapacityEvidence.max_ac_output_kw).where(
+                DeviceCapacityEvidence.device_id.in_(device_ids),
+                DeviceCapacityEvidence.valid_from <= observation_date,
+                DeviceCapacityEvidence.valid_until > observation_date,
+            )
+        )
+    ).all()
+    by_device = {device_id: max_ac for device_id, max_ac in evidence}
+    if set(by_device) != device_ids:
+        return plant.ac_capacity_kw, False
+    return sum(by_device.values(), Decimal("0")), True
+
+
 async def classify_and_persist_daily_losses(
     session: AsyncSession,
     *,
@@ -123,6 +181,9 @@ async def classify_and_persist_daily_losses(
         )
     ).all()
     dry_days = _consecutive_dry_days(climate_rows, observation_date=observation_date)
+    ac_capacity_kw, ac_from_evidence = await _ac_capacity_for_day(
+        session, plant=plant, observation_date=observation_date
+    )
     assessments = classify_daily_losses(
         DailyLossTaxonomyInput(
             performance_ratio=performance.performance_ratio,
@@ -134,7 +195,7 @@ async def classify_and_persist_daily_losses(
             measured_energy_kwh=performance.measured_energy_kwh,
             poa_irradiation_kwh_m2=performance.poa_irradiation_kwh_m2,
             dc_capacity_kwp=performance.dc_capacity_kwp,
-            ac_capacity_kw=plant.ac_capacity_kw,
+            ac_capacity_kw=ac_capacity_kw,
             baseline_median_performance_ratio=(
                 baseline.baseline_median_performance_ratio if baseline is not None else None
             ),
@@ -176,12 +237,9 @@ async def classify_and_persist_daily_losses(
             "estimated_loss_percent": assessment.estimated_loss_percent,
             "evidence_codes": list(assessment.evidence_codes),
             "limitation": assessment.limitation,
-            "assumptions_json": {
-                "input_granularity": "DAILY",
-                "technical_availability": "NOT_MEASURED",
-                "interval_power": "UNAVAILABLE",
-                "dry_day_precipitation_threshold_mm": "0.5",
-            },
+            "assumptions_json": _assumptions(
+                assessment.category, ac_from_evidence=ac_from_evidence
+            ),
         }
         existing = existing_records.get(assessment.category.value)
         if existing is None:
