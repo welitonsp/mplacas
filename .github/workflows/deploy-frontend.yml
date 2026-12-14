@@ -161,9 +161,15 @@ jobs:
               -H 'Cookie: __Secure-mplacas_rt=smoke-invalido' \
               "$DEPLOY_URL/api/auth/refresh" || true)
             echo "POST /api/auth/refresh com cookie inválido: HTTP $status (esperado 401)"
-            # 405 = ainda é o deploy antigo (estático); espera a troca.
-            [ "$status" = "405" ] || break
-            sleep 15
+            # 405 = ainda é o deploy antigo (estático); 404 = a Function do deploy
+            # novo ainda não está ativa em todos os pontos da Cloudflare (o
+            # backend nunca responde 404 nesta rota). Nos dois casos, espera.
+            # Visto em 14/12/2026: o mesmo deploy deu 404 aqui logo depois de a
+            # sondagem de /api/health passar, sem o POST chegar ao Render.
+            case "$status" in
+              404|405) sleep 15 ;;
+              *) break ;;
+            esac
           done
           case "$status" in
             401) exit 0 ;;
