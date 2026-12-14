@@ -35,11 +35,18 @@ export function ProductionHistoryDayDetail({
           {formatNumber(activeDay.actual_production_kwh)} kWh
         </strong>
       </span>
-      {/* Sem "Baseline esperado (período)" nem "Média da janela exibida":
-          são escalares do recorte inteiro, já rotulados nas linhas do
-          gráfico ("Esperado N", "Média N"). Aqui fica só o que é do dia
-          selecionado (ADR-077, decisão 15). O texto acessível do slider
-          continua dizendo o baseline. */}
+      {/* O esperado é do próprio dia (sol do dia × rendimento dos 30 dias
+          anteriores), então aparece aqui. Sem nível calculado pelo backend
+          não há esperado a mostrar. A média da janela exibida é um escalar do
+          recorte inteiro e fica só no rótulo da linha ("Média N"). */}
+      {activeDay.expected_production_kwh != null && activeDay.level !== null && (
+        <span>
+          Esperado:{' '}
+          <strong className="text-gray-900 tabular-nums">
+            {formatNumber(activeDay.expected_production_kwh)} kWh
+          </strong>
+        </span>
+      )}
       {activeDay.deviation_percent != null && (
         <span className={`tabular-nums ${SEVERITY_TEXT[activeSeverity]}`}>
           Desvio: {formatNumber(activeDay.deviation_percent, 1)}%

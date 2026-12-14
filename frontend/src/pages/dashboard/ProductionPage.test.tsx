@@ -404,7 +404,7 @@ describe('ProductionPage — histórico de produção não depende mais do basel
       expect(within(section).getByRole('slider')).toBeInTheDocument()
     })
     expect(within(section).getAllByText('40 kWh').length).toBeGreaterThanOrEqual(1)
-    expect(within(section).queryByText('Média diária esperada (baseline sazonal)')).not.toBeInTheDocument()
+    expect(within(section).queryByText('Esperado para o sol de cada dia')).not.toBeInTheDocument()
     expect(within(section).queryByText(/histórico de desempenho insuficiente/)).not.toBeInTheDocument()
     expect(within(section).queryByText(/primeiro ano de referência/)).not.toBeInTheDocument()
   })

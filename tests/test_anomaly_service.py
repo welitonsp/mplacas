@@ -11,6 +11,7 @@ from mplacas.intelligence.anomaly_engine import AnomalyLevel
 from mplacas.intelligence.anomaly_service import (
     AnomalyDataNotFoundError,
     analyze_recent_persisted_anomalies,
+    expected_for_day,
 )
 
 
@@ -136,12 +137,13 @@ async def test_low_irradiation_relative_to_local_median_is_diagnosed_from_loaded
         # Target day: production crashes (-70%, well past the critical
         # threshold) on a day whose irradiation (1.5) is far below the
         # 5.0 local median -> should be excused as weather, not flagged as
-        # an unexplained technical anomaly.
+        # an unexplained technical anomaly. The day's own expectation is
+        # 1.5 x the trailing yield of 2.0 = 3 kWh, so 0.9 kWh is -70%.
         session.add(
             DailyEnergy(
                 device_id=device.id,
                 production_date=date(2026, 7, 12),
-                energy_kwh=Decimal("3"),
+                energy_kwh=Decimal("0.9"),
                 status=DataStatus.CONSOLIDATED,
             )
         )
@@ -225,12 +227,12 @@ async def test_median_reaches_beyond_the_realistic_seven_day_operations_window()
 
         # Target day is the FIRST day of the analyzed window: production
         # crashes on genuinely low irradiation relative to the pre-window
-        # history above.
+        # history above (expected 1.5 x 2.0 = 3 kWh; 0.9 kWh is -70%).
         session.add(
             DailyEnergy(
                 device_id=device.id,
                 production_date=first_day,
-                energy_kwh=Decimal("3"),
+                energy_kwh=Decimal("0.9"),
                 status=DataStatus.CONSOLIDATED,
             )
         )
@@ -862,7 +864,10 @@ async def test_five_days_at_half_irradiation_never_exceed_attention_nor_count_st
         for item in result.daily:
             assert item.assessment is not None
             assert item.assessment.level is AnomalyLevel.ATTENTION
-            assert item.assessment.deviation_percent == Decimal("-60.0")
+            # Esperado do dia = 3,0 kWh/m² × rendimento dos dias anteriores
+            # (10/6) = 5 kWh; 4 kWh é -20%, não -60% contra o escalar de 10.
+            assert item.expected_production_kwh == Decimal("5.000")
+            assert item.assessment.deviation_percent == Decimal("-20.0")
             codes = {diagnostic.code for diagnostic in item.assessment.diagnostics}
             assert codes == {"LOW_PRODUCTION_WITH_LOW_IRRADIATION"}
 
@@ -989,4 +994,94 @@ async def test_without_end_date_today_is_the_plant_local_day(monkeypatch) -> Non
 
     assert seen == ["America/Manaus"]
     assert result.end_date == date(2026, 7, 12)
+    await engine.dispose()
+
+
+def test_expected_for_day_scales_the_trailing_yield_by_the_day_sun() -> None:
+    assert expected_for_day(Decimal("20"), Decimal("4.5"), Decimal("3.7")) == Decimal("16.650")
+
+
+@pytest.mark.parametrize(
+    ("irradiation", "reference_yield"),
+    [
+        (None, Decimal("3.7")),
+        (Decimal("0"), Decimal("3.7")),
+        (Decimal("4.5"), None),
+        (Decimal("4.5"), Decimal("0")),
+    ],
+)
+def test_expected_for_day_falls_back_to_the_seasonal_value(
+    irradiation: Decimal | None, reference_yield: Decimal | None
+) -> None:
+    assert expected_for_day(Decimal("20"), irradiation, reference_yield) == Decimal("20")
+
+
+def test_expected_for_day_never_assesses_without_the_seasonal_gate() -> None:
+    assert expected_for_day(None, Decimal("4.5"), Decimal("3.7")) is None
+
+
+@pytest.mark.asyncio
+async def test_cloudy_day_in_line_with_its_sun_is_normal_not_flagged() -> None:
+    """Caso real de julho/2026: o escalar sazonal marcava dias que só tinham
+    menos sol. Com o esperado do dia, produção proporcional ao sol é normal, e
+    a mesma produção com sol cheio continua sendo anomalia."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with factory() as session:
+        plant = Plant(name="Per-day expectation plant", timezone="America/Sao_Paulo")
+        session.add(plant)
+        await session.flush()
+        device = Device(plant_id=plant.id, serial_number="PER-DAY-EXPECTED-001")
+        session.add(device)
+        await session.flush()
+
+        cloudy_day = date(2026, 7, 11)
+        sunny_drop_day = date(2026, 7, 12)
+        days = [
+            # Dez dias de histórico: 20 kWh com 5 kWh/m² (rendimento 4).
+            *((cloudy_day - timedelta(days=offset), "20", "5.0") for offset in range(10, 0, -1)),
+            # Meio sol, metade da produção: em linha com o rendimento.
+            (cloudy_day, "12", "3.0"),
+            # Sol cheio e a mesma produção baixa: falha de verdade.
+            (sunny_drop_day, "12", "5.0"),
+        ]
+        for day, energy, sun in days:
+            session.add(
+                DailyEnergy(
+                    device_id=device.id,
+                    production_date=day,
+                    energy_kwh=Decimal(energy),
+                    status=DataStatus.CONSOLIDATED,
+                )
+            )
+            session.add(
+                DailyClimateObservationRecord(
+                    plant_id=plant.id,
+                    observation_date=day,
+                    irradiation_kwh_m2=Decimal(sun),
+                    source="SYNTHETIC",
+                )
+            )
+        await session.commit()
+
+        result = await analyze_recent_persisted_anomalies(
+            session,
+            plant_id=plant.id,
+            expected_daily_production_kwh=Decimal("20"),
+            days=2,
+            end_date=sunny_drop_day,
+        )
+
+        cloudy, sunny_drop = result.daily
+        assert cloudy.expected_production_kwh == Decimal("12.000")
+        assert cloudy.assessment is not None
+        assert cloudy.assessment.level is AnomalyLevel.NORMAL
+        assert sunny_drop.expected_production_kwh == Decimal("20.000")
+        assert sunny_drop.assessment is not None
+        assert sunny_drop.assessment.level is AnomalyLevel.ANOMALY
+        assert sunny_drop.assessment.deviation_percent == Decimal("-40.0")
+
     await engine.dispose()
