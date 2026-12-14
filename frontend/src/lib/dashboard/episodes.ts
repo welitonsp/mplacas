@@ -17,10 +17,18 @@ import { LEVEL_RANK } from './visuals'
 // episódio, e sua presença aqui quebraria o agrupamento de dias vizinhos com
 // o mesmo código de anomalia (o comportamento certo: um dia normal separa
 // dois episódios, nunca os funde).
-const EXCLUDED_DIAGNOSTIC_CODES: ReadonlySet<string> = new Set([
-  'PERFORMANCE_WITHIN_EXPECTED_RANGE',
+// Os dois códigos de limitação do dado (incompleto ou sem esperado) saem com
+// nível ATTENTION do motor sem dizer nada sobre a produção; também são usados
+// pelo Início (`home.ts::buildGenerationWindow`) para não contar esses dias
+// como "abaixo do esperado".
+export const DATA_LIMITATION_DIAGNOSTIC_CODES: ReadonlySet<string> = new Set([
   'INCOMPLETE_INPUT_DATA',
   'EXPECTED_PRODUCTION_UNAVAILABLE',
+])
+
+const EXCLUDED_DIAGNOSTIC_CODES: ReadonlySet<string> = new Set([
+  'PERFORMANCE_WITHIN_EXPECTED_RANGE',
+  ...DATA_LIMITATION_DIAGNOSTIC_CODES,
 ])
 
 export interface AnomalyEpisode {

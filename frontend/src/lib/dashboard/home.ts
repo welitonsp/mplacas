@@ -11,6 +11,7 @@ import type { PlantSetup } from './plant-setup-contracts'
 import type { UtilityCheckVerdict } from './monthly-history-contracts'
 import { productionAlertSignal } from './production-alerts'
 import { formatCycleLabel, formatNumber, formatShortDate, toNumber } from '../format'
+import { DATA_LIMITATION_DIAGNOSTIC_CODES } from './episodes'
 
 export type HomeTone = 'success' | 'warning' | 'danger' | 'neutral'
 
@@ -144,9 +145,22 @@ export function buildGenerationWindow(
       // Esperado sem medido não entra no gráfico: o dia já aparece como
       // "sem leitura", e um marcador solto leria como produção.
       expectedKwh: point && kwh != null ? toNumber(point.expected_production_kwh) : null,
-      level: point && kwh != null ? point.level : null,
+      level: point && kwh != null ? productionLevel(point) : null,
     }
   })
+}
+
+// O nível só conta como avaliação da produção quando vem de um diagnóstico de
+// desempenho. Dia com dado incompleto ou sem esperado sai ATTENTION do motor
+// (`anomaly_engine.py::assess_daily_performance`) mesmo que a usina tenha
+// gerado acima do previsto; aqui ele vira "sem avaliação" (null), para não
+// pintar a barra nem contar como dia abaixo do esperado.
+function productionLevel(point: AnomalyDailyPoint): AnomalyLevel | null {
+  if (point.level == null || point.level === 'NORMAL') return point.level
+  const onlyDataLimitation =
+    point.diagnostics.length > 0 &&
+    point.diagnostics.every((item) => DATA_LIMITATION_DIAGNOSTIC_CODES.has(item.code))
+  return onlyDataLimitation ? null : point.level
 }
 
 export interface GenerationSummary {
