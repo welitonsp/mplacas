@@ -415,6 +415,9 @@ test.describe('captura das telas', () => {
       await link.click({ force: true })
       if (modulo.abrir) {
         const sub = page.getByRole('main').getByRole('link', { name: modulo.abrir })
+        // Aba no topo (Energia): com a rolagem herdada do módulo anterior ela
+        // ficaria sob o cabeçalho fixo e o clique forçado acertaria o cabeçalho.
+        await page.evaluate(() => window.scrollTo(0, 0))
         await sub.scrollIntoViewIfNeeded()
         await sub.click({ force: true })
       }
