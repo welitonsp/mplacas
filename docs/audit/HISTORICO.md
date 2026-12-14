@@ -71,3 +71,5 @@
 14/12/2026 (15h30): #413 mesclado (`38853d9`) e publicado no Render (`dep-dcg39l6k1f9s73ch9h4g`), sem erros nos logs. Sem DDL. Pins avançados para `38853d9`, então a previsão gravada pelo ciclo diário de 15/12 já leva o horizonte de 12 meses.
 
 14/12/2026 (16h30): histórico da potência DC por inversor (ADR-105, pedido do dono, "Todos os 02"). Tabela nova `device_dc_capacity_changes` (migração `20261214_0060`, só acrescenta, RLS por inversor): cada troca de DC feita nas configurações fica guardada com a data, e o recálculo de um dia antigo usa a DC de cada inversor vigente no dia. Sem preenchimento do passado. Migração só com o sim do dono.
+
+14/12/2026 (15h45): dono aprovou a tabela nova. #414 mesclado (`227e2ad`); migração `20261214_0060` aplicada pelo `migrate` (execução 49362751707) e depois deploy no Render (`dep-dcg3fsfavr4c73afg7o0`), sem erros nos logs. Pins avançados para `227e2ad`.
