@@ -107,3 +107,38 @@ não há regra e o valor fica indisponível (`WIRE_B_TRANSITION_UNKNOWN`).
   as previsões guardadas da usina.
 - Ainda não há leitura dessas linhas: comparar o previsto com a fatura que chegar fica para
   o backtesting (ADR-103), depois que houver ciclos completos guardados.
+
+## Adendo de 14/12/2026: horizonte de 12 meses (etapa 5)
+
+Pedido do dono em 14/12/2026 ("Todos os 02", respondendo se fazia a previsão de 12 meses e o
+histórico da potência). Antes, o plano deixava esta etapa para depois de medir o acerto; o dono
+pediu agora. Versão: `INT_014_HORIZON_V1`; a próxima fatura continua `INT_014_FORECAST_V1` e
+sai igual.
+
+- Mesma rota, campo novo `horizon` (só acrescenta; o cartão atual ignora). Sem DDL, sem escrita
+  nova, sem fonte nova: a linha guardada por dia (etapa 6) passa a levar o horizonte no `payload`.
+- 12 ciclos: o primeiro é a própria próxima fatura; os outros 11 seguem com a mesma duração
+  (última leitura + mediana dos intervalos) e mês de referência seguido.
+- Produção: sem previsão do tempo. Cada dia usa o normal do período (P25/mediana/P75 da
+  irradiação dos mesmos dias ±7 nos anos anteriores, mínimo 10 amostras) × P25/mediana/P75 do
+  rendimento. Dia sem normal deixa o horizonte indisponível (`CLIMATOLOGY_INSUFFICIENT`), em vez
+  de usar os últimos 30 dias, que seriam de outra estação.
+- Fração enviada: a do mesmo mês do ano anterior, se aquele ciclo foi inteiramente medido
+  (`SAME_MONTH_LAST_YEAR`); senão, a dos últimos 3 ciclos medidos (`RECENT_CYCLES`, aviso
+  `EXPORT_FRACTION_NOT_SEASONAL`). Para isso o serviço analisa os 12 últimos ciclos; a próxima
+  fatura continua vendo a produção medida só dos 6 mais recentes.
+- Consumo da rede: a mesma regra da próxima fatura, mês a mês.
+- Créditos: o saldo final de cada cenário vira o saldo inicial do ciclo seguinte. Totais por
+  cenário: produção, injeção, consumo, falta, conta somada, saldo final, menor saldo (e mês) e o
+  primeiro mês em que falta crédito.
+- Reais: tarifa da última fatura sem reajuste; Fio B ajustado pela parcela do ano de cada
+  leitura; depois de 2028 o ciclo fica sem valor e o total também (`BILL_ESTIMATE_INCOMPLETE`).
+  Consumo provável abaixo de 100 kWh num ciclo dá `MINIMUM_BILLING_MAY_APPLY` (mesmo limite do
+  ADR-089).
+- Premissas fixas na resposta (`assumptions`): normal do período sem previsão do tempo, tarifa
+  sem reajuste, sem perda das placas com o tempo, sem vencimento de créditos (60 meses), sem
+  custo de disponibilidade.
+- Tela: nenhuma nesta etapa. Mostrar os 12 meses na aba Dinheiro é mudança visual e precisa da
+  aprovação do dono e do rótulo `visual-change-approved`.
+- Custo: o serviço lê o dobro de ciclos (12 em vez de 6) por chamada; a conta do horizonte é só
+  CPU, fora do laço de eventos.

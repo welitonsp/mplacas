@@ -1,10 +1,11 @@
 # Plano — Previsão de injeção, consumo e saldo de créditos (INT-014)
 
-Status: **etapas 1 a 4 e 6 implementadas** (ADR-104, 12/12/2026). O dono pediu "Tome as
+Status: **etapas 1 a 6 implementadas** (ADR-104; etapa 5 em 14/12/2026). O dono pediu "Tome as
 decisões conforme as melhores práticas": as decisões abaixo foram tomadas assim. O cartão "Próxima
 fatura" (etapa 4) está no ar na aba Dinheiro desde 12/12/2026, aprovado pelo dono. A etapa 6
 (tabela `next_bill_forecast_snapshots`) foi autorizada pelo dono em 12/12/2026 ("Sim, pode
-criar"). A etapa 5 espera a medida de acerto.
+criar"). A etapa 5 (horizonte de 12 meses) foi pedida pelo dono em 14/12/2026 ("Todos os 02")
+e está no campo `horizon` da mesma rota, ainda sem tela.
 
 ## O que falta hoje
 
@@ -102,7 +103,7 @@ depois, separadas.
 ## Decisões do dono
 
 1. ~~Por onde começar~~ Decidida: só a próxima fatura primeiro (etapas 1 a 4). Os 12 meses
-   vêm depois de medir o acerto.
+   vinham depois de medir o acerto; em 14/12/2026 o dono pediu já ("Todos os 02").
 2. ~~Previsão do tempo~~ Respondida: só fontes gratuitas. A previsão de 16 dias do Open-Meteo
    entra enquanto o uso for não comercial (ver "Só fontes gratuitas"); antes da venda a clientes,
    a fonte de clima precisa ser revista.
