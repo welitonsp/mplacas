@@ -219,3 +219,10 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - #413 (INT-014 etapa 5: horizonte de 12 meses na previsão) mesclado como `38853d9`, com CI verde (inclusive a regressão visual) e revisão do Codex sem achados. Sem DDL e sem tela nova.
 - Deploy no Render `dep-dcg39l6k1f9s73ch9h4g` no ar às 18h27 UTC; "Application startup complete" às 18h27min15s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `4d86af5` para `38853d9`.
+
+## Migração e deploy após #414 (14/12/2026, 15h40)
+
+- Dono aprovou a tabela nova em 14/12/2026 ("Sim, pode criar"). #414 (ADR-105: histórico da potência DC por inversor) mesclado como `227e2ad`, com CI verde e revisão do Codex sem achados.
+- Migração aditiva `20261214_0060` (tabela `device_dc_capacity_changes`, RLS por inversor) aplicada em produção pelo workflow `migrate` (execução 49362751707, "Alembic upgrade head" com sucesso), antes do deploy. Nada apagado ou reescrito; sem preenchimento do passado.
+- Deploy no Render `dep-dcg3fsfavr4c73afg7o0` no ar às 18h40 UTC, sem erros nem avisos nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `38853d9` para `227e2ad`.
