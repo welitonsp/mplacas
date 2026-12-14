@@ -1,22 +1,17 @@
 import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
-import { CheckCircle2, Circle, CircleAlert } from 'lucide-react'
+import { useLocation } from 'react-router'
 import {
   fetchPlantSetup,
   updateFinancialConfiguration,
   updatePlantLocation,
 } from '../../lib/api'
-import {
-  parsePlantSetup,
-  type PlantSetup,
-  type PlantSetupItemKey,
-} from '../../lib/dashboard/plant-setup-contracts'
+import { parsePlantSetup, type PlantSetup } from '../../lib/dashboard/plant-setup-contracts'
 import { normalizeMeasurement, normalizeMoneyBrl } from '../../lib/forms/decimal'
 import { formatCurrency } from '../../lib/format'
 import { usePlant } from '../../contexts/PlantContext'
 import { usePlantResource } from '../../hooks/usePlantResource'
 import { useModuleTitle } from '../../hooks/useModuleTitle'
-import { DASHBOARD_FINANCIAL_PATH } from '../../routes'
+import { SETUP_SECTION_TABS } from '../../routes'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { LoadingAnnouncement } from '../../components/LoadingAnnouncement'
@@ -26,6 +21,7 @@ import { ProviderConnectionSection } from '../../components/ProviderConnectionSe
 import { RetryableError } from '../../components/RetryableError'
 import { SectionTitle } from '../../components/SectionTitle'
 import { InstallationForm } from './PlantInstallationForm'
+import { BillsStatus, SetupChecklist, SetupKpiStrip } from './PlantSetupSummary'
 
 // Potência AC comprovada (DQ-003): chunk próprio, com a própria leitura por
 // inversor; não pesa no carregamento do resto de Minha usina.
@@ -45,130 +41,13 @@ import {
 // depender de suporte (o sistema será vendido a outros donos de usina).
 //
 // O checklist vem pronto do backend (`GET /plants/{id}/setup`): a regra de
-// "item feito" não é decidida aqui. Cada item diz o que libera no sistema,
-// para o dono entender por que vale preencher. Os formulários usam as rotas
-// de escrita que já existiam (técnica, localização, investimento); salvar
-// recarrega o checklist.
+// "item feito" não é decidida aqui. Padrão de painel 2026-12: em vez de sete
+// formulários empilhados numa rolagem só, a área tem abas (uma rota cada):
+// Resumo (números + checklist + faturas), Instalação, Conexão e local e
+// Investimento. Os formulários usam as rotas de escrita que já existiam;
+// salvar recarrega o checklist.
 
-const ITEM_COPY: Record<PlantSetupItemKey, { title: string; unlocks: string; anchor: string }> = {
-  LOCATION: {
-    title: 'Localização da usina',
-    unlocks: 'Clima e sol do local, base da produção esperada.',
-    anchor: 'localizacao',
-  },
-  DC_CAPACITY: {
-    title: 'Potência das placas (kWp)',
-    unlocks: 'Produção esperada e rendimento por kWp.',
-    anchor: 'instalacao',
-  },
-  COMMISSIONED_ON: {
-    title: 'Mês em que a usina foi ligada',
-    unlocks: 'Retorno do investimento e quantos meses de histórico esperar.',
-    anchor: 'instalacao',
-  },
-  ORIENTATION: {
-    title: 'Inclinação e direção das placas',
-    unlocks: 'Quanto sol chega de fato nas placas.',
-    anchor: 'instalacao',
-  },
-  MODULE_TECHNOLOGY: {
-    title: 'Tecnologia das placas',
-    unlocks: 'Ajuste da produção esperada pela temperatura.',
-    anchor: 'instalacao',
-  },
-  INVESTMENT: {
-    title: 'Valor investido',
-    unlocks: 'Retorno do investimento (ROI) e tempo para se pagar.',
-    anchor: 'investimento',
-  },
-  CONFIRMED_BILL: {
-    title: 'Primeira fatura confirmada',
-    unlocks: 'Economia real na conta de luz.',
-    anchor: 'faturas',
-  },
-}
-
-function SetupChecklist({ setup }: { setup: PlantSetup }) {
-  const percent = setup.total > 0 ? Math.round((setup.completed / setup.total) * 100) : 0
-  const complete = setup.completed === setup.total
-  // ADR-093 § 7: item estimado conta como feito, mas não como "pronto".
-  const toReview = setup.items.filter((item) => item.needsReview).length
-  return (
-    <Card className="sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[13px] font-medium text-[var(--color-text-secondary)]">Cadastro da usina</p>
-          <p className="mt-1 font-display text-2xl font-semibold tabular-nums text-[var(--color-text-primary)]">
-            {setup.completed} de {setup.total} itens informados
-          </p>
-        </div>
-        <p className="text-[13px] text-[var(--color-text-secondary)]">
-          {toReview > 0
-            ? `${toReview === 1 ? '1 item foi estimado' : `${toReview} itens foram estimados`} pelo sistema: confira.`
-            : complete
-              ? 'Tudo pronto: o sistema tem o que precisa.'
-              : 'Cada item libera uma parte do sistema.'}
-        </p>
-      </div>
-      <div
-        className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[var(--color-chart-track)]"
-        role="progressbar"
-        aria-label="Progresso do cadastro"
-        aria-valuemin={0}
-        aria-valuemax={setup.total}
-        aria-valuenow={setup.completed}
-      >
-        <div className="h-full rounded-full bg-[var(--color-success)]" style={{ width: `${percent}%` }} />
-      </div>
-
-      <ul className="mt-5 divide-y divide-[var(--color-border)]" aria-label="Itens do cadastro">
-        {setup.items.map((item) => {
-          const copy = ITEM_COPY[item.key]
-          const Icon = item.needsReview ? CircleAlert : item.done ? CheckCircle2 : Circle
-          return (
-            <li key={item.key} className="flex items-start gap-3 py-3">
-              <Icon
-                aria-hidden="true"
-                className={`mt-0.5 h-5 w-5 shrink-0 ${
-                  item.needsReview
-                    ? 'text-[var(--color-warning)]'
-                    : item.done
-                      ? 'text-[var(--color-success)]'
-                      : 'text-[var(--color-gray-400)]'
-                }`}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[var(--color-text-primary)]">
-                  {copy.title}
-                  <span className="sr-only">
-                    {item.needsReview ? ': estimado, confira' : item.done ? ': informado' : ': pendente'}
-                  </span>
-                  {item.needsReview && (
-                    <span
-                      aria-hidden="true"
-                      className="ml-2 inline-flex items-center rounded-full bg-[var(--color-warning-light)] px-2 py-0.5 text-xs font-semibold text-[var(--color-warning-text)]"
-                    >
-                      Estimado — confira
-                    </span>
-                  )}
-                </p>
-                <p className="text-[13px] leading-5 text-[var(--color-text-secondary)]">Libera: {copy.unlocks}</p>
-              </div>
-              {(!item.done || item.needsReview) && (
-                <a
-                  href={`#${copy.anchor}`}
-                  className="inline-flex min-h-[44px] shrink-0 items-center rounded-md px-3 text-[13px] font-semibold text-[var(--color-brand-primary)] underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)]"
-                >
-                  {item.needsReview ? 'Conferir' : 'Informar'}
-                </a>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </Card>
-  )
-}
+export type PlantSetupSection = 'summary' | 'installation' | 'connection' | 'investment'
 
 function LocationForm({ setup, onSaved }: { setup: PlantSetup; onSaved: () => void }) {
   const [latitude, setLatitude] = useState(toInput(setup.latitude))
@@ -405,36 +284,17 @@ function InvestmentForm({ setup, onSaved }: { setup: PlantSetup; onSaved: () => 
   )
 }
 
-function BillsStatus({ setup }: { setup: PlantSetup }) {
-  return (
-    <section id="faturas" aria-labelledby="faturas-heading" className="scroll-mt-24">
-      <SectionTitle as="h2" id="faturas-heading">
-        Faturas de energia
-      </SectionTitle>
-      <Card className="sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-semibold text-[var(--color-text-primary)]">
-              {setup.confirmedBills === 1 ? '1 fatura confirmada' : `${setup.confirmedBills} faturas confirmadas`}
-              {setup.pendingBills > 0 &&
-                ` · ${setup.pendingBills === 1 ? '1 aguardando' : `${setup.pendingBills} aguardando`} conferência`}
-            </p>
-            <p className="mt-1 text-[13px] leading-5 text-[var(--color-text-secondary)]">
-              Importe a fatura da distribuidora em PDF, todo mês. É dela que sai a economia real.
-            </p>
-          </div>
-          <Link to={DASHBOARD_FINANCIAL_PATH} className={SECONDARY_BUTTON}>
-            Importar ou conferir faturas
-          </Link>
-        </div>
-      </Card>
-    </section>
-  )
-}
+const SECTION_SKELETON = (
+  <div
+    className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]"
+    aria-hidden="true"
+  />
+)
 
-export function PlantSetupPage() {
+export function PlantSetupPage({ section = 'summary' }: { section?: PlantSetupSection }) {
   const { plantId, plants, loading: plantsLoading, error: plantsError, reload: reloadPlants } = usePlant()
   const headingRef = useModuleTitle('Minha usina')
+  const { hash } = useLocation()
   // Remonta os formulários quando os dados relidos na marca chegam.
   const pendingProfileRef = useRef(false)
   const [profileVersion, setProfileVersion] = useState(0)
@@ -451,6 +311,20 @@ export function PlantSetupPage() {
       setProfileVersion((value) => value + 1)
     }
   }, [setup.data])
+
+  // Atalho "Informar" do Resumo (ex.: `.../conexao#localizacao`): depois que
+  // os formulários aparecem, leva até o grupo pedido. Move também o FOCO
+  // (WCAG 2.4.3): sem isso, quem usa teclado continuaria no título da página
+  // e teria de passar por outro formulário antes de chegar ao pedido.
+  const loaded = setup.data != null
+  useEffect(() => {
+    if (!loaded || !hash) return
+    const target = document.getElementById(hash.slice(1))
+    if (!target) return
+    target.scrollIntoView?.({ block: 'start' })
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
+    target.focus({ preventScroll: true })
+  }, [loaded, hash])
 
   if (plantsLoading) return <MetricCardSkeletonGrid />
   if (plantsError) {
@@ -471,7 +345,7 @@ export function PlantSetupPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Cadastro"
+        eyebrow="Sua usina"
         title="Minha usina"
         description={
           data
@@ -479,16 +353,36 @@ export function PlantSetupPage() {
             : 'Informe os dados da sua usina. Cada item preenchido libera uma parte do sistema.'
         }
         headingRef={headingRef}
+        tabs={SETUP_SECTION_TABS}
       />
       {setup.error && <RetryableError message={setup.error} onRetry={setup.refetch} className="mb-6" />}
       {!data && !setup.error && <MetricCardSkeletonGrid />}
-      {data && (
+      {data && section === 'summary' && (
+        <div key={data.plantId}>
+          <SetupKpiStrip setup={data} />
+          <div className="mt-6 grid grid-cols-1 items-start gap-4 md:grid-cols-6 lg:grid-cols-12 lg:gap-6">
+            <SetupChecklist setup={data} />
+            <BillsStatus setup={data} />
+          </div>
+        </div>
+      )}
+      {data && section === 'installation' && (
         // Os formulários guardam o que o usuário digita; ao trocar de usina
         // recomeçam dos dados da usina nova (`key`). Depois de salvar, ficam
         // como estão (o texto digitado já é o que foi gravado) e só o
         // checklist é recarregado.
         <div className="space-y-6" key={data.plantId}>
-          <SetupChecklist setup={data} />
+          <InstallationForm key={`installation-${profileVersion}`} setup={data} onSaved={setup.refetch} />
+          <Suspense fallback={SECTION_SKELETON}>
+            <CapacityEvidenceSection setup={data} />
+          </Suspense>
+          <Suspense fallback={SECTION_SKELETON}>
+            <OperatingPeriodSection setup={data} />
+          </Suspense>
+        </div>
+      )}
+      {data && section === 'connection' && (
+        <div className="space-y-6" key={data.plantId}>
           <ProviderConnectionSection
             plantId={data.plantId}
             onProfileRefreshed={() => {
@@ -496,33 +390,15 @@ export function PlantSetupPage() {
               setup.refetch()
             }}
           />
-          {/* Recomeçam só depois de "Buscar dados da usina na marca" trazer os
+          {/* Recomeça só depois de "Buscar dados da usina na marca" trazer os
               dados novos — nunca depois de o próprio dono salvar (o aviso
               "Salvo" e o que ele digitou continuam na tela). */}
-          <InstallationForm key={`installation-${profileVersion}`} setup={data} onSaved={setup.refetch} />
-          <Suspense
-            fallback={
-              <div
-                className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]"
-                aria-hidden="true"
-              />
-            }
-          >
-            <CapacityEvidenceSection setup={data} />
-          </Suspense>
-          <Suspense
-            fallback={
-              <div
-                className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]"
-                aria-hidden="true"
-              />
-            }
-          >
-            <OperatingPeriodSection setup={data} />
-          </Suspense>
           <LocationForm key={`location-${profileVersion}`} setup={data} onSaved={setup.refetch} />
+        </div>
+      )}
+      {data && section === 'investment' && (
+        <div className="space-y-6" key={data.plantId}>
           <InvestmentForm setup={data} onSaved={setup.refetch} />
-          <BillsStatus setup={data} />
         </div>
       )}
     </>

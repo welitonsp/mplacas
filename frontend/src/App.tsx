@@ -99,7 +99,19 @@ export function App() {
               <Route path={DASHBOARD_MODULE_SEGMENTS.technical} element={<TechnicalPage />} />
               <Route path={DASHBOARD_MODULE_SEGMENTS.financial} element={<FinancialPage />} />
               <Route path={DASHBOARD_MODULE_SEGMENTS.methodology} element={<MethodologyPage />} />
-              <Route path={DASHBOARD_MODULE_SEGMENTS.setup} element={<PlantSetupPage />} />
+              <Route path={DASHBOARD_MODULE_SEGMENTS.setup} element={<PlantSetupPage section="summary" />} />
+              <Route
+                path={DASHBOARD_MODULE_SEGMENTS.setupInstallation}
+                element={<PlantSetupPage section="installation" />}
+              />
+              <Route
+                path={DASHBOARD_MODULE_SEGMENTS.setupConnection}
+                element={<PlantSetupPage section="connection" />}
+              />
+              <Route
+                path={DASHBOARD_MODULE_SEGMENTS.setupInvestment}
+                element={<PlantSetupPage section="investment" />}
+              />
               <Route path={DASHBOARD_MODULE_SEGMENTS.clients} element={<ClientsPage />} />
               {/* URLs da organização anterior: redirecionam, nunca 404. */}
               {LEGACY_MODULE_REDIRECTS.map(({ segment, to }) => (

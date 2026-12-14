@@ -93,11 +93,26 @@ function installApiMock(mocks: Mocks = {}) {
   return resolved
 }
 
-async function renderPage() {
+type Section = 'summary' | 'installation' | 'connection' | 'investment'
+
+// Minha usina tem abas por rota (padrão de painel 2026-12): Resumo, Instalação,
+// Conexão e local e Investimento. Cada teste abre a aba do formulário que usa.
+async function renderPage(section: Section = 'summary', hash = '') {
   const { PlantSetupPage } = await import('./PlantSetupPage')
   const { renderModule } = await import('../../test/renderModule')
-  const { DASHBOARD_SETUP_PATH } = await import('../../routes')
-  return renderModule(<PlantSetupPage />, DASHBOARD_SETUP_PATH)
+  const routes = await import('../../routes')
+  const path = {
+    summary: routes.DASHBOARD_SETUP_PATH,
+    installation: routes.DASHBOARD_SETUP_INSTALLATION_PATH,
+    connection: routes.DASHBOARD_SETUP_CONNECTION_PATH,
+    investment: routes.DASHBOARD_SETUP_INVESTMENT_PATH,
+  }[section]
+  return renderModule(<PlantSetupPage section={section} />, `${path}${hash}`)
+}
+
+// Os dados da usina chegaram (a descrição do cabeçalho passa a citar o nome).
+async function waitLoaded() {
+  await screen.findByText(/Informe os dados de Casa do Lago/)
 }
 
 describe('PlantSetupPage — o cliente informa os dados da usina', () => {
@@ -109,14 +124,111 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
 
     await renderPage()
 
-    expect(await screen.findByText('2 de 7 itens informados')).toBeInTheDocument()
+    const strip = await screen.findByRole('region', { name: 'Resumo do cadastro' })
+    expect(within(strip).getByText('2 de 7')).toBeInTheDocument()
+    expect(within(strip).getByText('Em andamento')).toBeInTheDocument()
+    // O número do progresso aparece uma vez só, no cartão (ADR-083).
+    expect(screen.queryByText(/de 7 itens informados/)).not.toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Progresso do cadastro' })).toHaveAttribute('aria-valuenow', '2')
     const list = screen.getByRole('list', { name: 'Itens do cadastro' })
     expect(within(list).getByText('Localização da usina')).toBeInTheDocument()
     expect(within(list).getByText(/Retorno do investimento e quantos meses/)).toBeInTheDocument()
-    // 5 pendentes = 5 atalhos "Informar"; os 2 feitos não têm.
-    expect(within(list).getAllByRole('link', { name: 'Informar' })).toHaveLength(5)
+    // 5 pendentes = 5 atalhos "Informar"; os 2 feitos não têm. Cada atalho
+    // leva à aba onde o item é informado.
+    const shortcuts = within(list).getAllByRole('link', { name: 'Informar' })
+    expect(shortcuts).toHaveLength(5)
+    expect(shortcuts.map((link) => link.getAttribute('href'))).toEqual([
+      '/dashboard/minha-usina/instalacao#instalacao',
+      '/dashboard/minha-usina/instalacao#instalacao',
+      '/dashboard/minha-usina/instalacao#instalacao',
+      '/dashboard/minha-usina/instalacao#instalacao',
+      '/dashboard/dinheiro',
+    ])
     expect(screen.getByText(/Informe os dados de Casa do Lago/)).toBeInTheDocument()
+    // Formulários ficam nas outras abas, não no Resumo.
+    expect(screen.queryByRole('form', { name: 'Localização da usina' })).not.toBeInTheDocument()
+  })
+
+  it('tem abas para o resumo e os três grupos de formulário', async () => {
+    vi.resetModules()
+    installApiMock()
+
+    await renderPage()
+    await waitLoaded()
+
+    const tabs = screen.getByRole('navigation', { name: 'Seções de Minha usina' })
+    const links = within(tabs).getAllByRole('link')
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Resumo', '/dashboard/minha-usina'],
+      ['Instalação', '/dashboard/minha-usina/instalacao'],
+      ['Conexão e local', '/dashboard/minha-usina/conexao'],
+      ['Investimento', '/dashboard/minha-usina/investimento'],
+    ])
+    expect(within(tabs).getByRole('link', { name: 'Resumo' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { level: 1, name: 'Minha usina' })).toBeInTheDocument()
+  })
+
+  it('atalho com âncora leva o foco ao grupo pedido, não ao primeiro formulário da aba', async () => {
+    vi.resetModules()
+    installApiMock()
+
+    await renderPage('connection', '#localizacao')
+
+    const location = await screen.findByRole('form', { name: 'Localização da usina' })
+    const section = location.closest('section')
+    await waitFor(() => expect(section).toHaveFocus())
+    expect(section).toHaveAttribute('id', 'localizacao')
+  })
+
+  it('o resumo mostra os números do cadastro com a origem de cada um', async () => {
+    vi.resetModules()
+    const items = ITEM_KEYS.map((key) => ({ key, done: true, needs_review: key === 'DC_CAPACITY' }))
+    installApiMock({
+      fetchPlantSetup: vi.fn(async () =>
+        jsonResponse(
+          setupPayload(
+            {
+              technical: {
+                ...setupPayload().technical,
+                dc_capacity_kwp: '4.400',
+                commissioned_on: '2024-08-01',
+              },
+              financial: { plant_id: singlePlant.id, investment_amount_brl: '11200.00', investment_recorded_on: null },
+              confirmed_bills: 3,
+              pending_bills: 1,
+              items,
+              completed: ITEM_KEYS.length,
+            },
+            ITEM_KEYS,
+          ),
+        ),
+      ),
+    })
+
+    await renderPage()
+
+    const strip = await screen.findByRole('region', { name: 'Resumo do cadastro' })
+    expect(within(strip).getByText('7 de 7')).toBeInTheDocument()
+    expect(within(strip).getByText('Confira')).toBeInTheDocument()
+    expect(within(strip).getByText('4,4')).toBeInTheDocument()
+    expect(within(strip).getByText('Estimado')).toBeInTheDocument()
+    expect(within(strip).getByText('ago/24')).toBeInTheDocument()
+    expect(within(strip).getByText(/11\.200,00/)).toBeInTheDocument()
+    expect(screen.getByText('3 faturas confirmadas')).toBeInTheDocument()
+    expect(screen.getByText('1 aguardando conferência')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Importar ou conferir faturas' })).toHaveAttribute('href', '/dashboard/dinheiro')
+  })
+
+  it('sem dados, o resumo diz o que falta e em qual aba, sem mostrar zero', async () => {
+    vi.resetModules()
+    installApiMock()
+
+    await renderPage()
+
+    const strip = await screen.findByRole('region', { name: 'Resumo do cadastro' })
+    expect(within(strip).getAllByText('Falta informar, na aba Instalação')).toHaveLength(2)
+    expect(within(strip).getByText('Falta informar, na aba Investimento')).toBeInTheDocument()
+    expect(within(strip).queryByText(/R\$\s*0/)).not.toBeInTheDocument()
   })
 
   it('salva a instalação enviando só o que mudou, com vírgula decimal convertida e mês virando data', async () => {
@@ -125,8 +237,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     const updateTechnicalConfiguration = vi.fn(async () => jsonResponse({}))
     installApiMock({ fetchPlantSetup, updateTechnicalConfiguration })
 
-    await renderPage()
-    await screen.findByText('0 de 7 itens informados')
+    await renderPage('installation')
+    await waitLoaded()
 
     fireEvent.change(screen.getByLabelText('Mês em que a usina foi ligada'), { target: { value: '2025-09' } })
     fireEvent.change(screen.getByLabelText('Potência das placas (kWp)'), { target: { value: '4,4' } })
@@ -153,8 +265,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     const updateTechnicalConfiguration = vi.fn(async () => jsonResponse({}))
     installApiMock({ updateTechnicalConfiguration })
 
-    await renderPage()
-    await screen.findByText('0 de 7 itens informados')
+    await renderPage('installation')
+    await waitLoaded()
     fireEvent.change(screen.getByLabelText('Inclinação das placas (graus)'), { target: { value: '0' } })
     fireEvent.change(screen.getByLabelText('Para onde as placas estão viradas'), { target: { value: '0' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar instalação' }))
@@ -172,8 +284,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     const updateTechnicalConfiguration = vi.fn(async () => jsonResponse({}))
     installApiMock({ updateTechnicalConfiguration })
 
-    await renderPage()
-    await screen.findByText('0 de 7 itens informados')
+    await renderPage('installation')
+    await waitLoaded()
     fireEvent.change(screen.getByLabelText('Mês em que a usina foi ligada'), { target: { value: '2999-01' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar instalação' }))
 
@@ -186,8 +298,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     const updateTechnicalConfiguration = vi.fn(async () => jsonResponse({}))
     installApiMock({ updateTechnicalConfiguration })
 
-    await renderPage()
-    await screen.findByText('0 de 7 itens informados')
+    await renderPage('installation')
+    await waitLoaded()
     fireEvent.change(screen.getByLabelText('Para onde as placas estão viradas'), { target: { value: 'custom' } })
     fireEvent.change(screen.getByLabelText('Ângulo da direção (graus)'), { target: { value: '20' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar instalação' }))
@@ -202,8 +314,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     const updatePlantLocation = vi.fn(async () => jsonResponse({}))
     installApiMock({ updatePlantLocation })
 
-    await renderPage()
-    await screen.findByText('0 de 7 itens informados')
+    await renderPage('connection')
+    await waitLoaded()
     fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '-17,74' } })
     fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '-48,62' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar localização' }))
@@ -218,8 +330,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     const updateFinancialConfiguration = vi.fn(async () => jsonResponse({}))
     installApiMock({ updateFinancialConfiguration })
 
-    await renderPage()
-    await screen.findByText('0 de 7 itens informados')
+    await renderPage('investment')
+    await waitLoaded()
     fireEvent.change(screen.getByLabelText('Valor total investido (R$)'), { target: { value: '11.200,00' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar investimento' }))
 
@@ -233,8 +345,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     const updateFinancialConfiguration = vi.fn(async () => jsonResponse({}))
     installApiMock({ updateFinancialConfiguration })
 
-    await renderPage()
-    await screen.findByText('0 de 7 itens informados')
+    await renderPage('investment')
+    await waitLoaded()
     fireEvent.change(screen.getByLabelText('Valor total investido (R$)'), { target: { value: '15.000' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar investimento' }))
 
@@ -265,20 +377,23 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
       ),
     })
 
-    await renderPage()
+    const view = await renderPage('installation')
 
     expect(await screen.findByLabelText('Potência das placas (kWp)')).toHaveValue('4,4')
     expect(screen.getByLabelText('Mês em que a usina foi ligada')).toHaveValue('2025-09')
     expect(screen.getByLabelText('Para onde as placas estão viradas')).toHaveValue('0')
-    expect(screen.getByLabelText('Valor total investido (R$)')).toHaveValue('11.200,00')
+    view.unmount()
+
+    await renderPage('investment')
+    expect(await screen.findByLabelText('Valor total investido (R$)')).toHaveValue('11.200,00')
   })
 
   it('perfil sem permissão recebe mensagem clara', async () => {
     vi.resetModules()
     installApiMock({ updatePlantLocation: vi.fn(async () => jsonResponse({ detail: 'forbidden' }, 403)) })
 
-    await renderPage()
-    await screen.findByText('0 de 7 itens informados')
+    await renderPage('connection')
+    await waitLoaded()
     fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '-17,74' } })
     fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '-48,62' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar localização' }))
@@ -295,8 +410,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition }, configurable: true })
 
     try {
-      await renderPage()
-      await screen.findByText('0 de 7 itens informados')
+      await renderPage('connection')
+      await waitLoaded()
       fireEvent.click(screen.getByRole('button', { name: 'Usar a localização deste aparelho' }))
 
       expect(await screen.findByText('Localização preenchida. Confira e salve.')).toBeInTheDocument()
@@ -316,8 +431,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
     Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition }, configurable: true })
 
     try {
-      await renderPage()
-      await screen.findByText('0 de 7 itens informados')
+      await renderPage('connection')
+      await waitLoaded()
       fireEvent.click(screen.getByRole('button', { name: 'Usar a localização deste aparelho' }))
 
       expect(await screen.findByText(/Não foi possível obter a localização/)).toBeInTheDocument()
@@ -335,8 +450,8 @@ describe('PlantSetupPage — o cliente informa os dados da usina', () => {
       vi.resetModules()
       const updateFinancialConfiguration = vi.fn(async () => jsonResponse({}))
       installApiMock({ updateFinancialConfiguration })
-      await renderPage()
-      await screen.findByText('0 de 7 itens informados')
+      await renderPage('investment')
+      await waitLoaded()
       return updateFinancialConfiguration
     }
 
@@ -437,7 +552,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     installApiMock({ fetchProviderAccount, saveProviderAccount })
 
-    await renderPage()
+    await renderPage('connection')
 
     expect(await screen.findByText('Nenhuma conta conectada')).toBeInTheDocument()
     const password = screen.getByLabelText('Senha do app NEPViewer')
@@ -468,7 +583,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     const saveProviderAccount = vi.fn(async () => jsonResponse({ detail: 'provider_login_failed' }, 422))
     installApiMock({ saveProviderAccount })
 
-    await renderPage()
+    await renderPage('connection')
     await screen.findByText('Nenhuma conta conectada')
     fireEvent.change(screen.getByLabelText('Usuário do app NEPViewer'), { target: { value: 'cliente@example.com' } })
     fireEvent.change(screen.getByLabelText('Senha do app NEPViewer'), { target: { value: SECRET } })
@@ -483,7 +598,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     const saveProviderAccount = vi.fn()
     installApiMock({ saveProviderAccount })
 
-    await renderPage()
+    await renderPage('connection')
     await screen.findByText('Nenhuma conta conectada')
     fireEvent.click(screen.getByRole('button', { name: 'Conferir e conectar' }))
 
@@ -500,7 +615,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     vi.resetModules()
     installApiMock({ saveProviderAccount: vi.fn(async () => jsonResponse({ detail }, status)) })
 
-    await renderPage()
+    await renderPage('connection')
     await screen.findByText('Nenhuma conta conectada')
     fireEvent.change(screen.getByLabelText('Usuário do app NEPViewer'), { target: { value: 'a@b.c' } })
     fireEvent.change(screen.getByLabelText('Senha do app NEPViewer'), { target: { value: 'x' } })
@@ -518,7 +633,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     const deleteProviderAccount = vi.fn(async () => new Response(null, { status: 204 }))
     installApiMock({ fetchProviderAccount, deleteProviderAccount })
 
-    await renderPage()
+    await renderPage('connection')
 
     expect(await screen.findByText(/Última leitura em/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Senha do app NEPViewer')).not.toBeInTheDocument()
@@ -539,7 +654,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
       ),
     })
 
-    await renderPage()
+    await renderPage('connection')
 
     expect(await screen.findByText('Conectada, mas a última leitura falhou')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Trocar senha ou conta' }))
@@ -551,7 +666,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     vi.resetModules()
     installApiMock()
 
-    await renderPage()
+    await renderPage('connection')
     await screen.findByText('Nenhuma conta conectada')
     const password = screen.getByLabelText('Senha do app NEPViewer')
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar senha' }))
@@ -564,7 +679,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     vi.resetModules()
     installApiMock({ fetchProviderAccount: vi.fn(async () => jsonResponse(CONNECTED)) })
 
-    await renderPage()
+    await renderPage('connection')
     fireEvent.click(await screen.findByRole('button', { name: 'Trocar senha ou conta' }))
     expect(screen.getByLabelText('Usuário do app NEPViewer')).toHaveFocus()
     fireEvent.change(screen.getByLabelText('Senha do app NEPViewer'), { target: { value: SECRET } })
@@ -581,7 +696,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     const deleteProviderAccount = vi.fn(async () => new Response('erro', { status: 500 }))
     installApiMock({ fetchProviderAccount: vi.fn(async () => jsonResponse(CONNECTED)), deleteProviderAccount })
 
-    await renderPage()
+    await renderPage('connection')
     fireEvent.click(await screen.findByRole('button', { name: 'Desconectar' }))
     const confirm = screen.getByRole('button', { name: 'Sim, desconectar' })
     expect(confirm).toHaveFocus()
@@ -602,7 +717,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     )
     installApiMock({ fetchProviderAccount, deleteProviderAccount })
 
-    await renderPage()
+    await renderPage('connection')
     fireEvent.click(await screen.findByRole('button', { name: 'Desconectar' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sim, desconectar' }))
 
@@ -619,7 +734,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
       .mockResolvedValue(jsonResponse(NO_CONNECTION))
     installApiMock({ fetchProviderAccount })
 
-    await renderPage()
+    await renderPage('connection')
 
     expect(await screen.findByText('Erro ao buscar a conexão com o inversor.')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Tentar novamente/ })[0])
@@ -637,7 +752,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
       saveProviderAccount: vi.fn(async () => jsonResponse({ ...CONNECTED, devices_found: 1 })),
     })
 
-    await renderPage()
+    await renderPage('connection')
     await screen.findByText('Nenhuma conta conectada')
     fireEvent.change(screen.getByLabelText('Usuário do app NEPViewer'), { target: { value: 'a@b.c' } })
     fireEvent.change(screen.getByLabelText('Senha do app NEPViewer'), { target: { value: SECRET } })
@@ -652,7 +767,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     const saveProviderAccount = vi.fn(async () => jsonResponse({ ...CONNECTED, devices_found: 1 }))
     installApiMock({ saveProviderAccount })
 
-    await renderPage()
+    await renderPage('connection')
     await screen.findByText('Nenhuma conta conectada')
     const form = screen.getByRole('form', { name: 'Conectar a conta do inversor' })
     expect(within(form).queryByRole('radio')).not.toBeInTheDocument()
@@ -678,7 +793,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
   it('conexão conectada oferece reler dados na marca e desconectar sem aviso extra', async () => {
     vi.resetModules()
     installApiMock({ fetchProviderAccount: vi.fn(async () => jsonResponse(CONNECTED)) })
-    await renderPage()
+    await renderPage('connection')
     expect(await screen.findByRole('button', { name: 'Buscar dados da usina na marca' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Desconectar' }))
     expect(screen.getByText(/deixa de ser buscada\. Confirma\?/)).toBeInTheDocument()
@@ -693,7 +808,7 @@ describe('PlantSetupPage — conexão com o inversor (ADR-091)', () => {
     vi.resetModules()
     installApiMock({ saveProviderAccount: vi.fn(async () => jsonResponse({ detail: code }, 422)) })
 
-    await renderPage()
+    await renderPage('connection')
     await screen.findByText('Nenhuma conta conectada')
     fireEvent.change(screen.getByLabelText('Usuário do app NEPViewer'), { target: { value: 'a@b.c' } })
     fireEvent.change(screen.getByLabelText('Senha do app NEPViewer'), { target: { value: SECRET } })
@@ -729,7 +844,7 @@ describe('PlantSetupPage — buscar dados da usina na marca (ADR-094)', () => {
       refreshPlantProfile,
     })
 
-    await renderPage()
+    await renderPage('connection')
     fireEvent.click(await screen.findByRole('button', { name: 'Buscar dados da usina na marca' }))
 
     expect(await screen.findByText(/Dados lidos na NEPViewer: Potência dos painéis, Localização/)).toBeInTheDocument()
@@ -756,7 +871,7 @@ describe('PlantSetupPage — falha ao carregar as usinas', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }))
 
       await waitFor(() => expect(fetchPlants).toHaveBeenCalledTimes(2))
-      expect(await screen.findByText('0 de 7 itens informados')).toBeInTheDocument()
+      expect(await screen.findByText('0 de 7')).toBeInTheDocument()
       expect(reload).not.toHaveBeenCalled()
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
