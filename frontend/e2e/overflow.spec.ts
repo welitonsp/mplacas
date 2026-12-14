@@ -176,10 +176,15 @@ test.describe('layout não rola de lado', () => {
     // "Como calculamos" (subpágina de Dinheiro, ADR-086): fórmulas em fonte
     // mono são o risco de estourar a largura no celular.
     await page.getByRole('navigation', { name: 'Seções do painel' }).getByRole('link', { name: 'Dinheiro', exact: true }).click({ force: true })
+    // Aba no topo desde o padrão de painel (antes: cartão no fim). Topo antes
+    // do clique forçado, para não acertar o cabeçalho fixo; as asserções
+    // abaixo valem nos dois builds (referência e candidato).
+    await page.evaluate(() => window.scrollTo(0, 0))
     const metodo = page.getByRole('main').getByRole('link', { name: /Como calculamos/ })
     await metodo.scrollIntoViewIfNeeded()
     await metodo.click({ force: true })
-    await expect(page.getByRole('heading', { level: 1, name: 'Como calculamos' })).toBeVisible()
+    await expect(page).toHaveURL(/\/como-calculamos/)
+    await expect(page.getByRole('heading', { level: 2, name: 'De onde vem cada número' })).toBeVisible()
     const larguras2 = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
       documento: document.documentElement.scrollWidth,

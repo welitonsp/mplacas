@@ -69,9 +69,16 @@ function Detail({ label, value, note }: { label: string; value: string; note?: s
 export function BillComparisonCard({
   indicators,
   referenceMonth,
+  summarizedAbove = false,
+  className = 'md:col-span-6 lg:col-span-12',
 }: {
   indicators: ExecutiveIndicators
   referenceMonth: string
+  // Na aba Dinheiro a faixa de indicadores do topo já mostra a economia, o
+  // valor da fatura (com o aviso da iluminação pública) e os créditos: aqui
+  // eles não se repetem (ADR-083, cada número uma vez por tela).
+  summarizedAbove?: boolean
+  className?: string
 }) {
   const withoutSolar = toNumber(indicators.bill_without_solar_brl ?? null)
   const paid = toNumber(indicators.total_amount_brl)
@@ -119,12 +126,13 @@ export function BillComparisonCard({
   }
 
   return (
-    <section className="md:col-span-6 lg:col-span-12" aria-labelledby="bill-comparison-heading">
+    <section className={className} aria-labelledby="bill-comparison-heading">
       <SectionTitle as="h2" id="bill-comparison-heading">
         Sua conta com e sem a usina
       </SectionTitle>
       <Card className="sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
+          {!summarizedAbove && (
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-[var(--color-text-secondary)]">
               Economia no ciclo {formatCycleLabel(referenceMonth)}
@@ -134,6 +142,7 @@ export function BillComparisonCard({
               <span className="ml-2 align-middle font-sans text-xs font-semibold text-[var(--color-chart-reference)]">Estimado</span>
             </p>
           </div>
+          )}
           {tariffLabel && (
             <span className="inline-flex rounded-md bg-[var(--color-surface-subtle)] px-2 py-1 text-xs font-semibold text-[var(--color-text-secondary)]">
               {tariffLabel}
@@ -143,7 +152,13 @@ export function BillComparisonCard({
 
         <div className="mt-5 space-y-4">
           <BillBar label="Sem a usina, você pagaria" value={withoutSolar} max={max} tone="muted" />
-          <BillBar label="Valor da fatura com a usina" value={paid} max={max} tone="brand" note="Inclui a iluminação pública." />
+          <BillBar
+            label="Valor da fatura com a usina"
+            value={paid}
+            max={max}
+            tone="brand"
+            note={summarizedAbove ? undefined : 'Inclui a iluminação pública.'}
+          />
         </div>
 
         <dl className="mt-6 grid grid-cols-1 gap-x-6 gap-y-4 border-t border-[var(--color-border)] pt-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -161,11 +176,13 @@ export function BillComparisonCard({
                 : undefined
             }
           />
+          {!summarizedAbove && (
           <Detail
             label="Créditos guardados"
             value={`${formatNumber(indicators.credit_balance_kwh, 2)} kWh`}
             note={creditValue != null ? `Valem cerca de ${formatCurrency(creditValue)} a preços deste ciclo.` : undefined}
           />
+          )}
           {coverage != null && imported != null && imported > 0 && (
             <Detail
               label="Pago com créditos"

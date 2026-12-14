@@ -46,8 +46,18 @@ export function KpiTile(props: KpiTileProps) {
     <div
       data-testid="kpi-tile"
       aria-busy={props.state === 'loading' || undefined}
-      className="flex h-full min-w-0 flex-col gap-2 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5"
+      className="relative flex h-full min-w-0 flex-col gap-2 overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5"
     >
+      {/* "Linha de energia" (critério de 14/12/2026: fácil de entender, com
+          toque futurista): faixa fina em degradê do verde solar para o azul da
+          marca no topo do cartão. Só decoração — não carrega informação, não
+          fica atrás de texto e por isso não mexe no contraste. */}
+      <span
+        aria-hidden="true"
+        data-testid="kpi-energy-line"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
+        style={{ backgroundImage: 'linear-gradient(90deg, var(--color-energy-solar), var(--color-brand-primary))' }}
+      />
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <p className="min-w-0 text-[13px] font-medium text-[var(--color-text-secondary)]">{label}</p>
         {props.state === 'ready' && props.chip && (

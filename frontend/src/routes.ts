@@ -49,6 +49,16 @@ export const ENERGY_SECTION_TABS = {
 
 export const DASHBOARD_FINANCIAL_PATH = `${DASHBOARD_ROOT_PATH}/${MONEY_SEGMENT}` as const
 export const DASHBOARD_METHODOLOGY_PATH = `${DASHBOARD_ROOT_PATH}/${METHODOLOGY_SEGMENT}` as const
+// Abas da área Dinheiro (mesma regra 5): o resumo e "Como calculamos" lado a
+// lado no topo, em vez de um cartão "abrir" no fim da aba.
+export const MONEY_SECTION_TABS = {
+  label: 'Seções de Dinheiro',
+  items: [
+    { to: DASHBOARD_FINANCIAL_PATH, label: 'Visão geral' },
+    { to: DASHBOARD_METHODOLOGY_PATH, label: 'Como calculamos' },
+  ],
+} as const
+
 export const DASHBOARD_SETUP_PATH = `${DASHBOARD_ROOT_PATH}/${SETUP_SEGMENT}` as const
 export const DASHBOARD_CLIENTS_PATH = `${DASHBOARD_ROOT_PATH}/${CLIENTS_SEGMENT}` as const
 

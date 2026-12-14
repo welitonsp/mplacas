@@ -39,20 +39,26 @@ export function FinancialSection({
 
   return (
     <>
-      <BillComparisonCard indicators={indicators} referenceMonth={referenceMonth} />
+      {/* Padrão de painel 2026-12, regra 4: o cartão grande (a conta com e sem
+          a usina) com o detalhe da fatura ao lado, aberto — antes era um
+          cartão de "abrir" de largura cheia. */}
+      <BillComparisonCard
+        indicators={indicators}
+        referenceMonth={referenceMonth}
+        summarizedAbove
+        className="md:col-span-6 lg:col-span-8"
+      />
       <SavingsUnavailableCard indicators={indicators} referenceMonth={referenceMonth} />
 
       <BillDetails indicators={indicators} referenceMonth={referenceMonth} />
 
       {!investmentMissing && (
-      <section className="md:col-span-6 lg:col-span-12">
+      <section className="md:col-span-6 lg:col-span-7">
         <SectionTitle as="h2">Retorno do investimento</SectionTitle>
         {financialReturn.error ? (
           <RetryableError message={financialReturn.error} onRetry={financialReturn.refetch} />
         ) : (
-          <div className="max-w-5xl">
-            <FinancialReturnSection financialReturn={financialReturn.data} />
-          </div>
+          <FinancialReturnSection financialReturn={financialReturn.data} summarizedAbove />
         )}
       </section>
       )}
@@ -62,49 +68,35 @@ export function FinancialSection({
 
 // Quando `BillComparisonCard` não aparece (economia sem cálculo, ou backend
 // anterior ao ADR-080 sem a conta "sem a usina"), a economia não pode sumir em
-// silêncio nem virar R$ 0,00: diz o motivo ou mostra só o valor.
+// silêncio nem virar R$ 0,00: diz o motivo ou mostra só o valor. O saldo de
+// créditos está na faixa de indicadores do topo e não se repete aqui.
 function SavingsUnavailableCard({ indicators, referenceMonth }: { indicators: ExecutiveIndicators; referenceMonth: string }) {
   const savings = toNumber(indicators.estimated_savings_brl)
   const withoutSolar = toNumber(indicators.bill_without_solar_brl ?? null)
   const paid = toNumber(indicators.total_amount_brl)
   if (savings != null && withoutSolar != null && paid != null) return null
+  // Com a economia calculada (backend anterior ao ADR-080, sem a conta "sem a
+  // usina"), o valor já está na faixa de indicadores do topo: nada a repetir.
+  if (savings != null) return null
   const cycle = formatCycleLabel(referenceMonth)
-  // Saldo e cobertura moram na conta do ciclo; sem ela, continuam aqui.
-  const balance = toNumber(indicators.credit_balance_kwh)
+  // A cobertura mora na conta do ciclo; sem ela, continua aqui.
   const coverage = toNumber(indicators.credit_coverage_rate_percent)
   const imported = toNumber(indicators.imported_kwh)
   return (
-    <section className="md:col-span-6 lg:col-span-12" aria-labelledby="savings-fallback-heading">
+    <section className="md:col-span-6 lg:col-span-8" aria-labelledby="savings-fallback-heading">
       <SectionTitle as="h2" id="savings-fallback-heading">
         {`Economia em ${cycle}`}
       </SectionTitle>
       <Card className="sm:p-6">
-        {savings == null ? (
-          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
-            {indicators.savings_unavailable_reason
-              ? savingsUnavailableMessage(indicators.savings_unavailable_reason)
-              : 'Economia ainda não disponível para este ciclo.'}
-          </p>
-        ) : (
-          <p className="font-display text-[28px] font-semibold tabular-nums text-[var(--color-success-text)]">
-            {formatCurrency(savings)}
-            <span className="ml-2 align-middle font-sans text-xs font-semibold text-[var(--color-chart-reference)]">Estimado</span>
-          </p>
-        )}
-        {(balance != null || (coverage != null && imported != null && imported > 0)) && (
-          <dl className="mt-4 grid grid-cols-1 gap-4 border-t border-[var(--color-border)] pt-4 sm:grid-cols-2">
-            {balance != null && (
-              <div>
-                <dt className="text-[13px] font-medium text-[var(--color-text-secondary)]">Créditos guardados</dt>
-                <dd className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--color-text-primary)]">{`${formatNumber(balance, 2)} kWh`}</dd>
-              </div>
-            )}
-            {coverage != null && imported != null && imported > 0 && (
-              <div>
-                <dt className="text-[13px] font-medium text-[var(--color-text-secondary)]">Pago com créditos</dt>
-                <dd className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--color-text-primary)]">{`${formatNumber(coverage, 1)}% da energia da rede`}</dd>
-              </div>
-            )}
+        <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+          {indicators.savings_unavailable_reason
+            ? savingsUnavailableMessage(indicators.savings_unavailable_reason)
+            : 'Economia ainda não disponível para este ciclo.'}
+        </p>
+        {coverage != null && imported != null && imported > 0 && (
+          <dl className="mt-4 border-t border-[var(--color-border)] pt-4">
+            <dt className="text-[13px] font-medium text-[var(--color-text-secondary)]">Pago com créditos</dt>
+            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--color-text-primary)]">{`${formatNumber(coverage, 1)}% da energia da rede`}</dd>
           </dl>
         )}
       </Card>
@@ -147,8 +139,7 @@ export function describeTariffClass(key: string | null, presumed: boolean, sourc
     : `Classe tarifária lida da fatura: ${label}.${noTariff}`
 }
 
-// Decomposição do valor da fatura e as tarifas impressas nela. Recolhido: é
-// conferência, não leitura do dia a dia. As duas tarifas eram mostradas lado a
+// Decomposição do valor da fatura e as tarifas impressas nela. As duas tarifas eram mostradas lado a
 // lado com a tarifa cheia do cálculo "sem a usina" sem explicação, o que parecia
 // erro (auditoria de 2026-10-23); aqui cada uma diz o que é.
 function BillDetails({ indicators, referenceMonth }: { indicators: ExecutiveIndicators; referenceMonth: string }) {
@@ -185,22 +176,19 @@ function BillDetails({ indicators, referenceMonth }: { indicators: ExecutiveIndi
 
   if (total == null && billTariffWithTaxes == null) return null
 
+  // Aberto, ao lado da conta com e sem a usina (padrão de painel 2026-12,
+  // regras 4 e 5): o valor da fatura está na faixa do topo; aqui fica do que
+  // ele é feito e as tarifas, cada uma dizendo o que é.
   return (
-    <section className="md:col-span-6 lg:col-span-12" aria-label={`Detalhes da fatura de ${cycle}`}>
-      <details className="group rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
-        <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 rounded-[var(--radius-card)] px-5 text-sm font-semibold text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)] [&::-webkit-details-marker]:hidden">
-          {`Detalhes da fatura de ${cycle}`}
-          <span aria-hidden="true" className="text-[var(--color-gray-500)] transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none">
-            ›
-          </span>
-        </summary>
-        <div className="flex flex-col gap-5 border-t border-[var(--color-border)] p-5">
+    <section className="md:col-span-6 lg:col-span-4" aria-labelledby="bill-details-heading">
+      <SectionTitle as="h2" id="bill-details-heading">
+        {`Detalhes da fatura de ${cycle}`}
+      </SectionTitle>
+      <Card className="sm:p-6">
+        <div className="flex flex-col gap-5">
           {total != null && energy != null && lighting != null && (
             <div>
-              <p className="text-[13px] font-medium text-[var(--color-text-secondary)]">Valor da fatura</p>
-              <p className="mt-1 mb-3 font-display text-2xl font-semibold tabular-nums text-[var(--color-text-primary)]">
-                {formatCurrency(total)}
-              </p>
+              <p className="mb-3 text-[13px] font-medium text-[var(--color-text-secondary)]">Do que é feito o valor</p>
               <StackedBar
                 segments={[
                   { label: 'Energia e encargos', value: energy, tone: 'neutral' },
@@ -212,7 +200,7 @@ function BillDetails({ indicators, referenceMonth }: { indicators: ExecutiveIndi
             </div>
           )}
           {billTariffWithTaxes != null && (
-            <div className="grid grid-cols-1 gap-4 border-t border-[var(--color-border)] pt-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-3 border-t border-[var(--color-border)] pt-4">
               <dl>
                 <dt className="text-[13px] font-medium text-[var(--color-text-secondary)]">Tarifa impressa na fatura</dt>
                 <dd className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--color-text-primary)]">
@@ -223,7 +211,7 @@ function BillDetails({ indicators, referenceMonth }: { indicators: ExecutiveIndi
                 )}
               </dl>
               {tariffNote && (
-                <p className="text-[13px] leading-5 text-[var(--color-text-secondary)] sm:self-center">{tariffNote}</p>
+                <p className="text-[13px] leading-5 text-[var(--color-text-secondary)]">{tariffNote}</p>
               )}
             </div>
           )}
@@ -239,7 +227,7 @@ function BillDetails({ indicators, referenceMonth }: { indicators: ExecutiveIndi
             </ul>
           )}
         </div>
-      </details>
+      </Card>
     </section>
   )
 }

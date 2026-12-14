@@ -47,6 +47,17 @@ describe('BillComparisonCard', () => {
     expect(screen.getByText('Com a tarifa cheia da distribuidora: R$ 1,146/kWh com impostos')).toBeInTheDocument()
   })
 
+  it('na aba Dinheiro (faixa do topo com economia, fatura e créditos): não repete esses números', () => {
+    render(<BillComparisonCard indicators={base} referenceMonth="2026-09" summarizedAbove />)
+
+    expect(screen.queryByText(/Economia no ciclo/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Créditos guardados')).not.toBeInTheDocument()
+    expect(screen.queryByText('Inclui a iluminação pública.')).not.toBeInTheDocument()
+    // A comparação em barras, que é o assunto do cartão, continua.
+    expect(screen.getByText('Sem a usina, você pagaria')).toBeInTheDocument()
+    expect(screen.getByText('Valor da fatura com a usina')).toBeInTheDocument()
+  })
+
   it('sem a origem da tarifa (backend antigo), não afirma nada sobre ela', () => {
     render(<BillComparisonCard indicators={base} referenceMonth="2026-09" />)
     expect(screen.queryByText(/tarifa/i)).not.toBeInTheDocument()

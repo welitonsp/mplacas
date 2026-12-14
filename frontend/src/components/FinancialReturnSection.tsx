@@ -16,8 +16,12 @@ import { Card } from './Card'
 // silencioso nem um "R$ 0,00"/"0%" fabricado quando o backend manda `null`.
 export function FinancialReturnSection({
   financialReturn,
+  summarizedAbove = false,
 }: {
   financialReturn: FinancialReturnResponse | null
+  // Na aba Dinheiro o percentual "Já voltou do investimento" está na faixa de
+  // indicadores do topo; aqui fica só a barra de progresso e o lucro.
+  summarizedAbove?: boolean
 }) {
   if (financialReturn === null) {
     return (
@@ -108,6 +112,7 @@ export function FinancialReturnSection({
         )}
 
         <div className="mt-5">
+          {!summarizedAbove && (
           <div className="flex items-end justify-between gap-3">
             <div>
               <p className="text-xs font-medium text-gray-500">Já voltou do investimento</p>
@@ -120,6 +125,7 @@ export function FinancialReturnSection({
               Progresso financeiro
             </span>
           </div>
+          )}
           {netGain != null && (
             <p className="mt-2 text-sm font-semibold tabular-nums text-gray-900">
               {netGain >= 0

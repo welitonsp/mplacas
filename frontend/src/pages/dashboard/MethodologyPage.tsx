@@ -3,7 +3,7 @@ import { Card } from '../../components/Card'
 import { PageHeader } from '../../components/PageHeader'
 import { SectionTitle } from '../../components/SectionTitle'
 import { useModuleTitle } from '../../hooks/useModuleTitle'
-import { DASHBOARD_FINANCIAL_PATH } from '../../routes'
+import { MONEY_SECTION_TABS } from '../../routes'
 
 // "Como calculamos" (ADR-086): cada número que o MPlacas mostra, de onde vem e
 // a regra (ou norma) por trás. Texto fixo, sem dado da usina — é a memória de
@@ -41,14 +41,18 @@ function Section({ id, title, children }: { id: string; title: string; children:
 export function MethodologyPage() {
   const headingRef = useModuleTitle('Como calculamos')
   return (
-    <div className="mx-auto max-w-3xl">
+    <>
+      {/* Cabeçalho na largura da página, com as abas de Dinheiro (padrão de
+          painel 2026-12, regra 5), como em Energia > Detalhes técnicos; o
+          texto continua numa coluna de leitura. */}
       <PageHeader
-        eyebrow="Dinheiro"
-        title="Como calculamos"
+        eyebrow="Sua usina"
+        title="Dinheiro"
         description="De onde vem cada número e qual regra está por trás dele."
         headingRef={headingRef}
-        backLink={{ to: DASHBOARD_FINANCIAL_PATH, label: 'Voltar para Dinheiro' }}
+        tabs={MONEY_SECTION_TABS}
       />
+      <div className="mx-auto max-w-3xl">
 
       <Section id="fontes" title="De onde vem cada número">
         <Rule title="Produção das placas">
@@ -208,6 +212,7 @@ export function MethodologyPage() {
           distribuidora e, sem solução, a ANEEL (telefone 167).
         </Rule>
       </Section>
-    </div>
+      </div>
+    </>
   )
 }

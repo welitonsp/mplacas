@@ -14,7 +14,11 @@ import { MetricCardSkeletonGrid } from '../../components/MetricCardSkeletonGrid'
 import { RefreshBar } from '../../components/RefreshBar'
 import { RetryableError } from '../../components/RetryableError'
 import { PageHeader } from '../../components/PageHeader'
-import { MethodologyLink } from '../../components/MethodologyLink'
+import { MoneyKpiStrip, type MoneyCycle } from '../../components/money/MoneyKpiStrip'
+import type { KpiSource } from '../../components/kpi/generationTiles'
+import type { FinancialReturnResponse } from '../../lib/dashboard/financial-return-contracts'
+import { MONEY_SECTION_TABS } from '../../routes'
+import { formatCycleLabel } from '../../lib/format'
 
 // Painel do investidor sob demanda: chunk próprio (gráfico de patrimônio +
 // premissas), para não estourar o teto de 15 kB do módulo Financeiro.
@@ -136,7 +140,24 @@ export function FinancialPage() {
 
   const data = executive.data
   const indicators = data?.current_cycle.indicators
-  const executiveLoading = executive.status === 'loading'
+
+  // Fontes da faixa de indicadores (mesmo formato de Início e Energia).
+  const cycleSource: KpiSource<MoneyCycle> =
+    data && indicators
+      ? { state: 'ready', data: { indicators, cycleLabel: formatCycleLabel(data.current_cycle.reference_month) } }
+      : executive.error === NO_CYCLE
+        ? { state: 'unavailable', text: 'Aparece depois da primeira fatura' }
+        : executive.error
+          ? { state: 'unavailable', text: 'Não carregou agora' }
+          : { state: 'loading' }
+  const returnSource: KpiSource<FinancialReturnResponse> = financialReturn.data
+    ? { state: 'ready', data: financialReturn.data }
+    : financialReturn.error
+      ? { state: 'unavailable', text: 'Não carregou agora' }
+      : { state: 'loading' }
+  // Sem valor investido o retorno não aparece; a previsão da próxima fatura
+  // ocupa então a linha toda em vez de deixar um vão ao lado.
+  const returnShown = financialReturn.data?.unavailable_reason !== 'INVESTMENT_NOT_REGISTERED'
 
   return (
     <>
@@ -149,6 +170,7 @@ export function FinancialPage() {
         description="Quanto a usina já devolveu e quanto rende."
         headingRef={headingRef}
         actions={<RefreshBar onRefresh={refreshAll} loading={loading} className="mb-0 lg:justify-self-end" />}
+        tabs={MONEY_SECTION_TABS}
       />
       {executive.error === NO_CYCLE && (
         <EmptyState
@@ -175,12 +197,16 @@ export function FinancialPage() {
         />
       )}
 
-      {executiveLoading && !data && <MetricCardSkeletonGrid />}
+      {/* Faixa de indicadores no topo (padrão de painel 2026-12, regra 3):
+          a resposta de "quanto ganhei?" antes de qualquer detalhe. Com erro
+          do executivo, cada cartão diz por que está sem número. */}
+      {executive.error !== NO_CYCLE && <MoneyKpiStrip cycle={cycleSource} financialReturn={returnSource} />}
 
       {data && indicators && (
-        // Grade de 12 colunas: cada `<section>` de `FinancialSection` e o painel
-        // do investidor ocupam uma linha cheia (`md:col-span-6 lg:col-span-12`).
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-6 lg:grid-cols-12 lg:gap-6 items-start">
+        // Grade de 12 colunas (regra 4): conta com e sem a usina (8) com o
+        // detalhe da fatura ao lado (4); retorno do investimento (7) com a
+        // próxima fatura ao lado (5); Usina × CDI e ampliação em linha cheia.
+        <div className="mt-6 grid grid-cols-1 items-start gap-4 md:grid-cols-6 lg:grid-cols-12 lg:gap-6">
           <FinancialSection
             indicators={indicators}
             referenceMonth={data.current_cycle.reference_month}
@@ -194,7 +220,11 @@ export function FinancialPage() {
               />
             }
           >
-            <NextBillForecastSection plantId={plantId} refreshKey={expansionRefresh} />
+            <NextBillForecastSection
+              plantId={plantId}
+              refreshKey={expansionRefresh}
+              className={returnShown ? 'md:col-span-6 lg:col-span-5' : 'md:col-span-6 lg:col-span-12'}
+            />
           </Suspense>
           <Suspense
             fallback={
@@ -241,7 +271,6 @@ export function FinancialPage() {
           <ScrollToBillsOnce />
         </Suspense>
       </div>
-      <MethodologyLink subtitle="Economia, tarifas homologadas, bandeira, Fio B, créditos e ampliação" />
     </>
   )
 }
