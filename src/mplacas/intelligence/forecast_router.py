@@ -14,7 +14,13 @@ from mplacas.core.config import get_settings
 from mplacas.core.tenancy import ReadPlant
 from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_principal_context
-from mplacas.intelligence.forecast import NextBillForecast, Scenario
+from mplacas.intelligence.forecast import (
+    HorizonCycle,
+    HorizonForecast,
+    HorizonTotals,
+    NextBillForecast,
+    Scenario,
+)
 from mplacas.intelligence.forecast_service import (
     ForecastPlantNotFoundError,
     WeatherFetcher,
@@ -54,6 +60,59 @@ def _scenario(scenario: Scenario | None) -> dict[str, str | None] | None:
     }
 
 
+def _totals(totals: HorizonTotals | None) -> dict[str, str | None] | None:
+    if totals is None:
+        return None
+    return {
+        "production_kwh": _text(totals.production_kwh),
+        "injected_kwh": _text(totals.injected_kwh),
+        "grid_consumption_kwh": _text(totals.grid_consumption_kwh),
+        "shortfall_kwh": _text(totals.shortfall_kwh),
+        "bill_estimate_brl": _text(totals.bill_estimate_brl),
+        "credit_balance_end_kwh": _text(totals.credit_balance_end_kwh),
+        "lowest_credit_balance_kwh": _text(totals.lowest_credit_balance_kwh),
+        "lowest_credit_balance_month": totals.lowest_credit_balance_month,
+        "first_shortfall_month": totals.first_shortfall_month,
+    }
+
+
+def _horizon_cycle(cycle: HorizonCycle) -> dict[str, object]:
+    return {
+        "reference_month": cycle.reference_month,
+        "cycle_start": _text(cycle.cycle_start),
+        "expected_reading_date": _text(cycle.expected_reading_date),
+        "cycle_days": cycle.cycle_days,
+        "is_next_bill": cycle.is_next_bill,
+        "consumption_method": cycle.consumption_method,
+        "export_fraction": _text(cycle.export_fraction),
+        "export_method": cycle.export_method,
+        "scenarios": {
+            "pessimistic": _scenario(cycle.pessimistic),
+            "likely": _scenario(cycle.likely),
+            "optimistic": _scenario(cycle.optimistic),
+        },
+    }
+
+
+def serialize_horizon(horizon: HorizonForecast | None) -> dict[str, object] | None:
+    if horizon is None:
+        return None
+    return {
+        "model_version": horizon.model_version,
+        "nature": "ESTIMATED",
+        "available": horizon.available,
+        "unavailable_reasons": list(horizon.unavailable_reasons),
+        "cycles": [_horizon_cycle(cycle) for cycle in horizon.cycles],
+        "totals": {
+            "pessimistic": _totals(horizon.pessimistic),
+            "likely": _totals(horizon.likely),
+            "optimistic": _totals(horizon.optimistic),
+        },
+        "assumptions": list(horizon.assumptions),
+        "warnings": list(horizon.warnings),
+    }
+
+
 def serialize_forecast(forecast: NextBillForecast) -> dict[str, object]:
     return {
         "model_version": forecast.model_version,
@@ -80,6 +139,7 @@ def serialize_forecast(forecast: NextBillForecast) -> dict[str, object]:
             "optimistic": _scenario(forecast.optimistic),
         },
         "warnings": list(forecast.warnings),
+        "horizon": serialize_horizon(forecast.horizon),
         "weather_attribution": WEATHER_ATTRIBUTION,
     }
 
@@ -109,6 +169,8 @@ def weather_fetcher() -> WeatherFetcher | None:
 @router.get("/forecast/latest")
 async def latest_forecast(scoped: ReadPlant, response: Response) -> dict[str, object]:
     """Previsão da próxima fatura (INT-014): produção, créditos e conta estimada.
+
+    Traz também ``horizon``: os 12 próximos ciclos pelo normal de cada período.
 
     Estimativa em três cenários. Nada é gravado; a previsão do tempo fica só
     em memória por algumas horas.
