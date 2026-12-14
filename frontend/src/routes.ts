@@ -21,6 +21,11 @@ const MONEY_SEGMENT = 'dinheiro'
 const METHODOLOGY_SEGMENT = 'dinheiro/como-calculamos'
 // "Minha usina": onde o cliente informa os dados da própria usina.
 const SETUP_SEGMENT = 'minha-usina'
+// Abas de "Minha usina" (padrão de painel 2026-12, regra 5): em vez de sete
+// formulários empilhados numa rolagem só, cada grupo tem o seu endereço.
+const SETUP_INSTALLATION_SEGMENT = 'minha-usina/instalacao'
+const SETUP_CONNECTION_SEGMENT = 'minha-usina/conexao'
+const SETUP_INVESTMENT_SEGMENT = 'minha-usina/investimento'
 // "Clientes" (ADR-093): só o dono da plataforma vê — convida e acompanha clientes.
 const CLIENTS_SEGMENT = 'clientes'
 
@@ -31,6 +36,9 @@ export const DASHBOARD_MODULE_SEGMENTS = {
   financial: MONEY_SEGMENT,
   methodology: METHODOLOGY_SEGMENT,
   setup: SETUP_SEGMENT,
+  setupInstallation: SETUP_INSTALLATION_SEGMENT,
+  setupConnection: SETUP_CONNECTION_SEGMENT,
+  setupInvestment: SETUP_INVESTMENT_SEGMENT,
   clients: CLIENTS_SEGMENT,
 } as const
 
@@ -60,6 +68,20 @@ export const MONEY_SECTION_TABS = {
 } as const
 
 export const DASHBOARD_SETUP_PATH = `${DASHBOARD_ROOT_PATH}/${SETUP_SEGMENT}` as const
+export const DASHBOARD_SETUP_INSTALLATION_PATH = `${DASHBOARD_ROOT_PATH}/${SETUP_INSTALLATION_SEGMENT}` as const
+export const DASHBOARD_SETUP_CONNECTION_PATH = `${DASHBOARD_ROOT_PATH}/${SETUP_CONNECTION_SEGMENT}` as const
+export const DASHBOARD_SETUP_INVESTMENT_PATH = `${DASHBOARD_ROOT_PATH}/${SETUP_INVESTMENT_SEGMENT}` as const
+// Abas da área Minha usina (mesma regra 5): o resumo do cadastro e os três
+// grupos de formulário lado a lado no topo.
+export const SETUP_SECTION_TABS = {
+  label: 'Seções de Minha usina',
+  items: [
+    { to: DASHBOARD_SETUP_PATH, label: 'Resumo' },
+    { to: DASHBOARD_SETUP_INSTALLATION_PATH, label: 'Instalação' },
+    { to: DASHBOARD_SETUP_CONNECTION_PATH, label: 'Conexão e local' },
+    { to: DASHBOARD_SETUP_INVESTMENT_PATH, label: 'Investimento' },
+  ],
+} as const
 export const DASHBOARD_CLIENTS_PATH = `${DASHBOARD_ROOT_PATH}/${CLIENTS_SEGMENT}` as const
 
 // Tela pública do convite (ADR-093): o token vem no fragmento `#token=`.
