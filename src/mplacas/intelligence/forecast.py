@@ -11,6 +11,10 @@ do medidor até a próxima):
 - o saldo de créditos no fim do ciclo e, se faltar crédito, quanto a mais vem
   na conta (modelo de fatura do ADR-078).
 
+``forecast_horizon`` estende a mesma conta para os 12 próximos ciclos (etapa 5
+do plano): sem previsão do tempo, só o "normal" de cada período e o consumo
+sazonal, levando o saldo de créditos de um ciclo para o outro.
+
 Sempre três cenários (pessimista, provável, otimista), nunca um número só.
 Regras: nunca inventar um valor (cada lacuna vira um motivo de
 indisponibilidade); nunca misturar produção com injeção; tudo é estimativa.
@@ -25,6 +29,7 @@ from enum import StrEnum
 from statistics import median
 
 from mplacas.data_quality import is_nonnegative_finite
+from mplacas.intelligence.expansion import MINIMUM_BILLING_WARNING_KWH
 from mplacas.intelligence.investor_metrics import (
     LAST_TRANSITION_YEAR,
     add_months,
@@ -33,6 +38,17 @@ from mplacas.intelligence.investor_metrics import (
 from mplacas.intelligence.production_estimate import MINIMUM_REFERENCE_DAYS
 
 FORECAST_MODEL_VERSION = "INT_014_FORECAST_V1"
+HORIZON_MODEL_VERSION = "INT_014_HORIZON_V1"
+# Ciclos do horizonte, contando o da próxima fatura.
+HORIZON_CYCLES = 12
+# Premissas fixas do horizonte, para a tela mostrar (ADR-104, adendo).
+HORIZON_ASSUMPTIONS = (
+    "SEASONAL_CLIMATOLOGY_NO_WEATHER_FORECAST",
+    "TARIFF_OF_LAST_BILL_NOT_READJUSTED",
+    "PANEL_DEGRADATION_NOT_MODELED",
+    "CREDIT_EXPIRY_NOT_MODELED",
+    "MINIMUM_BILLING_NOT_MODELED",
+)
 # Faturas confirmadas mínimas: ritmo da leitura, consumo e fração enviada.
 MINIMUM_CYCLES = 3
 # Ciclos recentes usados no consumo e na fração enviada.
@@ -136,6 +152,59 @@ class Scenario:
     bill_estimate_brl: Decimal | None
 
 
+class ExportMethod(StrEnum):
+    # Fração enviada do mesmo mês do ano anterior (ciclo inteiramente medido).
+    SAME_MONTH_LAST_YEAR = "SAME_MONTH_LAST_YEAR"
+    # Sem esse ciclo: a dos últimos 3 ciclos medidos.
+    RECENT_CYCLES = "RECENT_CYCLES"
+
+
+@dataclass(frozen=True, slots=True)
+class HorizonCycle:
+    reference_month: str
+    cycle_start: date
+    expected_reading_date: date
+    cycle_days: int
+    # O primeiro ciclo é a própria próxima fatura (com medição e previsão do tempo).
+    is_next_bill: bool
+    consumption_method: str
+    export_fraction: Decimal
+    export_method: str
+    pessimistic: Scenario
+    likely: Scenario
+    optimistic: Scenario
+
+
+@dataclass(frozen=True, slots=True)
+class HorizonTotals:
+    """Soma dos 12 ciclos de um cenário e o caminho do saldo de créditos."""
+
+    production_kwh: Decimal
+    injected_kwh: Decimal
+    grid_consumption_kwh: Decimal
+    shortfall_kwh: Decimal
+    # ``None`` se algum ciclo ficou sem valor em reais.
+    bill_estimate_brl: Decimal | None
+    credit_balance_end_kwh: Decimal
+    lowest_credit_balance_kwh: Decimal
+    lowest_credit_balance_month: str
+    # Primeiro ciclo em que falta crédito (``None``: o saldo cobre os 12).
+    first_shortfall_month: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class HorizonForecast:
+    model_version: str
+    available: bool
+    unavailable_reasons: tuple[str, ...]
+    cycles: tuple[HorizonCycle, ...] = ()
+    pessimistic: HorizonTotals | None = None
+    likely: HorizonTotals | None = None
+    optimistic: HorizonTotals | None = None
+    assumptions: tuple[str, ...] = HORIZON_ASSUMPTIONS
+    warnings: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class NextBillForecast:
     model_version: str
@@ -159,6 +228,8 @@ class NextBillForecast:
     likely: Scenario | None = None
     optimistic: Scenario | None = None
     warnings: tuple[str, ...] = ()
+    # Os 12 próximos ciclos (etapa 5). ``None`` quando não foi calculado.
+    horizon: HorizonForecast | None = None
 
 
 def _unavailable(*reasons: str) -> NextBillForecast:
@@ -364,9 +435,7 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
     if today < start:
         return _unavailable("CYCLE_NOT_STARTED")
 
-    ratios = yield_ratios(
-        inputs.consolidated_production, inputs.observed_irradiation, today=today
-    )
+    ratios = yield_ratios(inputs.consolidated_production, inputs.observed_irradiation, today=today)
     reasons: list[str] = []
     if len(ratios) < MINIMUM_REFERENCE_DAYS:
         reasons.append("INSUFFICIENT_YIELD_REFERENCE")
@@ -487,4 +556,194 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
         likely=build(likely, rate_mid),
         optimistic=build(high, rate_low),
         warnings=tuple(warnings),
+    )
+
+
+def _horizon_unavailable(*reasons: str) -> HorizonForecast:
+    return HorizonForecast(
+        model_version=HORIZON_MODEL_VERSION, available=False, unavailable_reasons=reasons
+    )
+
+
+def export_fraction_by_month(cycles: tuple[PastCycle, ...]) -> dict[str, Decimal]:
+    """Fração enviada de cada ciclo inteiramente medido, pelo mês de referência."""
+    result: dict[str, Decimal] = {}
+    for cycle in cycles:
+        if (
+            cycle.meter_export_kwh is None
+            or cycle.production_kwh is None
+            or cycle.production_kwh <= 0
+        ):
+            continue
+        fraction = min(Decimal("1"), cycle.meter_export_kwh / cycle.production_kwh)
+        result[cycle.reference_month] = fraction.quantize(_RATIO, rounding=ROUND_HALF_UP)
+    return result
+
+
+def _totals(cycles: list[HorizonCycle], pick: str) -> HorizonTotals:
+    scenarios: list[tuple[str, Scenario]] = [
+        (cycle.reference_month, getattr(cycle, pick)) for cycle in cycles
+    ]
+    zero = Decimal("0")
+    bills = [scenario.bill_estimate_brl for _, scenario in scenarios]
+    lowest_month, lowest = min(
+        ((month, s.credit_balance_end_kwh) for month, s in scenarios), key=lambda item: item[1]
+    )
+    shortfall_month = next((month for month, s in scenarios if s.shortfall_kwh > 0), None)
+    return HorizonTotals(
+        production_kwh=sum((s.production_kwh for _, s in scenarios), zero),
+        injected_kwh=sum((s.injected_kwh for _, s in scenarios), zero),
+        grid_consumption_kwh=sum((s.grid_consumption_kwh for _, s in scenarios), zero),
+        shortfall_kwh=sum((s.shortfall_kwh for _, s in scenarios), zero),
+        bill_estimate_brl=(
+            None
+            if any(bill is None for bill in bills)
+            else sum((bill for bill in bills if bill is not None), zero)
+        ),
+        credit_balance_end_kwh=scenarios[-1][1].credit_balance_end_kwh,
+        lowest_credit_balance_kwh=lowest,
+        lowest_credit_balance_month=lowest_month,
+        first_shortfall_month=shortfall_month,
+    )
+
+
+def forecast_horizon(
+    inputs: ForecastInputs,
+    next_bill: NextBillForecast,
+    *,
+    cycles: tuple[PastCycle, ...] | None = None,
+) -> HorizonForecast:
+    """Os 12 próximos ciclos: a próxima fatura e mais 11 pelo normal do período.
+
+    Depois da próxima fatura não há previsão do tempo: cada dia usa o "normal"
+    do mesmo período (P25/mediana/P75 da irradiação dos anos anteriores) vezes o
+    rendimento da usina, como no passo 4 da próxima fatura. Consumo da rede pela
+    mesma regra sazonal; fração enviada do mesmo mês do ano anterior quando esse
+    ciclo foi inteiramente medido. O saldo de cada cenário passa de um ciclo
+    para o seguinte. ``cycles`` permite dar à conta sazonal mais ciclos medidos
+    do que a próxima fatura usa; sem ele, valem os de ``inputs``.
+    """
+    if not next_bill.available:
+        return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
+    history = tuple(
+        sorted(cycles if cycles is not None else inputs.cycles, key=lambda c: c.cycle_end)
+    )
+    billing = inputs.billing
+    if (
+        billing is None
+        or not history
+        or next_bill.reference_month is None
+        or next_bill.cycle_start is None
+        or next_bill.expected_reading_date is None
+        or next_bill.cycle_days is None
+        or next_bill.export_fraction is None
+        or next_bill.consumption_method is None
+        or next_bill.pessimistic is None
+        or next_bill.likely is None
+        or next_bill.optimistic is None
+    ):
+        return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
+    interval = (next_bill.expected_reading_date - history[-1].cycle_end).days
+    if interval <= 0:
+        return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
+
+    ratios = yield_ratios(
+        inputs.consolidated_production, inputs.observed_irradiation, today=inputs.today
+    )
+    if len(ratios) < MINIMUM_REFERENCE_DAYS:
+        return _horizon_unavailable("INSUFFICIENT_YIELD_REFERENCE")
+    y_low, y_mid, y_high = (quantile(ratios, q) for q in (_P25, _P50, _P75))
+    recent_fraction = next_bill.export_fraction
+    by_month = export_fraction_by_month(history)
+    tariff = billing.savings_tariff_brl_kwh
+
+    result: list[HorizonCycle] = [
+        HorizonCycle(
+            reference_month=next_bill.reference_month,
+            cycle_start=next_bill.cycle_start,
+            expected_reading_date=next_bill.expected_reading_date,
+            cycle_days=next_bill.cycle_days,
+            is_next_bill=True,
+            consumption_method=next_bill.consumption_method,
+            export_fraction=recent_fraction,
+            export_method=ExportMethod.RECENT_CYCLES.value,
+            pessimistic=next_bill.pessimistic,
+            likely=next_bill.likely,
+            optimistic=next_bill.optimistic,
+        )
+    ]
+    warnings: list[str] = []
+    reading = next_bill.expected_reading_date
+    for step in range(1, HORIZON_CYCLES):
+        start = reading + timedelta(days=1)
+        reading = reading + timedelta(days=interval)
+        month = add_months(next_bill.reference_month, step)
+        low = likely = high = Decimal("0")
+        for offset in range(interval):
+            normal = climatology(inputs.observed_irradiation, start + timedelta(days=offset))
+            if normal is None:
+                return _horizon_unavailable("CLIMATOLOGY_INSUFFICIENT")
+            low += normal[0] * y_low
+            likely += normal[1] * y_mid
+            high += normal[2] * y_high
+        method, rate_low, rate_mid, rate_high = grid_consumption_rates(history, target_month=month)
+        if method is ConsumptionMethod.RECENT_AVERAGE:
+            warnings.append("CONSUMPTION_NOT_SEASONAL")
+        year_ago = by_month.get(add_months(month, -12))
+        if year_ago is None:
+            fraction, export_method = recent_fraction, ExportMethod.RECENT_CYCLES
+            warnings.append("EXPORT_FRACTION_NOT_SEASONAL")
+        else:
+            fraction, export_method = year_ago, ExportMethod.SAME_MONTH_LAST_YEAR
+        wire_b, wire_b_reason, adjusted = _wire_b_for(billing, reading)
+        if adjusted:
+            warnings.append("WIRE_B_SHARE_ADJUSTED")
+        if tariff is None or wire_b_reason is not None:
+            warnings.append("BILL_ESTIMATE_INCOMPLETE")
+        cycle_tariff = None if wire_b_reason is not None else tariff
+        days = Decimal(interval)
+        previous = result[-1]
+
+        def build(
+            production: Decimal, rate: Decimal, balance: Decimal, *, f: Decimal = fraction
+        ) -> Scenario:
+            return _scenario(
+                production=production,
+                fraction=f,
+                grid=rate * days,
+                balance=balance,
+                tariff=cycle_tariff,
+                wire_b=wire_b,
+                lighting=billing.public_lighting_brl,
+            )
+
+        result.append(
+            HorizonCycle(
+                reference_month=month,
+                cycle_start=start,
+                expected_reading_date=reading,
+                cycle_days=interval,
+                is_next_bill=False,
+                consumption_method=method.value,
+                export_fraction=fraction,
+                export_method=export_method.value,
+                pessimistic=build(low, rate_high, previous.pessimistic.credit_balance_end_kwh),
+                likely=build(likely, rate_mid, previous.likely.credit_balance_end_kwh),
+                optimistic=build(high, rate_low, previous.optimistic.credit_balance_end_kwh),
+            )
+        )
+
+    if next_bill.bill_estimate_unavailable_reason is not None:
+        warnings.append("BILL_ESTIMATE_INCOMPLETE")
+    if any(cycle.likely.grid_consumption_kwh < MINIMUM_BILLING_WARNING_KWH for cycle in result):
+        warnings.append("MINIMUM_BILLING_MAY_APPLY")
+    return HorizonForecast(
+        model_version=HORIZON_MODEL_VERSION,
+        available=True,
+        unavailable_reasons=(),
+        cycles=tuple(result),
+        pessimistic=_totals(result, "pessimistic"),
+        likely=_totals(result, "likely"),
+        optimistic=_totals(result, "optimistic"),
+        warnings=tuple(dict.fromkeys(warnings)),
     )

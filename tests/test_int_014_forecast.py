@@ -510,6 +510,36 @@ async def test_forecast_from_database_is_read_only(session: AsyncSession) -> Non
     assert payload["scenarios"]["likely"]["production_kwh"] == "417.000"
 
 
+async def test_forecast_from_database_carries_the_twelve_month_horizon(
+    session: AsyncSession,
+) -> None:
+    plant = await _plant(session)
+
+    forecast = await get_next_bill_forecast(
+        session, plant_id=plant.id, today=TODAY, weather=_weather
+    )
+
+    horizon = forecast.horizon
+    assert horizon is not None
+    assert horizon.available, horizon.unavailable_reasons
+    assert len(horizon.cycles) == 12
+    first = horizon.cycles[0]
+    assert first.is_next_bill
+    assert first.likely == forecast.likely
+    assert [c.reference_month for c in horizon.cycles][-1] == "2027-06"
+    by_month = {cycle.reference_month: cycle for cycle in horizon.cycles}
+    # Ciclos de 2026 inteiramente medidos dão a fração do mesmo mês em 2027;
+    # os de 2025 não têm leitura do inversor no banco.
+    assert by_month["2027-03"].export_method == "SAME_MONTH_LAST_YEAR"
+    assert by_month["2026-09"].export_method == "RECENT_CYCLES"
+    # Depois da próxima fatura, só o normal: 5 kWh/m² × 3 por dia.
+    october = by_month["2026-10"]
+    assert october.likely.production_kwh == D(15 * october.cycle_days)
+    payload = serialize_forecast(forecast)
+    assert payload["horizon"]["available"] is True
+    assert len(payload["horizon"]["cycles"]) == 12
+
+
 async def test_forecast_survives_weather_failure(session: AsyncSession) -> None:
     plant = await _plant(session)
 
@@ -702,6 +732,7 @@ async def test_snapshot_is_recorded_once_per_day(session: AsyncSession) -> None:
     assert row.likely_bill_estimate_brl is not None
     assert row.payload["scenarios"]["likely"]["production_kwh"] == "417.000"
     assert row.payload["nature"] == "ESTIMATED"
+    assert row.payload["horizon"]["model_version"] == "INT_014_HORIZON_V1"
 
     # Segunda gravação no mesmo dia não reescreve a primeira.
     async def other(latitude: float, longitude: float) -> dict[date, Decimal]:

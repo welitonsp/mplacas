@@ -7,6 +7,7 @@ do tempo do Open-Meteo, que não é gravada. A conta fica em ``forecast``.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import time
 import uuid
@@ -35,6 +36,7 @@ from mplacas.intelligence.forecast import (
     ForecastInputs,
     NextBillForecast,
     PastCycle,
+    forecast_horizon,
     forecast_next_bill,
 )
 from mplacas.intelligence.integrity import (
@@ -52,6 +54,9 @@ logger = logging.getLogger(__name__)
 MAX_BILLS = 26
 # Ciclos analisados para saber se a produção foi inteiramente medida.
 ANALYZED_CYCLES = 6
+# O horizonte de 12 meses precisa do mesmo mês do ano anterior medido: os 12
+# últimos ciclos. A próxima fatura continua usando só os 6 mais recentes.
+HORIZON_ANALYZED_CYCLES = 12
 # Anos de irradiação observada para o "normal" do período (climatologia).
 CLIMATOLOGY_YEARS = 3
 # A previsão do tempo muda poucas vezes por dia: guardar em memória evita
@@ -154,21 +159,21 @@ async def get_next_bill_forecast(
         )
     )[-MAX_BILLS:]
     if not bills:
-        return forecast_next_bill(
-            ForecastInputs(
-                today=today,
-                cycles=(),
-                billing=None,
-                measured_production={},
-                consolidated_production={},
-                observed_irradiation={},
-                forecast_irradiation={},
-            )
+        empty = ForecastInputs(
+            today=today,
+            cycles=(),
+            billing=None,
+            measured_production={},
+            consolidated_production={},
+            observed_irradiation={},
+            forecast_irradiation={},
         )
+        next_bill = forecast_next_bill(empty)
+        return dataclasses.replace(next_bill, horizon=forecast_horizon(empty, next_bill))
 
     analyzed = [
         await load_cycle_inputs(session, confirmed_bill=bill)
-        for bill in bills[-ANALYZED_CYCLES:]
+        for bill in bills[-HORIZON_ANALYZED_CYCLES:]
     ]
     last = bills[-1].bill
     window_start = min(last.cycle_end + timedelta(days=1), today) - timedelta(
@@ -220,7 +225,8 @@ def _assemble(
         )
         savings_tariff = result.intelligence.savings_tariff_brl_kwh
 
-    cycles = tuple(
+    recent_ids = {bill.id for bill in bills[-ANALYZED_CYCLES:]}
+    history = tuple(
         PastCycle(
             reference_month=bill.bill.reference_month,
             cycle_start=bill.bill.cycle_start,
@@ -232,16 +238,23 @@ def _assemble(
         )
         for bill in bills
     )
-    return forecast_next_bill(
-        ForecastInputs(
-            today=today,
-            cycles=cycles,
-            billing=billing_context(bills[-1], savings_tariff),
-            measured_production=fully_measured_by_day(readings, periods),
-            consolidated_production=_consolidated_energy_by_day(readings, periods),
-            observed_irradiation=observed,
-            forecast_irradiation=forecast,
-            forecast_unavailable_reason=forecast_reason,
-        )
+    # A próxima fatura vê a produção medida só dos 6 ciclos recentes, como antes
+    # do horizonte (mesma previsão guardada sob INT_014_FORECAST_V1).
+    cycles = tuple(
+        cycle if bill.id in recent_ids else dataclasses.replace(cycle, production_kwh=None)
+        for bill, cycle in zip(bills, history, strict=True)
     )
-
+    inputs = ForecastInputs(
+        today=today,
+        cycles=cycles,
+        billing=billing_context(bills[-1], savings_tariff),
+        measured_production=fully_measured_by_day(readings, periods),
+        consolidated_production=_consolidated_energy_by_day(readings, periods),
+        observed_irradiation=observed,
+        forecast_irradiation=forecast,
+        forecast_unavailable_reason=forecast_reason,
+    )
+    next_bill = forecast_next_bill(inputs)
+    return dataclasses.replace(
+        next_bill, horizon=forecast_horizon(inputs, next_bill, cycles=history)
+    )
