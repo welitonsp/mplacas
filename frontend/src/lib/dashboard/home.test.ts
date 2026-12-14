@@ -9,7 +9,9 @@ import {
   buildHomeStatus,
   buildHomeTodos,
   buildUnavailableHomeStatus,
-  buildWeekWindow,
+  buildGenerationWindow,
+  GENERATION_WINDOW_DAYS,
+  summarizeGeneration,
 } from './home'
 
 function day(date: string, actual: number | null, expected: number | null = null): AnomalyDailyPoint {
@@ -334,39 +336,57 @@ describe('buildUnavailableHomeStatus (ADR-083)', () => {
   })
 })
 
-describe('buildWeekWindow (ADR-083)', () => {
-  // Contrato real do backend: dia sem leitura NÃO vem na série (sem `null`).
-  const withGap = [day('2026-10-14', 20), day('2026-10-16', 22), day('2026-10-19', 25), day('2026-10-22', 24.4)]
+describe('buildGenerationWindow e summarizeGeneration (padrão de painel 2026-12)', () => {
+  function assessed(date: string, actual: number | null, expected: number | null, level: AnomalyDailyPoint['level']): AnomalyDailyPoint {
+    return { date, actual_production_kwh: actual, expected_production_kwh: expected, level } as AnomalyDailyPoint
+  }
 
-  it('7 dias de calendário até a última leitura, com os dias ausentes como null', () => {
-    expect(buildWeekWindow(withGap, '2026-10-22')).toEqual([
-      { date: '2026-10-16', kwh: 22 },
-      { date: '2026-10-17', kwh: null },
-      { date: '2026-10-18', kwh: null },
-      { date: '2026-10-19', kwh: 25 },
-      { date: '2026-10-20', kwh: null },
-      { date: '2026-10-21', kwh: null },
-      { date: '2026-10-22', kwh: 24.4 },
-    ])
+  it('30 dias de calendário até a última leitura; dia omitido pelo backend fica sem dado, nunca 0', () => {
+    const window = buildGenerationWindow(
+      [assessed('2026-10-20', 20, 25, 'ATTENTION'), assessed('2026-10-22', 30, 25, 'NORMAL')],
+      '2026-10-22',
+    )
+    expect(window).toHaveLength(GENERATION_WINDOW_DAYS)
+    expect(window[0].date).toBe('2026-09-23')
+    expect(window[window.length - 1]).toEqual({ date: '2026-10-22', kwh: 30, expectedKwh: 25, level: 'NORMAL' })
+    expect(window[window.length - 2]).toEqual({ date: '2026-10-21', kwh: null, expectedKwh: null, level: null })
+    expect(window[window.length - 3]).toEqual({ date: '2026-10-20', kwh: 20, expectedKwh: 25, level: 'ATTENTION' })
   })
 
-  it('não puxa leitura de fora da janela (14/10 fica de fora)', () => {
-    expect(buildWeekWindow(withGap, '2026-10-22').map((item) => item.date)).not.toContain('2026-10-14')
+  it('esperado de um dia sem medido não entra (não vira marcador solto)', () => {
+    const window = buildGenerationWindow([assessed('2026-10-22', null, 25, null)], '2026-10-22', 1)
+    expect(window).toEqual([{ date: '2026-10-22', kwh: null, expectedKwh: null, level: null }])
   })
 
-  it('atravessa virada de mês', () => {
-    expect(buildWeekWindow([day('2026-11-02', 10)], '2026-11-02').map((item) => item.date)).toEqual([
-      '2026-10-27',
-      '2026-10-28',
-      '2026-10-29',
-      '2026-10-30',
-      '2026-10-31',
-      '2026-11-01',
-      '2026-11-02',
-    ])
+  it('sem última leitura: janela vazia', () => {
+    expect(buildGenerationWindow([], null)).toEqual([])
   })
 
-  it('sem leitura nenhuma: janela vazia', () => {
-    expect(buildWeekWindow([], null)).toEqual([])
+  it('resumo compara com o esperado só nos dias que têm os dois valores', () => {
+    const window = buildGenerationWindow(
+      [
+        assessed('2026-10-20', 20, 25, 'ATTENTION'),
+        assessed('2026-10-21', 10, null, null),
+        assessed('2026-10-22', 30, 25, 'NORMAL'),
+      ],
+      '2026-10-22',
+      4,
+    )
+    expect(summarizeGeneration(window)).toEqual({
+      days: 4,
+      measuredDays: 3,
+      totalKwh: 60,
+      averageKwh: 20,
+      comparedDays: 2,
+      percentOfExpected: 100,
+      belowExpectedDays: 1,
+    })
+  })
+
+  it('sem nenhum esperado: percentual indisponível, não 0', () => {
+    const summary = summarizeGeneration(buildGenerationWindow([day('2026-10-22', 12)], '2026-10-22', 2))
+    expect(summary.percentOfExpected).toBeNull()
+    expect(summary.comparedDays).toBe(0)
+    expect(summary.measuredDays).toBe(1)
   })
 })

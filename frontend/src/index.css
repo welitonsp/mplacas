@@ -154,6 +154,16 @@
   --color-energy-grid: #00406e;
   --color-energy-consumption: #547f9e;
   --color-energy-export: #8fd5c1;
+  /* Menu lateral (ADR-077, padrão de painel 2026-12): faixa marinho escura com
+     texto claro, item ativo em pílula branca. Contraste medido no
+     `contrastRatio.test.ts` (todos acima de 4,5:1). */
+  --color-sidebar-bg: #002d4f;
+  --color-sidebar-hover: #0a3a60;
+  --color-sidebar-text: #ffffff;
+  --color-sidebar-text-muted: #b9cde0;
+  --color-sidebar-label: #8fb0cc;
+  --color-sidebar-active-bg: #ffffff;
+  --color-sidebar-active-text: #00406e;
   --shadow-card: 0 1px 2px rgb(14 27 42 / 0.05), 0 8px 24px rgb(14 27 42 / 0.04);
   --shadow-cockpit: var(--shadow-card);
   --radius-card: 1.25rem;
@@ -223,6 +233,13 @@
   --color-energy-grid: #7aaedb;
   --color-energy-consumption: #8fa6bc;
   --color-energy-export: #1f735d;
+  --color-sidebar-bg: #0b131c;
+  --color-sidebar-hover: #151f2a;
+  --color-sidebar-text: #e7edf4;
+  --color-sidebar-text-muted: #9babbc;
+  --color-sidebar-label: #8193a6;
+  --color-sidebar-active-bg: #142638;
+  --color-sidebar-active-text: #a7cbea;
   --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.02);
   --shadow-cockpit: var(--shadow-card);
 

@@ -47,7 +47,7 @@ const files = Object.entries({ ...componentSources, ...pageSources, ...otherSour
 // Flag `g` + `matchAll`: a versão anterior usava `content.match` sem `g`, que
 // só olha a PRIMEIRA ocorrência do arquivo. Um `text-[13px]` no topo escondia
 // qualquer `text-[11px]` abaixo — foi assim que três rótulos de 11 px
-// (`ProductionHistoryChart`, `HomeWeekCard`) passaram pelo guard
+// (`ProductionHistoryChart`, `HomeGenerationCard`) passaram pelo guard
 // (auditoria visual de 28/10/2026).
 const ARBITRARY_TEXT_SIZE = /text-\[(\d{1,2})px\]/g
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { AppHeader } from './AppHeader'
+import { BrandMark } from './BrandMark'
 
 const MAIN_ID = 'conteudo'
 
@@ -40,20 +41,30 @@ export function AppShell({ children, subnav }: { children: ReactNode; subnav?: R
         Pular para o conteúdo
       </a>
 
-      <AppHeader />
+      <AppHeader withSidebar />
 
-      <div className="mx-auto grid max-w-7xl gap-6 px-4 pb-28 pt-6 sm:px-6 sm:pt-8 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10 lg:px-8 lg:pb-12 xl:grid-cols-[15rem_minmax(0,1fr)] 2xl:max-w-[96rem]">
-        {/* `min-w-0` é obrigatório: item de grid não encolhe abaixo da largura
-            intrínseca do conteúdo (achado V-7, `e2e/overflow.spec.ts`).
+      {/* Menu lateral (padrão de painel 2026-12): a partir de `lg` é uma faixa
+          marinho fixa à esquerda, da altura da tela, com a marca no topo — o
+          desenho de painel profissional (Material 3 "navigation drawer",
+          Fluent "nav"). No celular o `DashboardNav` continua sendo a barra
+          FIXA no rodapé; o `pb-28` do `<main>` reserva o espaço para ela não
+          cobrir o fim da página.
 
-            No celular o `DashboardNav` é uma barra FIXA no rodapé; o `pb-28`
-            do container reserva o espaço para ela não cobrir o fim da página.
-            A partir de `lg` vira lista lateral, presa no topo ao rolar. */}
-        <aside className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-          {subnav}
-        </aside>
+          Fica ANTES do `<main>` no DOM e fora dele (o skip-link pula direto
+          para o conteúdo). `min-w-0` é obrigatório nos itens que encolhem
+          (achado V-7, `e2e/overflow.spec.ts`). */}
+      <aside className="min-w-0 lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-60 lg:flex-col lg:bg-[var(--color-sidebar-bg)] xl:w-64">
+        <div className="hidden h-16 shrink-0 items-center px-5 lg:flex">
+          <BrandMark className="text-[var(--color-sidebar-text)]" />
+        </div>
+        <div className="lg:flex-1 lg:overflow-y-auto lg:px-3 lg:pb-6 lg:pt-2">{subnav}</div>
+      </aside>
 
-        <main id={MAIN_ID} className="min-w-0">
+      <div className="lg:pl-60 xl:pl-64">
+        <main
+          id={MAIN_ID}
+          className="mx-auto min-w-0 max-w-7xl px-4 pb-28 pt-6 sm:px-6 sm:pt-8 lg:px-8 lg:pb-12 2xl:max-w-[96rem]"
+        >
           {children}
         </main>
       </div>

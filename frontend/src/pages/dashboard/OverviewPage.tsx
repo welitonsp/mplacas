@@ -24,12 +24,12 @@ import {
   buildCalmNote,
   buildHomeStatus,
   buildHomeTodos,
+  buildGenerationWindow,
   buildUnavailableHomeStatus,
-  buildWeekWindow,
+  summarizeGeneration,
 } from '../../lib/dashboard/home'
 import { formatCycleLabel } from '../../lib/format'
 import { useModuleTitle } from '../../hooks/useModuleTitle'
-import { SectionTitle } from '../../components/SectionTitle'
 import { TrendCard } from '../../components/TrendCard'
 import { hasIncompleteDailyProduction } from '../../components/EnergyProductionSection'
 import { DiagnosticsCard } from '../../components/DiagnosticsCard'
@@ -39,23 +39,27 @@ import { RefreshBar } from '../../components/RefreshBar'
 import { RetryableError } from '../../components/RetryableError'
 import { PageHeader } from '../../components/PageHeader'
 import { HomeStatusCard } from '../../components/home/HomeStatusCard'
-import { HomeSavingsCard } from '../../components/home/HomeSavingsCard'
-import { HomeWeekCard } from '../../components/home/HomeWeekCard'
+import { HomeBillCard } from '../../components/home/HomeBillCard'
+import { HomeGenerationCard } from '../../components/home/HomeGenerationCard'
+import { HomeKpiStrip, type KpiSource } from '../../components/home/HomeKpiStrip'
 import { HomeTodoList } from '../../components/home/HomeTodoList'
 import { HomeHistoryImport } from '../../components/home/HomeHistoryImport'
 import { useMe } from '../../contexts/MeContext'
 import { Link } from 'react-router'
 import { DASHBOARD_FINANCIAL_PATH } from '../../routes'
 
-// Aba Início (ADR-083) — responde "está tudo bem?" em uma tela de celular:
+// Aba Início (ADR-083; layout no padrão de painel 2026-12) — responde "está
+// tudo bem?" de relance:
 // 1. uma frase de situação (telemetria recente + gatilho de produção);
-// 2. quanto economizou no último ciclo com fatura e quanto do investimento
-//    já voltou;
-// 3. a produção dos últimos 7 dias;
-// 4. "Precisa de você": só tarefas com ação concreta.
+// 2. a faixa de indicadores: economia do ciclo, geração de 30 dias, geração
+//    comparada ao esperado e quanto do investimento já voltou;
+// 3. o gráfico de geração dos últimos 30 dias, ao lado de "Precisa de você"
+//    (só tarefas com ação concreta);
+// 4. a conta de luz do ciclo e os diagnósticos do ciclo, VISÍVEIS — nada de
+//    seção recolhida para abrir (a lista crítica nunca fica escondida, skill
+//    `information-architecture`).
 // O fluxo de energia, o desempenho e a decisão financeira moram nas abas
-// Energia e Dinheiro; a lista completa de diagnósticos e a evolução do ciclo
-// ficam recolhidas no fim, para quem quiser abrir.
+// Energia e Dinheiro.
 //
 // Cinco recursos, todos de leitura: executivo, produção diária, retorno do
 // investimento, cadastro da usina (para tarefas pendentes) e os 2 últimos
@@ -130,7 +134,11 @@ export function OverviewPage() {
     : anomalies.error
       ? buildUnavailableHomeStatus(anomalies.error)
       : null
-  const week = daily ? buildWeekWindow(daily, latestDataDate) : []
+  const generationWindow = useMemo(
+    () => (daily ? buildGenerationWindow(daily, latestDataDate) : []),
+    [daily, latestDataDate],
+  )
+  const generationSummary = useMemo(() => summarizeGeneration(generationWindow), [generationWindow])
   const todos = buildHomeTodos({
     setup: setup.data,
     diagnostics,
@@ -140,15 +148,47 @@ export function OverviewPage() {
   const setupStatus = setup.data ? 'ready' : setup.error ? 'error' : 'loading'
   const historyStatus = recentCycles.data ? 'ready' : recentCycles.error ? 'unavailable' : 'loading'
 
-  // A tarefa de diagnóstico crítico abre a lista completa, recolhida no fim.
-  const diagnosticsRef = useRef<HTMLDetailsElement>(null)
+  // A tarefa de diagnóstico crítico leva à lista completa, visível mais
+  // abaixo: rola até ela e move o foco para o título (teclado e leitor de
+  // tela chegam junto).
+  const diagnosticsRef = useRef<HTMLHeadingElement>(null)
   const openDiagnostics = () => {
-    const details = diagnosticsRef.current
-    if (!details) return
-    details.open = true
-    details.scrollIntoView?.({ block: 'start' })
-    details.querySelector('summary')?.focus()
+    const heading = diagnosticsRef.current
+    if (!heading) return
+    heading.scrollIntoView?.({ block: 'start' })
+    heading.focus()
   }
+
+  const cycleLabel = data ? formatCycleLabel(data.current_cycle.reference_month) : null
+
+  // Fonte de cada indicador da faixa do topo, com o estado explícito.
+  const savingsSource: KpiSource<{ indicators: NonNullable<typeof data>['current_cycle']['indicators']; cycleLabel: string; partial: boolean }> =
+    data && cycleLabel
+      ? {
+          state: 'ready',
+          data: {
+            indicators: data.current_cycle.indicators,
+            cycleLabel,
+            partial: hasIncompleteDailyProduction(data.current_cycle.quality),
+          },
+        }
+      : executive.error === NO_CYCLE
+        ? { state: 'unavailable', text: 'Aparece depois da primeira fatura' }
+        : executive.error
+          ? { state: 'unavailable', text: 'Não foi possível ler agora' }
+          : { state: 'loading' }
+  const generationSource: KpiSource<typeof generationSummary> = daily
+    ? { state: 'ready', data: generationSummary }
+    : anomalies.error === 'NOT_FOUND'
+      ? { state: 'unavailable', text: 'Sem leitura nos últimos 90 dias' }
+      : anomalies.error
+        ? { state: 'unavailable', text: 'Não foi possível ler agora' }
+        : { state: 'loading' }
+  const returnSource: KpiSource<NonNullable<typeof financialReturn.data>> = financialReturn.data
+    ? { state: 'ready', data: financialReturn.data }
+    : financialReturn.error
+      ? { state: 'unavailable', text: 'Não foi possível ler agora' }
+      : { state: 'loading' }
 
   if (plantsLoading) {
     return <MetricCardSkeletonGrid />
@@ -170,8 +210,6 @@ export function OverviewPage() {
       />
     )
   }
-
-  const cycleLabel = data ? formatCycleLabel(data.current_cycle.reference_month) : null
 
   return (
     <>
@@ -205,8 +243,6 @@ export function OverviewPage() {
           />
         )}
 
-        {executive.status === 'loading' && !data && <MetricCardSkeletonGrid />}
-
         {executive.error === NO_CYCLE && (
           <section
             aria-label="Economia"
@@ -225,59 +261,75 @@ export function OverviewPage() {
           </section>
         )}
 
-        <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
-          {data && (
-            <HomeSavingsCard
-              indicators={data.current_cycle.indicators}
-              referenceMonth={data.current_cycle.reference_month}
-              financialReturn={financialReturn.data}
-              partial={hasIncompleteDailyProduction(data.current_cycle.quality)}
-            />
-          )}
-          {daily && week.length > 0 && <HomeWeekCard week={week} />}
-        </div>
+        <HomeKpiStrip savings={savingsSource} generation={generationSource} financialReturn={returnSource} />
 
-        {(data || setup.data) && (
-          <HomeTodoList
-            todos={todos}
-            setupStatus={setupStatus}
-            historyStatus={historyStatus}
-            onOpenDiagnostics={openDiagnostics}
-            calmNote={data && cycleLabel ? buildCalmNote(data.current_cycle.quality, cycleLabel) : null}
-          />
-        )}
+        {(daily && generationWindow.length > 0) || data || setup.data ? (
+          <div className="grid items-stretch gap-4 sm:gap-5 lg:grid-cols-3">
+            {daily && generationWindow.length > 0 && (
+              <div className="min-w-0 lg:col-span-2">
+                <HomeGenerationCard window={generationWindow} summary={generationSummary} />
+              </div>
+            )}
+            {(data || setup.data) && (
+              <div className={`min-w-0 ${daily && generationWindow.length > 0 ? '' : 'lg:col-span-3'}`}>
+                <HomeTodoList
+                  todos={todos}
+                  setupStatus={setupStatus}
+                  historyStatus={historyStatus}
+                  onOpenDiagnostics={openDiagnostics}
+                  calmNote={data && cycleLabel ? buildCalmNote(data.current_cycle.quality, cycleLabel) : null}
+                />
+              </div>
+            )}
+          </div>
+        ) : null}
 
         {data && (
-          <details ref={diagnosticsRef} className="group rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
-            <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 rounded-[var(--radius-card)] px-5 text-sm font-semibold text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)] [&::-webkit-details-marker]:hidden">
-              {`Diagnósticos e evolução do ciclo ${cycleLabel}`}
-              <span aria-hidden="true" className="text-[var(--color-gray-500)] transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none">
-                ›
-              </span>
-            </summary>
-            <div id="diagnosticos" className="flex flex-col gap-6 border-t border-[var(--color-border)] p-5">
+          <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-2">
+            <HomeBillCard
+              indicators={data.current_cycle.indicators}
+              referenceMonth={data.current_cycle.reference_month}
+              partial={hasIncompleteDailyProduction(data.current_cycle.quality)}
+            />
+            <section
+              id="diagnosticos"
+              aria-labelledby="home-diagnostics-heading"
+              className="flex min-w-0 flex-col gap-5 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-[var(--shadow-card)] sm:p-6"
+            >
+              <h2
+                id="home-diagnostics-heading"
+                ref={diagnosticsRef}
+                tabIndex={-1}
+                className="scroll-mt-24 rounded font-display text-lg font-semibold text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)]"
+              >
+                {`Diagnósticos do ciclo ${cycleLabel}`}
+              </h2>
               {(data.current_cycle.indicators.data_quality_score != null || data.current_cycle.indicators.energy_balance_consistent === false) && (
-                <section aria-label="Integridade energética" className="rounded-2xl border border-[var(--color-border)] p-3 text-sm">
-                  <h2 className="font-semibold">Integridade energética do ciclo</h2>
-                  <p>Qualidade dos dados: {data.current_cycle.indicators.data_quality_score ?? 'Indisponível'}/100</p>
-                  {(data.current_cycle.quality.estimated_device_days ?? 0) > 0 && <p>Produção estimada por equipamento: {data.current_cycle.quality.estimated_device_kwh} kWh ({data.current_cycle.quality.estimated_device_days} dispositivo-dias).</p>}
-                  {(data.current_cycle.quality.unresolved_device_days ?? 0) > 0 && <p role="status">{data.current_cycle.quality.unresolved_device_days} dispositivo-dias sem estimativa confiável.</p>}
-                  <p>Indicador técnico: {data.current_cycle.indicators.technical_health_score == null ? 'Indisponível' : `${data.current_cycle.indicators.technical_health_score}/100 (heurística)`}</p>
-                  {data.current_cycle.indicators.energy_balance_consistent === false && <p role="status">Balanço inconsistente — indicadores derivados não validados.</p>}
+                <section aria-labelledby="home-integrity-heading" className="rounded-xl bg-[var(--color-surface-sunken)] p-4 text-sm">
+                  <h3 id="home-integrity-heading" className="mb-1 font-semibold text-[var(--color-text-primary)]">
+                    Integridade energética do ciclo
+                  </h3>
+                  <div className="flex flex-col gap-0.5 text-[var(--color-text-secondary)]">
+                    <p>Qualidade dos dados: {data.current_cycle.indicators.data_quality_score ?? 'Indisponível'}/100</p>
+                    {(data.current_cycle.quality.estimated_device_days ?? 0) > 0 && <p>Produção estimada por equipamento: {data.current_cycle.quality.estimated_device_kwh} kWh ({data.current_cycle.quality.estimated_device_days} dispositivo-dias).</p>}
+                    {(data.current_cycle.quality.unresolved_device_days ?? 0) > 0 && <p role="status">{data.current_cycle.quality.unresolved_device_days} dispositivo-dias sem estimativa confiável.</p>}
+                    <p>Indicador técnico: {data.current_cycle.indicators.technical_health_score == null ? 'Indisponível' : `${data.current_cycle.indicators.technical_health_score}/100 (heurística)`}</p>
+                    {data.current_cycle.indicators.energy_balance_consistent === false && <p role="status">Balanço inconsistente — indicadores derivados não validados.</p>}
+                  </div>
                 </section>
               )}
               <div>
-                <SectionTitle as="h2">Diagnósticos</SectionTitle>
+                <h3 className="mb-2 text-sm font-semibold text-[var(--color-text-primary)]">Diagnósticos</h3>
                 <DiagnosticsCard diagnostics={diagnostics} plantId={plantId} />
               </div>
               {data.trend && (
                 <div>
-                  <SectionTitle as="h2">Comparado ao ciclo anterior</SectionTitle>
+                  <h3 className="mb-2 text-sm font-semibold text-[var(--color-text-primary)]">Comparado ao ciclo anterior</h3>
                   <TrendCard trend={data.trend} />
                 </div>
               )}
-            </div>
-          </details>
+            </section>
+          </div>
         )}
       </div>
     </>

@@ -45,11 +45,13 @@ const CLIENTS_ITEM: (typeof NAV_ITEMS)[number] = {
   icon: Users,
 }
 
-// Navegação dos módulos (ADR-072; visual ADR-077, etapa 2).
+// Navegação dos módulos (ADR-072; visual ADR-077, etapa 2; menu lateral
+// marinho no padrão de painel 2026-12).
 //
 // UM único <nav>, dois arranjos por CSS: no celular/tablet é uma barra fixa no
 // rodapé com ícone sobre o rótulo (padrão Material/iOS — o polegar alcança, e
-// as 4 abas ficam sempre visíveis); a partir de `lg` vira a lista lateral.
+// as 4 abas ficam sempre visíveis); a partir de `lg` vira a lista do menu lateral
+// marinho (ver `AppShell`).
 // Um só conjunto de links evita leitor de tela ouvir a navegação duas vezes.
 //
 // Saiu o "roteiro executivo" (pergunta-chave, foco, entregável, rotina de
@@ -77,14 +79,25 @@ export function DashboardNav() {
       >
         {items.map(({ key, to, label, shortLabel, icon: Icon }) => (
           <li key={key}>
+            {/* No menu lateral, a aba do dono da plataforma fica num grupo
+                próprio, separada das abas da usina. Só visual: o nome do
+                link já diz o que é. */}
+            {key === 'clients' && (
+              <p
+                aria-hidden="true"
+                className="hidden px-3 pb-1.5 pt-5 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--color-sidebar-label)] lg:block"
+              >
+                Plataforma
+              </p>
+            )}
             <NavLink
               to={to}
               aria-label={label}
               className={({ isActive }) =>
-                `group flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl text-xs font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)] motion-reduce:transition-none lg:min-h-[44px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm ${
+                `group flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl text-xs font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)] motion-reduce:transition-none lg:min-h-[44px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm lg:focus-visible:ring-[var(--color-sidebar-text)] ${
                   isActive
-                    ? 'text-[var(--color-brand-primary)] lg:bg-[var(--color-brand-primary-light)]'
-                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] lg:font-medium lg:hover:bg-[var(--color-gray-100)]'
+                    ? 'text-[var(--color-brand-primary)] lg:bg-[var(--color-sidebar-active-bg)] lg:text-[var(--color-sidebar-active-text)] lg:shadow-sm'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] lg:font-medium lg:text-[var(--color-sidebar-text-muted)] lg:hover:bg-[var(--color-sidebar-hover)] lg:hover:text-[var(--color-sidebar-text)]'
                 }`
               }
             >

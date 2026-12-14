@@ -55,7 +55,10 @@ function describeThemeControl(preference: ThemePreference, effectiveTheme: Theme
 // `PlantContext` diretamente: dropdown com múltiplas usinas, texto simples
 // com uma só, nada com zero. `AppHeader` só precisa estar dentro do
 // `PlantProvider`, o que já é garantido pela composição em `App.tsx`.
-export function AppHeader() {
+// `withSidebar`: o painel tem o menu lateral marinho (a partir de `lg`), que já
+// mostra a marca. O header então abre espaço para o menu e esconde a própria
+// marca nessa largura, para ela não aparecer duas vezes.
+export function AppHeader({ withSidebar = false }: { withSidebar?: boolean } = {}) {
   const { username: loginName, logout } = useAuth()
   // Depois de um F5 a sessão volta pelo cookie e o nome digitado no login não
   // existe mais nesta aba; `GET /auth/me` (MeContext) supre.
@@ -136,19 +139,24 @@ export function AppHeader() {
     'flex min-h-[44px] items-center justify-center rounded-[var(--radius-control)] text-[var(--color-text-secondary)] transition-colors duration-150 hover:bg-[var(--color-gray-100)] hover:text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)] motion-reduce:transition-none'
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
+    <header
+      className={`sticky top-0 z-30 border-b border-[var(--color-border)] bg-[var(--color-surface)] ${withSidebar ? 'lg:pl-60 xl:pl-64' : ''}`.trim()}
+    >
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:gap-4 sm:px-6 lg:px-8 2xl:max-w-[96rem]">
         {/* A troca ícone ↔ marca completa fica num invólucro: o `BrandMark`
             tem `inline-flex` próprio, que vencia o `hidden` passado por
             `className` e mostrava as duas marcas no celular, empurrando o
             nome da usina para fora da tela. */}
-        <span className="flex shrink-0 sm:hidden">
+        <span className={`flex shrink-0 sm:hidden ${withSidebar ? 'lg:hidden' : ''}`.trim()}>
           <BrandMark showWordmark={false} />
         </span>
-        <span className="hidden shrink-0 sm:flex">
+        <span className={`hidden shrink-0 sm:flex ${withSidebar ? 'lg:hidden' : ''}`.trim()}>
           <BrandMark className="text-[var(--color-text-primary)]" />
         </span>
-        <span aria-hidden="true" className="hidden h-6 w-px bg-[var(--color-border)] sm:block" />
+        <span
+          aria-hidden="true"
+          className={`hidden h-6 w-px bg-[var(--color-border)] sm:block ${withSidebar ? 'lg:hidden' : ''}`.trim()}
+        />
         <PlantSelector />
 
         <div className="ml-auto flex items-center gap-1">

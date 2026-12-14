@@ -6,7 +6,7 @@
 // formação não são tarefas — são explicados uma vez, em linguagem simples, e
 // nunca viram "Atenção" na tela principal.
 
-import type { AnomalyDailyPoint, Diagnostic } from './contracts'
+import type { AnomalyDailyPoint, AnomalyLevel, Diagnostic } from './contracts'
 import type { PlantSetup } from './plant-setup-contracts'
 import type { UtilityCheckVerdict } from './monthly-history-contracts'
 import { productionAlertSignal } from './production-alerts'
@@ -106,32 +106,89 @@ export function buildUnavailableHomeStatus(error: 'NOT_FOUND' | 'SERVER_ERROR'):
   }
 }
 
-export interface WeekDay {
-  date: string
-  kwh: number | null
-}
-
 function shiftIsoDate(iso: string, deltaDays: number): string {
   const [year, month, day] = iso.split('-').map(Number)
   const date = new Date(Date.UTC(year, month - 1, day + deltaDays))
   return date.toISOString().slice(0, 10)
 }
 
-// Os 7 dias de CALENDÁRIO que terminam no último dia com leitura. O backend
-// omite da série os dias sem leitura (não devolve `null`), então pegar as 7
-// últimas entradas podia cobrir 10 dias e somar como se fossem 7. Aqui cada
-// dia do calendário tem seu lugar; o que não veio fica `null` ("sem dado").
-export function buildWeekWindow(
+// Janela de geração do gráfico principal do Início (padrão de painel 2026-12):
+// os 30 dias de CALENDÁRIO até a última leitura, com o esperado e o nível que
+// o backend já calculou para cada dia. O backend omite da série os dias sem
+// leitura (não devolve `null`): cada dia do calendário tem seu lugar, e o
+// dia sem leitura fica `null` (nunca um 0 fabricado) e dia sem expectativa
+// fica sem marcador de esperado.
+export const GENERATION_WINDOW_DAYS = 30
+
+export interface GenerationDay {
+  date: string
+  kwh: number | null
+  expectedKwh: number | null
+  level: AnomalyLevel | null
+}
+
+export function buildGenerationWindow(
   daily: readonly AnomalyDailyPoint[],
   latestDataDate: string | null,
-  days = 7,
-): WeekDay[] {
+  days = GENERATION_WINDOW_DAYS,
+): GenerationDay[] {
   if (latestDataDate == null) return []
-  const byDate = new Map(daily.map((point) => [point.date, toNumber(point.actual_production_kwh)]))
+  const byDate = new Map(daily.map((point) => [point.date, point]))
   return Array.from({ length: days }, (_, index) => {
     const date = shiftIsoDate(latestDataDate, index - (days - 1))
-    return { date, kwh: byDate.get(date) ?? null }
+    const point = byDate.get(date)
+    const kwh = point ? toNumber(point.actual_production_kwh) : null
+    return {
+      date,
+      kwh,
+      // Esperado sem medido não entra no gráfico: o dia já aparece como
+      // "sem leitura", e um marcador solto leria como produção.
+      expectedKwh: point && kwh != null ? toNumber(point.expected_production_kwh) : null,
+      level: point && kwh != null ? point.level : null,
+    }
   })
+}
+
+export interface GenerationSummary {
+  days: number
+  measuredDays: number
+  totalKwh: number
+  averageKwh: number | null
+  // Comparação com o esperado SÓ nos dias que têm os dois valores — somar o
+  // medido de 30 dias contra o esperado de 20 inflaria o resultado.
+  comparedDays: number
+  percentOfExpected: number | null
+  // Dias que o próprio backend marcou abaixo do esperado (ATTENTION ou pior).
+  belowExpectedDays: number
+}
+
+export function summarizeGeneration(window: readonly GenerationDay[]): GenerationSummary {
+  let totalKwh = 0
+  let measuredDays = 0
+  let comparedActual = 0
+  let comparedExpected = 0
+  let comparedDays = 0
+  let belowExpectedDays = 0
+  for (const day of window) {
+    if (day.kwh == null) continue
+    measuredDays += 1
+    totalKwh += day.kwh
+    if (day.expectedKwh != null && day.expectedKwh > 0) {
+      comparedDays += 1
+      comparedActual += day.kwh
+      comparedExpected += day.expectedKwh
+    }
+    if (day.level != null && day.level !== 'NORMAL') belowExpectedDays += 1
+  }
+  return {
+    days: window.length,
+    measuredDays,
+    totalKwh,
+    averageKwh: measuredDays > 0 ? totalKwh / measuredDays : null,
+    comparedDays,
+    percentOfExpected: comparedExpected > 0 ? (comparedActual / comparedExpected) * 100 : null,
+    belowExpectedDays,
+  }
 }
 
 // Diagnósticos de lacuna de telemetria não viram tarefa: o dono não tem o que

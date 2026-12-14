@@ -188,3 +188,18 @@ describe('--color-energy-export — exceção documentada (ADR-077)', () => {
     expect(contrastRatio(LIGHT_TOKENS['--color-energy-export'], LIGHT_BG.surface)).toBeLessThan(3)
   })
 })
+
+describe('menu lateral — texto sobre a faixa marinho (padrão de painel 2026-12)', () => {
+  const pares: Array<[DesignTokenName, DesignTokenName]> = [
+    ['--color-sidebar-text', '--color-sidebar-bg'],
+    ['--color-sidebar-text-muted', '--color-sidebar-bg'],
+    ['--color-sidebar-text-muted', '--color-sidebar-hover'],
+    ['--color-sidebar-text', '--color-sidebar-hover'],
+    ['--color-sidebar-label', '--color-sidebar-bg'],
+    ['--color-sidebar-active-text', '--color-sidebar-active-bg'],
+  ]
+  it.each(pares)('%s sobre %s atende 4.5:1 nos dois temas', (texto, fundo) => {
+    expect(contrastRatio(LIGHT_TOKENS[texto], LIGHT_TOKENS[fundo])).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(DARK_TOKENS[texto], DARK_TOKENS[fundo])).toBeGreaterThanOrEqual(4.5)
+  })
+})
