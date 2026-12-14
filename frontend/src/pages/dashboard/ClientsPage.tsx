@@ -1,5 +1,7 @@
-import { FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Card } from '../../components/Card'
+import { KpiStrip } from '../../components/KpiStrip'
+import type { KpiTileProps } from '../../components/KpiTile'
 import { INPUT_CLASS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../components/BrandLoginForm'
 import { LoadingAnnouncement } from '../../components/LoadingAnnouncement'
 import { PageHeader } from '../../components/PageHeader'
@@ -14,7 +16,9 @@ import {
   clientErrorMessage,
   parseClientInvitation,
   parseClients,
+  STAGE_COPY,
   type ClientInvitation,
+  type ClientStage,
   type ClientSummary,
 } from '../../lib/dashboard/clients-contracts'
 
@@ -182,6 +186,103 @@ function NewClientForm({ onCreated }: { onCreated: (name: string, invitation: Cl
   )
 }
 
+// --- Padrão de painel (2026-12): faixa do funil, trilha e lista mestre ------
+
+// Em que passo do funil cada etapa está (0 a 4). Convite vencido continua no
+// passo 1 e falha na leitura no passo 3, mas pintados de alerta; desativado
+// apaga a trilha.
+const FUNNEL_STEP: Record<ClientStage, number> = {
+  CONVIDADO: 1,
+  CONVITE_VENCIDO: 1,
+  ENTROU: 2,
+  USINA_CONECTADA: 3,
+  RECEBENDO_DADOS: 4,
+  COM_FALHA: 3,
+  DESATIVADO: 0,
+}
+
+const IN_PROGRESS: readonly ClientStage[] = ['CONVIDADO', 'ENTROU', 'USINA_CONECTADA']
+const NEEDS_ATTENTION: readonly ClientStage[] = ['CONVITE_VENCIDO', 'COM_FALHA']
+
+// Trilha do funil (Convidado → Entrou → Usina conectada → Recebendo dados):
+// quatro segmentos, os já vencidos em degradê do verde de texto para o azul
+// da marca — o mesmo degradê da barra de Minha usina, que passa 3:1 sobre o
+// trilho (WCAG 1.4.11). É só reforço visual: a etapa está escrita no selo ao
+// lado, por isso a trilha fica fora do leitor de tela.
+function FunnelTrack({ stage }: { stage: ClientStage }) {
+  const step = FUNNEL_STEP[stage]
+  const warn = NEEDS_ATTENTION.includes(stage)
+  return (
+    <div aria-hidden="true" data-testid="funnel-track" data-step={step} className="mt-2 grid grid-cols-4 gap-1">
+      {[0, 1, 2, 3].map((index) => {
+        const filled = index < step
+        const style: CSSProperties | undefined =
+          filled && !warn
+            ? {
+                backgroundImage: 'linear-gradient(90deg, var(--color-success-text), var(--color-brand-primary))',
+                backgroundSize: '400% 100%',
+                backgroundPosition: `${(index / 3) * 100}% 0`,
+              }
+            : undefined
+        return (
+          <span
+            key={index}
+            style={style}
+            className={`h-1.5 rounded-full ${filled && warn ? 'bg-[var(--color-warning-text)]' : 'bg-[var(--color-chart-track)]'}`}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+function ClientsKpis({ clients, error }: { clients: ClientSummary[] | null; error: string | null }) {
+  const labels = ['Clientes', 'Recebendo dados', 'Em andamento', 'Precisam de atenção'] as const
+  let tiles: KpiTileProps[]
+  if (!clients) {
+    tiles = labels.map((label) =>
+      error ? { label, state: 'unavailable', unavailableText: 'Não deu para buscar agora' } : { label, state: 'loading' },
+    )
+  } else {
+    const count = (stages: readonly ClientStage[]) => clients.filter((client) => stages.includes(client.stage)).length
+    const inactive = count(['DESATIVADO'])
+    const attention = count(NEEDS_ATTENTION)
+    tiles = [
+      {
+        label: 'Clientes',
+        state: 'ready',
+        value: String(clients.length),
+        unit: clients.length === 1 ? 'cliente' : 'clientes',
+        valueTone: 'brand',
+        foot: inactive > 0 ? `${inactive} desativado${inactive === 1 ? '' : 's'}` : 'Todos ativos',
+      },
+      {
+        label: 'Recebendo dados',
+        state: 'ready',
+        value: String(count(['RECEBENDO_DADOS'])),
+        valueTone: 'success',
+        chip: { text: 'Usina no ar', tone: 'success' },
+        foot: 'A usina já manda leituras',
+      },
+      {
+        label: 'Em andamento',
+        state: 'ready',
+        value: String(count(IN_PROGRESS)),
+        chip: { text: 'No caminho', tone: 'brand' },
+        foot: 'Convidados ou conectando a usina',
+      },
+      {
+        label: 'Precisam de atenção',
+        state: 'ready',
+        value: String(attention),
+        chip: attention > 0 ? { text: 'Confira', tone: 'warning' } : { text: 'Tudo certo', tone: 'success' },
+        foot: 'Convite vencido ou falha na leitura',
+      },
+    ]
+  }
+  return <KpiStrip id="clients-kpis-heading" heading="Resumo dos clientes" tiles={tiles} />
+}
+
 export function ClientsPage() {
   const headingRef = useModuleTitle('Clientes')
   const { me, loading: meLoading } = useMe()
@@ -256,12 +357,14 @@ export function ClientsPage() {
     )
   }
 
+  const attention = clients?.filter((client) => NEEDS_ATTENTION.includes(client.stage)) ?? []
+
   return (
     <>
       <PageHeader
         eyebrow="Plataforma"
         title="Clientes"
-        description="Convide donos de usina para usar o MPlacas e acompanhe quem já conectou a usina."
+        description="Veja em que passo cada cliente está, abra a ficha ao lado e convide novos donos de usina."
         headingRef={headingRef}
       />
       <div className="space-y-6">
@@ -277,103 +380,139 @@ export function ClientsPage() {
           />
         )}
 
-        {selected ? (
-          <ClientDetailPanel
-            organizationId={selected}
-            onBack={() => {
-              setSelected(null)
-              setShown(null)
-            }}
-            onLink={(name, invitation, purpose) => setShown({ name, invitation, purpose })}
-            onChanged={() => void load()}
-          />
-        ) : (
-          <>
-        <section aria-labelledby="new-client-heading">
-          <SectionTitle as="h2" id="new-client-heading">
-            Convidar cliente
-          </SectionTitle>
-          <div ref={formAreaRef} tabIndex={-1} className="rounded-[var(--radius-card)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)]">
-          <Card className="sm:p-6">
-            <NewClientForm
-              onCreated={(name, invitation) => {
-                setShown({ name, invitation, purpose: 'INVITE' })
-                void load()
-              }}
-            />
-          </Card>
-          </div>
-        </section>
+        {/* Faixa de status (regra 2): só aparece quando há o que conferir, e
+            diz quem — o número está no cartão "Precisam de atenção". */}
+        {attention.length > 0 && (
+          <p
+            data-testid="clients-attention"
+            className="rounded-[var(--radius-card)] border border-[var(--color-warning)]/40 bg-[var(--color-warning-light)] px-4 py-3 text-sm text-[var(--color-warning-text)]"
+          >
+            <strong>Confira:</strong>{' '}
+            {attention.map((client) => `${client.name} (${STAGE_COPY[client.stage].label.toLowerCase()})`).join(', ')}.
+          </p>
+        )}
 
-        <section aria-labelledby="clients-heading">
-          <SectionTitle as="h2" id="clients-heading">
-            Seus clientes
-          </SectionTitle>
-          <Card className="sm:p-6">
-            {error && <RetryableError message={error} onRetry={() => void load()} />}
-            {rowError && (
-              <div role="alert" className="mb-3 rounded-lg border border-[var(--color-danger)]/30 bg-[var(--color-danger-light)] px-3 py-2 text-sm text-[var(--color-danger-text)]">
-                {rowError}
-              </div>
-            )}
-            {!clients && !error && (
-              <p role="status" className="text-sm text-[var(--color-text-secondary)]">
-                Buscando clientes...
-              </p>
-            )}
-            {clients && clients.length === 0 && (
-              <p className="text-sm text-[var(--color-text-secondary)]">Nenhum cliente ainda. Convide o primeiro acima.</p>
-            )}
-            {clients && clients.length > 0 && (
-              <ul className="divide-y divide-[var(--color-border)]" aria-label="Clientes">
-                {clients.map((client) => {
-                  const canReinvite = client.active && client.users === 0
-                  return (
-                    <li key={client.organizationId} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[var(--color-text-primary)]">{client.name}</p>
-                        <p className="text-[13px] text-[var(--color-text-secondary)]">
-                          {client.adminUsername ?? 'sem e-mail'}
-                          {client.lastSuccessAt ? ` · última leitura ${formatDate(client.lastSuccessAt)}` : ''}
-                        </p>
-                        <div className="mt-1">
+        <ClientsKpis clients={clients} error={error} />
+
+        {/* Mestre-detalhe (regra 4): a lista fica sempre à vista no
+            computador; ao lado, a ficha do cliente escolhido ou o convite. No
+            celular, a ficha ocupa a tela e tem o botão de voltar. */}
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-6">
+          <section aria-labelledby="clients-heading" className={`lg:col-span-5 ${selected ? 'hidden lg:block' : ''}`}>
+            <SectionTitle as="h2" id="clients-heading">
+              Seus clientes
+            </SectionTitle>
+            <Card className="sm:p-6">
+              {error && <RetryableError message={error} onRetry={() => void load()} />}
+              {rowError && (
+                <div role="alert" className="mb-3 rounded-lg border border-[var(--color-danger)]/30 bg-[var(--color-danger-light)] px-3 py-2 text-sm text-[var(--color-danger-text)]">
+                  {rowError}
+                </div>
+              )}
+              {!clients && !error && (
+                <p role="status" className="text-sm text-[var(--color-text-secondary)]">
+                  Buscando clientes...
+                </p>
+              )}
+              {clients && clients.length === 0 && (
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Nenhum cliente ainda. Convide o primeiro no cartão Convidar cliente.
+                </p>
+              )}
+              {clients && clients.length > 0 && (
+                <ul className="-mx-2 space-y-1" aria-label="Clientes">
+                  {clients.map((client) => {
+                    const canReinvite = client.active && client.users === 0
+                    const isOpen = selected === client.organizationId
+                    return (
+                      <li
+                        key={client.organizationId}
+                        data-selected={isOpen || undefined}
+                        className={`rounded-lg px-2 py-3 ${isOpen ? 'ring-2 ring-inset ring-[var(--color-brand-primary)]' : ''}`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[var(--color-text-primary)]">{client.name}</p>
+                            <p className="break-words text-[13px] text-[var(--color-text-secondary)]">
+                              {client.adminUsername ?? 'sem e-mail'}
+                              {client.lastSuccessAt ? ` · última leitura ${formatDate(client.lastSuccessAt)}` : ''}
+                            </p>
+                          </div>
                           <StageBadge stage={client.stage} />
                         </div>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                      {canReinvite && (
-                        <button
-                          type="button"
-                          className={SECONDARY_BUTTON}
-                          onClick={() => handleReinvite(client)}
-                          disabled={reinviting !== null}
-                          aria-busy={reinviting === client.organizationId}
-                          aria-label={`Gerar novo convite para ${client.name}`}
-                        >
-                          {reinviting === client.organizationId ? 'Gerando...' : 'Novo convite'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={SECONDARY_BUTTON}
-                        onClick={() => {
-                          setShown(null)
-                          setSelected(client.organizationId)
-                        }}
-                        aria-label={`Abrir ficha de ${client.name}`}
-                      >
-                        Abrir ficha
-                      </button>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
+                        <FunnelTrack stage={client.stage} />
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {canReinvite && (
+                            <button
+                              type="button"
+                              className={SECONDARY_BUTTON}
+                              onClick={() => handleReinvite(client)}
+                              disabled={reinviting !== null}
+                              aria-busy={reinviting === client.organizationId}
+                              aria-label={`Gerar novo convite para ${client.name}`}
+                            >
+                              {reinviting === client.organizationId ? 'Gerando...' : 'Novo convite'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={SECONDARY_BUTTON}
+                            aria-current={isOpen || undefined}
+                            onClick={() => {
+                              setShown(null)
+                              setSelected(client.organizationId)
+                            }}
+                            aria-label={`Abrir ficha de ${client.name}`}
+                          >
+                            Abrir ficha
+                          </button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </Card>
+          </section>
+
+          <div className="min-w-0 lg:col-span-7">
+            {selected ? (
+              <ClientDetailPanel
+                key={selected}
+                organizationId={selected}
+                onBack={() => {
+                  setSelected(null)
+                  setShown(null)
+                  // O botão de fechar some com a ficha: o foco vai para o
+                  // convite, que toma o lugar dela (WCAG 2.4.3).
+                  requestAnimationFrame(() => formAreaRef.current?.focus())
+                }}
+                onLink={(name, invitation, purpose) => setShown({ name, invitation, purpose })}
+                onChanged={() => void load()}
+              />
+            ) : (
+              <section aria-labelledby="new-client-heading">
+                <SectionTitle as="h2" id="new-client-heading">
+                  Convidar cliente
+                </SectionTitle>
+                <div
+                  ref={formAreaRef}
+                  tabIndex={-1}
+                  className="rounded-[var(--radius-card)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)]"
+                >
+                  <Card className="sm:p-6">
+                    <NewClientForm
+                      onCreated={(name, invitation) => {
+                        setShown({ name, invitation, purpose: 'INVITE' })
+                        void load()
+                      }}
+                    />
+                  </Card>
+                </div>
+              </section>
             )}
-          </Card>
-        </section>
-          </>
-        )}
+          </div>
+        </div>
       </div>
     </>
   )

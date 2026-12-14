@@ -122,7 +122,7 @@ export function ClientDetailPanel({
 
   const backButton = (
     <button type="button" className={SECONDARY_BUTTON} onClick={onBack}>
-      <span aria-hidden="true">←</span> Voltar para clientes
+      <span aria-hidden="true">←</span> Fechar ficha
     </button>
   )
 

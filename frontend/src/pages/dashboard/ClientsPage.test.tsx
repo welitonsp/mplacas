@@ -81,7 +81,7 @@ describe('ClientsPage (ADR-093)', () => {
       ),
     )
     renderPage()
-    expect(await screen.findByText('Nenhum cliente ainda. Convide o primeiro acima.')).toBeInTheDocument()
+    expect(await screen.findByText('Nenhum cliente ainda. Convide o primeiro no cartão Convidar cliente.')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: ' Rogério ' } })
     fireEvent.change(screen.getByLabelText('E-mail do cliente (vira o usuário dele)'), {
@@ -247,5 +247,78 @@ describe('ClientsPage — ficha do cliente (ADR-095)', () => {
     expect(await screen.findByRole('button', { name: 'Reativar cliente' })).toBeInTheDocument()
     expect(setClientActive).toHaveBeenCalledWith('o1', false)
     expect(screen.getByText('Desativado')).toBeInTheDocument()
+  })
+})
+
+
+describe('ClientsPage — padrão de painel (2026-12)', () => {
+  const MIX = [
+    CLIENT,
+    { ...CLIENT, organization_id: 'o2', name: 'Maria', users: 1, connections: 1, stage: 'RECEBENDO_DADOS' },
+    { ...CLIENT, organization_id: 'o3', name: 'João', users: 1, connections: 1, stage: 'COM_FALHA' },
+    { ...CLIENT, organization_id: 'o4', name: 'Ana', stage: 'CONVITE_VENCIDO' },
+    { ...CLIENT, organization_id: 'o5', name: 'Bia', active: false, stage: 'DESATIVADO' },
+  ]
+
+  it('mostra a faixa do funil com um número por cartão', async () => {
+    meValue = { me: OPERATOR, loading: false }
+    fetchClients.mockResolvedValue(jsonResponse({ items: MIX }))
+    renderPage()
+    const strip = await screen.findByRole('region', { name: 'Resumo dos clientes' })
+    await within(strip).findByText('5')
+    const tiles = within(strip).getAllByTestId('kpi-tile')
+    expect(tiles.map((tile) => tile.textContent)).toEqual([
+      expect.stringContaining('Clientes5clientes1 desativado'),
+      expect.stringContaining('Recebendo dados'),
+      expect.stringContaining('Em andamento'),
+      expect.stringContaining('Precisam de atenção'),
+    ])
+    expect(within(tiles[1]).getByText('1')).toBeInTheDocument()
+    expect(within(tiles[2]).getByText('1')).toBeInTheDocument()
+    expect(within(tiles[3]).getByText('2')).toBeInTheDocument()
+    expect(within(tiles[3]).getByText('Confira')).toBeInTheDocument()
+    expect(screen.getByTestId('clients-attention')).toHaveTextContent(
+      'Confira: João (com falha na leitura), Ana (convite vencido).',
+    )
+  })
+
+  it('sem pendências não mostra a faixa de alerta', async () => {
+    meValue = { me: OPERATOR, loading: false }
+    fetchClients.mockResolvedValue(jsonResponse({ items: [CLIENT] }))
+    renderPage()
+    await screen.findByRole('list', { name: 'Clientes' })
+    expect(screen.getByText('Tudo certo')).toBeInTheDocument()
+    expect(screen.queryByTestId('clients-attention')).not.toBeInTheDocument()
+  })
+
+  it('a trilha do funil marca o passo de cada cliente', async () => {
+    meValue = { me: OPERATOR, loading: false }
+    fetchClients.mockResolvedValue(jsonResponse({ items: MIX }))
+    renderPage()
+    await screen.findByRole('list', { name: 'Clientes' })
+    expect(screen.getAllByTestId('funnel-track').map((track) => track.getAttribute('data-step'))).toEqual([
+      '1',
+      '4',
+      '3',
+      '1',
+      '0',
+    ])
+  })
+
+  it('a ficha abre ao lado da lista, que continua à vista, e fecha voltando ao convite', async () => {
+    meValue = { me: OPERATOR, loading: false }
+    fetchClients.mockResolvedValue(jsonResponse({ items: [{ ...CLIENT, users: 1, stage: 'ENTROU' }] }))
+    fetchClient.mockResolvedValue(jsonResponse(detailPayload()))
+    renderPage()
+    expect(await screen.findByRole('form', { name: 'Convidar cliente' })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir ficha de Rogério' }))
+
+    expect(await screen.findByRole('heading', { name: 'Rogério' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Clientes' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir ficha de Rogério' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.queryByRole('form', { name: 'Convidar cliente' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Fechar ficha/ }))
+    expect(await screen.findByRole('form', { name: 'Convidar cliente' })).toBeInTheDocument()
   })
 })
