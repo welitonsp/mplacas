@@ -98,11 +98,17 @@ function inverterTile(status: DeviceDailyStatusResponse | null, error: string | 
   if (status.device_count === 0) return { label, state: 'unavailable', unavailableText: 'Nenhum inversor ainda' }
   const dropped = status.devices.some((device) => device.yield_status === 'DROPPED')
   const missing = status.reporting_device_count < status.device_count
+  // "Normal" só com evidência: todos com rendimento NORMAL. Sem irradiação ou
+  // histórico o backend devolve UNKNOWN, e aí o selo fica neutro, como o
+  // "Sem avaliação de rendimento" do cartão de cada inversor logo abaixo.
+  const allNormal = status.devices.every((device) => device.yield_status === 'NORMAL')
   const chip: { text: string; tone: KpiTone } = dropped
     ? { text: 'Queda', tone: 'danger' }
     : missing
       ? { text: 'Confira', tone: 'warning' }
-      : { text: 'Normal', tone: 'success' }
+      : allNormal
+        ? { text: 'Normal', tone: 'success' }
+        : { text: 'Sem avaliação', tone: 'neutral' }
   return {
     label,
     state: 'ready',

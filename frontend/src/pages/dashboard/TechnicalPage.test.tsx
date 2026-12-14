@@ -157,6 +157,20 @@ describe('TechnicalPage — módulo Técnico (ADR-072, Etapa 2)', () => {
     expect(within(inverters).getByText(/^Leitura de /)).toBeInTheDocument()
   })
 
+  it('inversores sem avaliação de rendimento: selo neutro, nunca "Normal"', async () => {
+    vi.resetModules()
+    const unknownDevice = { ...deviceDailyStatusPayload.devices[1], reporting_status: 'REPORTED', production_kwh: '10.000', last_reported_date: '2026-08-11', yield_unavailable_reason: 'NO_IRRADIATION_READING' }
+    installApiMock({
+      fetchDeviceDailyStatus: vi.fn(async () =>
+        jsonResponse({ ...deviceDailyStatusPayload, device_count: 1, reporting_device_count: 1, devices: [unknownDevice] }),
+      ),
+    })
+    await renderTechnicalPage()
+    const inverters = (await screen.findByText('1 de 1')).closest('[data-testid="kpi-tile"]') as HTMLElement
+    expect(within(inverters).getByText('Sem avaliação')).toBeInTheDocument()
+    expect(within(inverters).queryByText('Normal')).not.toBeInTheDocument()
+  })
+
   it('só calor com evidência: aparece como maior perda, com selo neutro e sem alarme', async () => {
     vi.resetModules()
     installApiMock({
