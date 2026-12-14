@@ -8,11 +8,11 @@ import {
   NO_CYCLE,
   classifyAnomalyErrorStatus,
   classifyExecutiveFailure,
-  latestNonNullProductionDate,
   parseAnomalyDashboard,
   parseExecutiveDashboard,
 } from '../../lib/dashboard/contracts'
-import { buildGenerationWindow, summarizeGeneration } from '../../lib/dashboard/home'
+import { generationDaysFromPoints, summarizeGeneration } from '../../lib/dashboard/home'
+import { latestProductionDays } from '../../lib/dashboard/production-alerts'
 import { formatCycleLabel } from '../../lib/format'
 import { parseMonthlyProductionHistory } from '../../lib/dashboard/monthly-history-contracts'
 import type { PhotovoltaicSummaryResponse } from '../../lib/dashboard/photovoltaic-contracts'
@@ -157,12 +157,13 @@ export function ProductionPage() {
     monthlyHistory.status === 'loading'
 
   // Faixa de indicadores (padrão de painel 2026-12): geração e comparação com
-  // o esperado no MESMO período escolhido no gráfico, contado até o último dia
-  // com leitura (como no Início).
+  // o esperado sobre exatamente as leituras que o gráfico mostra no período
+  // escolhido (`latestProductionDays`, o mesmo recorte de
+  // `ProductionHistorySection`), para os números baterem com o gráfico.
   const daily = anomalies.data?.daily ?? null
   const generationSummary = useMemo(() => {
     if (!daily) return null
-    return summarizeGeneration(buildGenerationWindow(daily, latestNonNullProductionDate(daily), periodDays))
+    return summarizeGeneration(generationDaysFromPoints(latestProductionDays(daily, periodDays)))
   }, [daily, periodDays])
 
   // Enquanto a lista de usinas (`PlantContext`) ainda carrega, nenhuma

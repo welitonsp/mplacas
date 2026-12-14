@@ -10,6 +10,7 @@ import {
   buildHomeTodos,
   buildUnavailableHomeStatus,
   buildGenerationWindow,
+  generationDaysFromPoints,
   GENERATION_WINDOW_DAYS,
   summarizeGeneration,
 } from './home'
@@ -372,6 +373,22 @@ describe('buildGenerationWindow e summarizeGeneration (padrão de painel 2026-12
     expect(window[window.length - 1]).toEqual({ date: '2026-10-22', kwh: 30, expectedKwh: 25, level: 'NORMAL' })
     expect(window[window.length - 2]).toEqual({ date: '2026-10-21', kwh: null, expectedKwh: null, level: null })
     expect(window[window.length - 3]).toEqual({ date: '2026-10-20', kwh: 20, expectedKwh: 25, level: 'ATTENTION' })
+  })
+
+  it('mesmas leituras do gráfico de Energia: uma por ponto, sem inventar o dia omitido', () => {
+    const points = [
+      assessed('2026-10-20', 20, 25, 'ATTENTION'),
+      assessed('2026-10-22', 30, 25, 'NORMAL'),
+      assessed('2026-10-23', 120, 100, 'ATTENTION', ['INCOMPLETE_INPUT_DATA']),
+    ]
+    const days = generationDaysFromPoints(points)
+    expect(days.map((item) => item.date)).toEqual(['2026-10-20', '2026-10-22', '2026-10-23'])
+    expect(days.map((item) => item.level)).toEqual(['ATTENTION', 'NORMAL', null])
+    const summary = summarizeGeneration(days)
+    expect(summary.days).toBe(3)
+    expect(summary.measuredDays).toBe(3)
+    expect(summary.totalKwh).toBe(170)
+    expect(summary.belowExpectedDays).toBe(1)
   })
 
   it('esperado de um dia sem medido não entra (não vira marcador solto)', () => {
