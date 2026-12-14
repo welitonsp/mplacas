@@ -236,6 +236,43 @@ function FunnelTrack({ stage }: { stage: ClientStage }) {
   )
 }
 
+// Filtro da lista por etapa (chips, como nos painéis de referência): os grupos
+// são os mesmos dos cartões de número lá em cima.
+type StageFilter = 'all' | 'attention' | 'progress' | 'ok' | 'off'
+
+const STAGE_FILTERS: ReadonlyArray<{ id: StageFilter; label: string; stages: readonly ClientStage[] | null }> = [
+  { id: 'all', label: 'Todos', stages: null },
+  { id: 'attention', label: 'Precisam de atenção', stages: NEEDS_ATTENTION },
+  { id: 'progress', label: 'Em andamento', stages: IN_PROGRESS },
+  { id: 'ok', label: 'Recebendo dados', stages: ['RECEBENDO_DADOS'] },
+  { id: 'off', label: 'Desativados', stages: ['DESATIVADO'] },
+]
+
+function FilterChips({ value, onChange }: { value: StageFilter; onChange: (value: StageFilter) => void }) {
+  return (
+    <div role="group" aria-label="Filtrar clientes por etapa" className="mb-4 flex flex-wrap gap-2">
+      {STAGE_FILTERS.map((filter) => {
+        const active = filter.id === value
+        return (
+          <button
+            key={filter.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(filter.id)}
+            className={`inline-flex min-h-[44px] items-center rounded-full border px-3.5 text-[13px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)] focus-visible:ring-offset-2 ${
+              active
+                ? 'border-[var(--color-brand-primary)] bg-[var(--color-brand-primary-light)] text-[var(--color-brand-primary)]'
+                : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+            }`}
+          >
+            {filter.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function ClientsKpis({ clients, error }: { clients: ClientSummary[] | null; error: string | null }) {
   const labels = ['Clientes', 'Recebendo dados', 'Em andamento', 'Precisam de atenção'] as const
   let tiles: KpiTileProps[]
@@ -296,6 +333,7 @@ export function ClientsPage() {
   const [selected, setSelected] = useState<string | null>(null)
   const [reinviting, setReinviting] = useState<string | null>(null)
   const [rowError, setRowError] = useState<string | null>(null)
+  const [filter, setFilter] = useState<StageFilter>('all')
   // Ao fechar o aviso do link, o foco volta para o formulário (WCAG 2.4.3).
   const formAreaRef = useRef<HTMLDivElement>(null)
 
@@ -358,6 +396,8 @@ export function ClientsPage() {
   }
 
   const attention = clients?.filter((client) => NEEDS_ATTENTION.includes(client.stage)) ?? []
+  const filterStages = STAGE_FILTERS.find((item) => item.id === filter)?.stages ?? null
+  const visible = clients?.filter((client) => !filterStages || filterStages.includes(client.stage)) ?? []
 
   return (
     <>
@@ -419,9 +459,13 @@ export function ClientsPage() {
                   Nenhum cliente ainda. Convide o primeiro no cartão Convidar cliente.
                 </p>
               )}
-              {clients && clients.length > 0 && (
+              {clients && clients.length > 0 && <FilterChips value={filter} onChange={setFilter} />}
+              {clients && clients.length > 0 && visible.length === 0 && (
+                <p className="text-sm text-[var(--color-text-secondary)]">Nenhum cliente nesta etapa agora.</p>
+              )}
+              {visible.length > 0 && (
                 <ul className="-mx-2 space-y-1" aria-label="Clientes">
-                  {clients.map((client) => {
+                  {visible.map((client) => {
                     const canReinvite = client.active && client.users === 0
                     const isOpen = selected === client.organizationId
                     return (

@@ -19,10 +19,11 @@ import { MetricCardSkeletonGrid } from '../../components/MetricCardSkeletonGrid'
 import { RefreshBar } from '../../components/RefreshBar'
 import { RetryableError } from '../../components/RetryableError'
 import { EmptyState } from '../../components/EmptyState'
-import { SectionTitle } from '../../components/SectionTitle'
 import { TechnicalPerformanceSection } from '../../components/TechnicalPerformanceSection'
 import { PageHeader } from '../../components/PageHeader'
-import { SummaryTile } from '../../components/SummaryTile'
+import { KpiStrip } from '../../components/KpiStrip'
+import type { KpiTileProps, KpiTone } from '../../components/KpiTile'
+import type { DeviceDailyStatusResponse } from '../../lib/dashboard/device-contracts'
 
 // Precisão das estimativas (INT-014, ADR-103): chunk próprio, com a própria
 // leitura de `/energy/backtest/latest`, baixado só por quem abre a aba Técnica.
@@ -56,10 +57,6 @@ function formatPercent(value: number | null, maximumFractionDigits = 0): string 
   return value === null ? '—' : `${formatNumber(value, maximumFractionDigits)}%`
 }
 
-function formatDailyKwh(value: number | null): string {
-  return value === null ? '—' : `${formatNumber(value)} kWh/dia`
-}
-
 function technicalHealthLabel(pr: number | null): string {
   if (pr === null) return 'Aguardando dados'
   const severity = performanceSeverity(pr)
@@ -89,6 +86,32 @@ function topLossCandidate(losses: PhotovoltaicLossItem[] | null): PhotovoltaicLo
     })
 
   return candidates[0] ?? null
+}
+
+// Cartão "Inversores": quantos mandaram leitura no último dia observado. A
+// queda de rendimento e quem não reportou estão em cada cartão de inversor,
+// logo abaixo; aqui só o selo resume (ADR-083: o número aparece uma vez).
+function inverterTile(status: DeviceDailyStatusResponse | null, error: string | null): KpiTileProps {
+  const label = 'Inversores'
+  if (error) return { label, state: 'unavailable', unavailableText: 'Não deu para ler agora' }
+  if (status === null) return { label, state: 'loading' }
+  if (status.device_count === 0) return { label, state: 'unavailable', unavailableText: 'Nenhum inversor ainda' }
+  const dropped = status.devices.some((device) => device.yield_status === 'DROPPED')
+  const missing = status.reporting_device_count < status.device_count
+  const chip: { text: string; tone: KpiTone } = dropped
+    ? { text: 'Queda', tone: 'danger' }
+    : missing
+      ? { text: 'Confira', tone: 'warning' }
+      : { text: 'Normal', tone: 'success' }
+  return {
+    label,
+    state: 'ready',
+    value: `${status.reporting_device_count} de ${status.device_count}`,
+    unit: 'reportaram',
+    chip,
+    foot:
+      status.observation_date !== null ? `Leitura de ${formatFullDate(status.observation_date)}` : 'Ainda sem dia de leitura',
+  }
 }
 
 // Módulo Técnico (ADR-072, Etapa 2) — originalmente o menor dos 4, com um
@@ -193,6 +216,51 @@ export function TechnicalPage() {
   const expectedPending =
     pvSummary && !pvSummary.expectedProduction.available ? pvSummary.expectedProduction.referenceCompleteOn : null
 
+  const firstLoad = loading && pvSummary === null
+  const technicalTiles: KpiTileProps[] = [
+    firstLoad
+      ? { label: 'Saúde técnica', state: 'loading' }
+      : {
+          label: 'Saúde técnica',
+          state: 'ready',
+          value: technicalHealthLabel(healthRatio),
+          chip:
+            healthRatio === null
+              ? { text: 'Aguardando', tone: 'neutral' }
+              : { text: correctedPerformanceRatio !== null ? 'Sem o efeito do calor' : 'Do dia', tone: healthTone },
+          foot: 'Pela performance das placas',
+        },
+    firstLoad
+      ? { label: 'Principal perda a verificar', state: 'loading' }
+      : {
+          label: 'Principal perda a verificar',
+          state: 'ready',
+          value: leadingLoss ? LOSS_CATEGORY_LABEL[leadingLoss.category] : 'Nenhuma relevante',
+          chip: leadingLoss && leadingLossMeta
+            ? { text: leadingLossMeta.label, tone: leadingLossTone }
+            : { text: 'Sem evidência', tone: 'success' },
+          foot: leadingLoss ? `Cerca de ${formatPercent(leadingLossValue, 1)} da produção` : 'Nenhuma perda com evidência',
+        },
+    firstLoad
+      ? { label: 'Produção esperada', state: 'loading' }
+      : expectedDailyProduction !== null
+        ? {
+            label: 'Produção esperada',
+            state: 'ready',
+            value: formatNumber(expectedDailyProduction),
+            unit: 'kWh/dia',
+            valueTone: 'brand',
+            chip: { text: 'Estimado', tone: 'warning' },
+            foot: 'Referência do dia, pela própria usina',
+          }
+        : {
+            label: 'Produção esperada',
+            state: 'unavailable',
+            unavailableText: expectedPending ? `Começa em ${formatFullDate(expectedPending)}` : 'Ainda sem referência',
+          },
+    inverterTile(deviceStatusResource.data, deviceStatusResource.error),
+  ]
+
   return (
     <>
       <PageHeader
@@ -203,49 +271,11 @@ export function TechnicalPage() {
         headingRef={headingRef}
         actions={<RefreshBar onRefresh={refreshAll} loading={anyLoading} className="mb-0 lg:justify-self-end" />}
       />
-      <section className="mb-6">
-        <SectionTitle as="h2">Resumo técnico</SectionTitle>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-          <SummaryTile
-            label="Saúde técnica"
-            value={technicalHealthLabel(healthRatio)}
-            supportingText={
-              correctedPerformanceRatio !== null
-                ? 'Pela performance já descontado o calor'
-                : performanceRatio !== null
-                  ? 'Pela performance do dia'
-                  : 'Aguardando dados'
-            }
-            tone={healthTone}
-          />
-          <SummaryTile
-            label="Principal perda a verificar"
-            value={leadingLoss ? LOSS_CATEGORY_LABEL[leadingLoss.category] : 'Nenhuma relevante'}
-            supportingText={
-              leadingLoss && leadingLossMeta
-                ? `${leadingLossMeta.label} · ${formatPercent(leadingLossValue, 1)}`
-                : loading
-                  ? 'Carregando perdas'
-                  : 'Sem evidência de perda'
-            }
-            tone={leadingLossTone}
-          />
-          <SummaryTile
-            label="Produção esperada"
-            value={expectedDailyProduction !== null ? formatDailyKwh(expectedDailyProduction) : loading ? '…' : 'Em formação'}
-            supportingText={
-              expectedDailyProduction !== null
-                ? 'Referência do dia, pela própria usina'
-                : expectedPending
-                  ? `Começa em ${formatFullDate(expectedPending)}`
-                  : loading
-                    ? 'Carregando referência'
-                    : 'Ainda sem referência'
-            }
-            tone="brand"
-          />
-        </div>
-      </section>
+      {/* Faixa de 4 números (padrão de painel, regra 3), igual às outras abas:
+          cada cartão com o selo de onde vem o dado e a linha de energia. */}
+      <div className="mb-6">
+        <KpiStrip id="technical-kpis-heading" heading="Resumo técnico" tiles={technicalTiles} />
+      </div>
 
       {/* Visão por inversor (ADR-074, Decisão 5). O painel genérico de
           "Diagnóstico de causa" (confiança, "Agir hoje", plano de 3 passos)

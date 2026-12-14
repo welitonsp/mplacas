@@ -1,4 +1,7 @@
 import { Link } from 'react-router'
+import { fetchProviderAccount } from '../../lib/api'
+import { usePlantResource } from '../../hooks/usePlantResource'
+import { brandLabel, parseProviderAccount } from '../../lib/dashboard/provider-account-contracts'
 import { CheckCircle2, Circle, CircleAlert } from 'lucide-react'
 import type { PlantSetup, PlantSetupItem, PlantSetupItemKey } from '../../lib/dashboard/plant-setup-contracts'
 import { formatCurrency, formatCycleLabel, formatNumber } from '../../lib/format'
@@ -212,7 +215,7 @@ export function SetupChecklist({ setup }: { setup: PlantSetup }) {
 
 export function BillsStatus({ setup }: { setup: PlantSetup }) {
   return (
-    <section id="faturas" aria-labelledby="faturas-heading" className="scroll-mt-24 md:col-span-6 lg:col-span-4">
+    <section id="faturas" aria-labelledby="faturas-heading" className="scroll-mt-24">
       <SectionTitle as="h2" id="faturas-heading">
         Faturas de energia
       </SectionTitle>
@@ -232,6 +235,74 @@ export function BillsStatus({ setup }: { setup: PlantSetup }) {
         </div>
         <Link to={DASHBOARD_FINANCIAL_PATH} className={SECONDARY_BUTTON}>
           Importar ou conferir faturas
+        </Link>
+      </Card>
+    </section>
+  )
+}
+
+function formatReading(iso: string | null): string | null {
+  if (!iso) return null
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+// "Está lendo?" é a primeira pergunta de quem abre Minha usina, então o
+// Resumo responde sem mandar para outra aba. O ponto de sinal é o toque
+// futurista: pulsa enquanto a conexão está viva (parado para quem pede menos
+// movimento) e é só reforço — a frase ao lado diz o estado.
+export function ConnectionStatus({ plantId }: { plantId: string }) {
+  const account = usePlantResource({
+    plantId,
+    fetcher: fetchProviderAccount,
+    parse: parseProviderAccount,
+    errorMessage: 'Não deu para conferir a conexão agora.',
+  })
+  const data = account.data
+  const live = data?.status === 'CONECTADA'
+  const dotClass = live ? 'bg-[var(--color-success-text)]' : 'bg-[var(--color-warning-text)]'
+  let title: string
+  let detail: string
+  if (account.error) {
+    title = 'Não deu para conferir agora'
+    detail = 'Abra a aba Conexão e local para ver o estado.'
+  } else if (!data) {
+    title = 'Conferindo a conexão...'
+    detail = ''
+  } else if (data.status === 'SEM_CONEXAO') {
+    title = 'Nenhuma conta conectada'
+    detail = 'Sem a conta do aplicativo NEPViewer, o sistema não busca a produção da usina.'
+  } else if (data.status === 'FALHA') {
+    title = 'A última leitura falhou'
+    detail = `Se a senha mudou no aplicativo ${brandLabel(data.provider)}, informe a nova na aba Conexão e local.`
+  } else {
+    const last = formatReading(data.lastSuccessAt)
+    title = 'Conectada, lendo todo dia'
+    detail = last ? `${brandLabel(data.provider)} · última leitura em ${last}.` : 'A primeira leitura acontece na próxima coleta, de madrugada.'
+  }
+  return (
+    <section id="conexao" aria-labelledby="conexao-heading" className="scroll-mt-24">
+      <SectionTitle as="h2" id="conexao-heading">
+        Conexão com o inversor
+      </SectionTitle>
+      <Card className="space-y-4 sm:p-6">
+        <div role={data || account.error ? undefined : 'status'}>
+          <p className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
+            {(data || account.error) && (
+              <span aria-hidden="true" data-testid="connection-signal" data-live={live || undefined} className="relative inline-flex h-2.5 w-2.5 shrink-0">
+                {live && (
+                  <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 motion-reduce:hidden ${dotClass}`} />
+                )}
+                <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${dotClass}`} />
+              </span>
+            )}
+            <span>{title}</span>
+          </p>
+          {detail && <p className="mt-1 text-[13px] leading-5 text-[var(--color-text-secondary)]">{detail}</p>}
+        </div>
+        <Link to={DASHBOARD_SETUP_CONNECTION_PATH} className={SECONDARY_BUTTON}>
+          {data && data.status !== 'CONECTADA' ? 'Conectar o inversor' : 'Ver a conexão'}
         </Link>
       </Card>
     </section>
