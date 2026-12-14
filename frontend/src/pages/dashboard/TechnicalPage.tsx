@@ -3,7 +3,7 @@ import { fetchDeviceDailyStatus, fetchPhotovoltaicSummary } from '../../lib/api'
 import { usePlant } from '../../contexts/PlantContext'
 import { usePlantResource } from '../../hooks/usePlantResource'
 import { useModuleTitle } from '../../hooks/useModuleTitle'
-import { DASHBOARD_PRODUCTION_PATH } from '../../routes'
+import { ENERGY_SECTION_TABS } from '../../routes'
 import { parseDeviceDailyStatus } from '../../lib/dashboard/device-contracts'
 import type { PhotovoltaicLossItem, PhotovoltaicSummaryResponse } from '../../lib/dashboard/photovoltaic-contracts'
 import { parsePhotovoltaicSummary, ratioToPercent } from '../../lib/dashboard/photovoltaic-contracts'
@@ -196,10 +196,10 @@ export function TechnicalPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Energia"
-        title="Detalhes técnicos"
+        eyebrow="Sua usina"
+        title="Energia"
         description="Performance, perdas e inversores, para quem quer ir a fundo."
-        backLink={{ to: DASHBOARD_PRODUCTION_PATH, label: 'Voltar para Energia' }}
+        tabs={ENERGY_SECTION_TABS}
         headingRef={headingRef}
         actions={<RefreshBar onRefresh={refreshAll} loading={anyLoading} className="mb-0 lg:justify-self-end" />}
       />

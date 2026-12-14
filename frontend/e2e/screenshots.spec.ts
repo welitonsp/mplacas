@@ -31,7 +31,8 @@ import { forecastAvailablePayload } from '../src/test/forecastFixtures'
 // testes passando. Captura errada com teste verde é pior que teste vermelho.
 //
 // `abrir`: subpágina alcançada por um link dentro da aba (ADR-083 — os detalhes
-// técnicos moram dentro de Energia, sem item próprio no menu).
+// técnicos moram dentro de Energia, sem item próprio no menu; desde o padrão de
+// painel 2026-12 o link é a aba "Detalhes técnicos" no topo de Energia).
 const MODULOS: ReadonlyArray<{ rotulo: string; nome: string; abrir?: RegExp }> = [
   { rotulo: 'Início', nome: 'inicio' },
   { rotulo: 'Energia', nome: 'energia' },

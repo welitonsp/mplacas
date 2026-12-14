@@ -152,12 +152,14 @@ test.describe('layout não rola de lado', () => {
       ).toBeLessThanOrEqual(medida.viewport)
     }
 
-    // Detalhes técnicos (subpágina de Energia, ADR-083): mesma guarda.
+    // Detalhes técnicos (aba de Energia, ADR-083; abas no topo no padrão de
+    // painel 2026-12): mesma guarda.
     await page.getByRole('navigation', { name: 'Seções do painel' }).getByRole('link', { name: 'Energia', exact: true }).click({ force: true })
     const detalhes = page.getByRole('main').getByRole('link', { name: /Detalhes técnicos/ })
     await detalhes.scrollIntoViewIfNeeded()
     await detalhes.click({ force: true })
-    await expect(page.getByRole('heading', { level: 1, name: 'Detalhes técnicos' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Seções de Energia' }).getByRole('link', { name: 'Detalhes técnicos' })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('heading', { level: 2, name: 'Resumo técnico' })).toBeVisible()
     const larguras = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
       documento: document.documentElement.scrollWidth,

@@ -268,7 +268,7 @@ describe('TechnicalPage — módulo Técnico (ADR-072, Etapa 2)', () => {
 
       await waitFor(() => expect(fetchPlants).toHaveBeenCalledTimes(2))
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument())
-      expect(await screen.findByRole('heading', { name: 'Detalhes técnicos' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { level: 1, name: 'Energia' })).toBeInTheDocument()
       expect(reload).not.toHaveBeenCalled()
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
