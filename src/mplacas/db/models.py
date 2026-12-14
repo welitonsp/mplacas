@@ -190,6 +190,39 @@ class DeviceCapacityEvidence(Base):
     )
 
 
+class DeviceDcCapacityChange(Base):
+    """Troca da potência DC de um inversor, a partir de um dia (só acrescenta).
+
+    O valor novo vale a partir de ``changed_on`` (data local da usina); antes
+    dele vale ``previous_dc_capacity_kwp``. Linhas nunca são reescritas.
+    """
+
+    __tablename__ = "device_dc_capacity_changes"
+    __table_args__ = (
+        Index("ix_device_dc_capacity_changes_device_day", "device_id", "changed_on"),
+        CheckConstraint(
+            "previous_dc_capacity_kwp IS NULL OR previous_dc_capacity_kwp > 0",
+            name="ck_device_dc_capacity_changes_previous_positive",
+        ),
+        CheckConstraint(
+            "new_dc_capacity_kwp IS NULL OR new_dc_capacity_kwp > 0",
+            name="ck_device_dc_capacity_changes_new_positive",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    changed_on: Mapped[date] = mapped_column(Date)
+    previous_dc_capacity_kwp: Mapped[Decimal | None] = mapped_column(
+        Numeric(10, 3), nullable=True
+    )
+    new_dc_capacity_kwp: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)
+    source: Mapped[str] = mapped_column(String(40))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class DailyEnergy(Base):
     __tablename__ = "daily_energy"
     __table_args__ = (

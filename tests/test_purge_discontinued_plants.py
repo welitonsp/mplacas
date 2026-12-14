@@ -24,8 +24,8 @@ from mplacas.collection import db_models as _collection  # noqa: F401
 from mplacas.credentials.db_models import ApiCredentialRecord, OperationalUserRecord
 from mplacas.db.base import Base
 from mplacas.db.models import (
-    DailyEnergy, DailyEnergyVersion, Device, DeviceCapacityEvidence, MeterReading,
-    NextBillForecastSnapshot, Plant,
+    DailyEnergy, DailyEnergyVersion, Device, DeviceCapacityEvidence, DeviceDcCapacityChange,
+    MeterReading, NextBillForecastSnapshot, Plant,
 )
 from mplacas.events import db_models as _events  # noqa: F401
 from mplacas.operations import models as _operations  # noqa: F401
@@ -131,6 +131,11 @@ async def _seed_plant(
         device_id=device.id, valid_from=dt.date(2026, 1, 1),
         valid_until=dt.date(2026, 2, 1), max_ac_output_kw=Decimal("2"),
         timezone="America/Sao_Paulo", evidence_ref="Synthetic purge test",
+    ))
+    session.add(DeviceDcCapacityChange(
+        device_id=device.id, changed_on=dt.date(2026, 1, 1),
+        previous_dc_capacity_kwp=Decimal("3"), new_dc_capacity_kwp=Decimal("4"),
+        source="x",
     ))
     energy = DailyEnergy(
         device_id=device.id,

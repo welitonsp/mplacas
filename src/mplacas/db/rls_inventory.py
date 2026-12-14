@@ -47,6 +47,8 @@ RLS_TABLES: dict[str, RlsTable] = {
     "utility_bills": RlsTable(RlsScope.PLANT, "plant_id"),
     "daily_energy": RlsTable(RlsScope.DEVICE, "device_id"),
     "device_capacity_evidence": RlsTable(RlsScope.DEVICE, "device_id"),
+    # Criada na 20261214_0060 com a política por inversor (histórico de DC).
+    "device_dc_capacity_changes": RlsTable(RlsScope.DEVICE, "device_id"),
     "daily_energy_versions": RlsTable(RlsScope.DAILY_ENERGY, "daily_energy_id"),
     "alert_delivery_records": RlsTable(RlsScope.PLANT, "plant_id"),
     "audit_events": RlsTable(RlsScope.ORGANIZATION, "organization_id"),

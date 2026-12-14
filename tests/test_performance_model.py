@@ -7,7 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from mplacas.db.base import Base
-from mplacas.db.models import DailyEnergy, DataStatus, Device, Plant
+from mplacas.db.dc_capacity_history import load_dc_capacity_on_day
+from mplacas.db.models import DailyEnergy, DataStatus, Device, DeviceDcCapacityChange, Plant
 from mplacas.organizations.db_models import DEFAULT_ORGANIZATION_ID, OrganizationRecord
 from mplacas.photovoltaic.db_models import (
     DailyPvPerformanceRecord,
@@ -418,4 +419,41 @@ async def test_new_solar_model_version_inherits_the_dc_capacity_of_the_day() -> 
         assert record.dc_capacity_kwp == Decimal("10.000")
         assert record.performance_ratio == Decimal("0.8000")
         assert len((await session.scalars(select(DailyPvPerformanceRecord))).all()) == 2
+    await engine.dispose()
+
+
+async def test_old_day_recalculated_after_an_inverter_change_uses_the_old_capacity() -> None:
+    engine, factory = await _engine_factory()
+    async with factory() as session:
+        plant, reading = await _seed_performance_day(
+            session, energy="40.000", status=DataStatus.CONSOLIDATED
+        )
+        # Inversor trocado de 10 para 15 kWp em agosto, depois do dia calculado.
+        device_id = reading.device_id
+        session.add(
+            DeviceDcCapacityChange(
+                device_id=device_id,
+                changed_on=date(2026, 8, 1),
+                previous_dc_capacity_kwp=Decimal("10.000"),
+                new_dc_capacity_kwp=Decimal("15.000"),
+                source="OWNER_SETTINGS",
+            )
+        )
+        device = await session.get(Device, device_id)
+        assert device is not None
+        device.dc_capacity_kwp = Decimal("15.000")
+        await session.flush()
+
+        assert await load_dc_capacity_on_day(
+            session, {device_id: Decimal("15.000")}, date(2026, 7, 15)
+        ) == {device_id: Decimal("10.000")}
+        summary = await calculate_and_persist_daily_performance(
+            session, plant_id=plant.id, observation_date=date(2026, 7, 15)
+        )
+
+        assert summary.inserted == 1
+        record = await session.scalar(select(DailyPvPerformanceRecord))
+        assert record is not None
+        assert record.configured_device_capacity_kwp == Decimal("10.000")
+        assert record.reporting_capacity_kwp == Decimal("10.000")
     await engine.dispose()
