@@ -11,7 +11,6 @@ import type { PlantSetup } from './plant-setup-contracts'
 import type { UtilityCheckVerdict } from './monthly-history-contracts'
 import { productionAlertSignal } from './production-alerts'
 import { formatCycleLabel, formatNumber, formatShortDate, toNumber } from '../format'
-import { DATA_LIMITATION_DIAGNOSTIC_CODES } from './episodes'
 
 export type HomeTone = 'success' | 'warning' | 'danger' | 'neutral'
 
@@ -155,6 +154,14 @@ export function buildGenerationWindow(
 // (`anomaly_engine.py::assess_daily_performance`) mesmo que a usina tenha
 // gerado acima do previsto; aqui ele vira "sem avaliação" (null), para não
 // pintar a barra nem contar como dia abaixo do esperado.
+// Mesmos dois códigos que `episodes.ts` exclui da linha do tempo. Repetidos
+// aqui de propósito: importar `episodes` no Início criava um chunk só para ele
+// e estourava o orçamento de bundle.
+const DATA_LIMITATION_DIAGNOSTIC_CODES: ReadonlySet<string> = new Set([
+  'INCOMPLETE_INPUT_DATA',
+  'EXPECTED_PRODUCTION_UNAVAILABLE',
+])
+
 function productionLevel(point: AnomalyDailyPoint): AnomalyLevel | null {
   if (point.level == null || point.level === 'NORMAL') return point.level
   const onlyDataLimitation =
