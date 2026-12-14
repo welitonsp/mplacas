@@ -213,3 +213,9 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - #407 (INT-002: taxonomia de perdas usa a AC comprovada vigente no dia) mesclado como `4d86af5`, com CI verde e revisão do Codex sem achados. Sem DDL.
 - Deploy no Render `dep-dcf0o0t6e07s73b5hih0` no ar às 03h08 UTC; "Application startup complete" às 03h08min34s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `72441aa` para `4d86af5`.
+
+## Deploy do backend após #413 (14/12/2026, 15h27)
+
+- #413 (INT-014 etapa 5: horizonte de 12 meses na previsão) mesclado como `38853d9`, com CI verde (inclusive a regressão visual) e revisão do Codex sem achados. Sem DDL e sem tela nova.
+- Deploy no Render `dep-dcg39l6k1f9s73ch9h4g` no ar às 18h27 UTC; "Application startup complete" às 18h27min15s UTC, sem erros nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `4d86af5` para `38853d9`.
