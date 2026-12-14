@@ -1,6 +1,6 @@
 // Texto do "conta ciclo a ciclo" (aba Dinheiro), em funções puras. Frases
 // alinhadas às que o app já usa em `SavingsGapsPanel`/`FinancialSection`/
-// `HomeSavingsCard` ("Estimado", "pode estar subestimada", "fórmula antiga").
+// `HomeBillCard` e `HomeKpiStrip` ("Estimado", "pode estar subestimada", "fórmula antiga").
 // Nenhuma conta com dinheiro: só formatação do que o backend já entregou.
 
 import { formatCurrency, formatCycleLabel } from '../format'

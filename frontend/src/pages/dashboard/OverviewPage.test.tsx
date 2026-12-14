@@ -141,17 +141,19 @@ describe('OverviewPage — aba Início (ADR-083)', () => {
     }
   })
 
-  it('título "Início" e a ordem de leitura: situação → dinheiro → 7 dias → precisa de você', async () => {
+  it('título "Início" e a ordem de leitura: situação → indicadores → 30 dias → precisa de você → conta → diagnósticos', async () => {
     freezeToday()
     await renderHome({ executivePayload: cycleWithBill })
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Início' })).toBeInTheDocument()
     const status = await screen.findByTestId('home-status')
-    const savings = await screen.findByRole('region', { name: 'Você economizou em set/26' })
-    const week = await screen.findByRole('region', { name: 'Gerou de 24/07 a 30/07' })
+    const kpis = screen.getByRole('region', { name: 'Resumo da usina' })
+    const generation = await screen.findByRole('region', { name: 'Geração dos últimos 30 dias' })
     const todo = screen.getByRole('region', { name: 'Precisa de você' })
+    const bill = await screen.findByRole('region', { name: 'Sua conta de luz em set/26' })
+    const diagnostics = screen.getByRole('region', { name: 'Diagnósticos do ciclo set/26' })
 
-    const order = [status, savings, week, todo]
+    const order = [status, kpis, generation, todo, bill, diagnostics]
     for (let index = 1; index < order.length; index += 1) {
       expect(order[index - 1].compareDocumentPosition(order[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
@@ -180,52 +182,64 @@ describe('OverviewPage — aba Início (ADR-083)', () => {
     expect(within(status).getByText('Sem leitura da usina desde 30/07')).toBeInTheDocument()
   })
 
-  it('dinheiro: economia do ciclo, conta com e sem a usina, retorno e link para a aba Dinheiro', async () => {
+  it('dinheiro: economia e retorno na faixa do topo, conta com e sem a usina no cartão, link para a aba Dinheiro', async () => {
     freezeToday()
     await renderHome({ executivePayload: cycleWithBill, financialReturnPayload: returnReached })
 
-    const savings = await screen.findByRole('region', { name: 'Você economizou em set/26' })
-    expect(within(savings).getByText('R$ 612,16')).toBeInTheDocument()
-    expect(within(savings).getByText('Estimado', { exact: true })).toBeInTheDocument()
-    expect(within(savings).getByText('R$ 682,38')).toBeInTheDocument()
-    expect(within(savings).getByText('R$ 70,22')).toBeInTheDocument()
-    expect(await within(savings).findByText('Já voltou do investimento')).toBeInTheDocument()
-    expect(within(savings).getByRole('img', { name: '138% do investimento já voltou em economia' })).toBeInTheDocument()
-    expect(within(savings).getByText('Lucro de 38% sobre o investimento')).toBeInTheDocument()
-    expect(within(savings).getByText('R$ 15.435,79 economizados de R$ 11.200,00 investidos')).toBeInTheDocument()
-    expect(within(savings).getByRole('link', { name: /Ver meu dinheiro/ })).toHaveAttribute('href', '/dashboard/dinheiro')
+    const kpis = await screen.findByRole('region', { name: 'Resumo da usina' })
+    expect(await within(kpis).findByText('Economia em set/26')).toBeInTheDocument()
+    expect(within(kpis).getByText('R$ 612,16')).toBeInTheDocument()
+    expect(within(kpis).getByText('Sem a usina seriam R$ 682,38')).toBeInTheDocument()
+    expect(await within(kpis).findByText('138%')).toBeInTheDocument()
+    expect(within(kpis).getByText('Lucro de 38%')).toBeInTheDocument()
+    expect(within(kpis).getByText('R$ 15.435,79 de R$ 11.200,00 investidos')).toBeInTheDocument()
+
+    const bill = await screen.findByRole('region', { name: 'Sua conta de luz em set/26' })
+    expect(within(bill).getByText('Estimado', { exact: true })).toBeInTheDocument()
+    expect(within(bill).getByText('R$ 682,38')).toBeInTheDocument()
+    expect(within(bill).getByText('R$ 70,22')).toBeInTheDocument()
+    expect(within(bill).getByText('R$ 612,16')).toBeInTheDocument()
+    expect(within(bill).getByRole('link', { name: /Ver meu dinheiro/ })).toHaveAttribute('href', '/dashboard/dinheiro')
   })
 
   it('dinheiro: sem investimento cadastrado, explica em vez de mostrar barra vazia', async () => {
     freezeToday()
     await renderHome()
 
-    const savings = await screen.findByRole('region', { name: /Você economizou em/ })
-    expect(await within(savings).findByText(/cadastre o valor investido/)).toBeInTheDocument()
-    expect(within(savings).queryByRole('img')).not.toBeInTheDocument()
+    const kpis = await screen.findByRole('region', { name: 'Resumo da usina' })
+    expect(await within(kpis).findByText(/cadastre o valor investido/)).toBeInTheDocument()
+    expect(within(kpis).getByText('Ainda não calculado')).toBeInTheDocument()
+    expect(within(kpis).queryByText('0%')).not.toBeInTheDocument()
   })
 
-  it('7 dias de calendário: dias sem leitura aparecem como lacuna e o total diz quantos dias somou', async () => {
+  it('30 dias de calendário: dias sem leitura aparecem como lacuna, com o esperado e a tabela para leitor de tela', async () => {
     freezeToday()
     await renderHome()
 
-    // O fixture só tem 29/07 e 30/07: o backend omite os dias sem leitura.
-    const week = await screen.findByRole('region', { name: 'Gerou de 24/07 a 30/07' })
-    expect(within(week).getByText('78')).toBeInTheDocument()
-    expect(within(week).getByText('kWh · média 39 por dia')).toBeInTheDocument()
-    expect(within(week).getByText('Soma de 2 dias: 5 dias ficaram sem leitura.')).toBeInTheDocument()
-    expect(within(week).getAllByTestId('home-week-bar')).toHaveLength(2)
-    expect(within(week).getAllByTestId('home-week-gap')).toHaveLength(5)
-    // Valor de cada dia medido sobre a barra; dia sem leitura sem número
-    // (nunca um 0 fabricado).
-    expect(within(week).getAllByTestId('home-week-value')).toHaveLength(2)
-    expect(within(week).getByText('kWh por dia')).toBeInTheDocument()
+    // O fixture só tem 29/07 (38 de 44, ATTENTION) e 30/07 (40 de 44): o
+    // backend omite os dias sem leitura.
+    const generation = await screen.findByRole('region', { name: 'Geração dos últimos 30 dias' })
+    expect(within(generation).getAllByTestId('home-generation-bar')).toHaveLength(2)
+    expect(within(generation).getAllByTestId('home-generation-gap')).toHaveLength(28)
+    expect(within(generation).getAllByTestId('home-generation-bar').map((bar) => bar.dataset.level)).toEqual([
+      'ATTENTION',
+      'NORMAL',
+    ])
     expect(
-      within(week).getByRole('img', {
-        name: 'Produção diária: 24/07: sem dado; 25/07: sem dado; 26/07: sem dado; 27/07: sem dado; 28/07: sem dado; 29/07: 38 kWh; 30/07: 40 kWh',
+      within(generation).getByRole('img', {
+        name: 'Geração diária de 01/07 a 30/07: 78 kWh em 2 dias com leitura, 28 dias sem leitura, 1 abaixo do esperado. A tabela a seguir tem o valor de cada dia.',
       }),
     ).toBeInTheDocument()
-    expect(within(week).getByRole('link', { name: /Ver minha energia/ })).toHaveAttribute('href', '/dashboard/energia')
+    const table = within(generation).getByRole('table', { name: 'Geração por dia, em kWh' })
+    expect(within(table).getAllByRole('row')).toHaveLength(31)
+    expect(within(table).getByRole('row', { name: '29/07 38 kWh 44 kWh Atenção' })).toBeInTheDocument()
+    expect(within(generation).getByRole('link', { name: /Ver minha energia/ })).toHaveAttribute('href', '/dashboard/energia')
+
+    // A faixa do topo resume a mesma janela.
+    const kpis = screen.getByRole('region', { name: 'Resumo da usina' })
+    expect(within(kpis).getByText('Média de 39 kWh por dia · 28 dias sem leitura')).toBeInTheDocument()
+    expect(within(kpis).getByText('89%')).toBeInTheDocument()
+    expect(within(kpis).getByText('Dentro do esperado')).toBeInTheDocument()
   })
 
   it('precisa de você: nada pendente diz isso, e explica o dia sem leitura sem pedir ação', async () => {
@@ -257,8 +271,8 @@ describe('OverviewPage — aba Início (ADR-083)', () => {
     ).toBeInTheDocument()
     expect(within(todo).queryByText(/backfill/)).not.toBeInTheDocument()
     // A economia desse ciclo é parcial, e o selo diz isso.
-    const savings = screen.getByRole('region', { name: 'Você economizou em set/26' })
-    expect(within(savings).getByText('Estimado · ciclo parcial')).toBeInTheDocument()
+    const bill = screen.getByRole('region', { name: 'Sua conta de luz em set/26' })
+    expect(within(bill).getByText('Estimado · ciclo parcial')).toBeInTheDocument()
   })
 
   it('precisa de você: lacuna CRÍTICA de telemetria (3+ dias) não vira tarefa de "backfill"', async () => {
@@ -315,12 +329,12 @@ describe('OverviewPage — aba Início (ADR-083)', () => {
     expect(within(todo).getByRole('link', { name: /Conferir 2 faturas importadas/ })).toHaveAttribute('href', '/dashboard/dinheiro#faturas')
     expect(within(todo).queryByText('Nada pendente.')).not.toBeInTheDocument()
 
-    // Diagnóstico crítico abre a lista completa, recolhida no próprio Início.
-    const details = document.querySelector('details') as HTMLDetailsElement
-    expect(details.open).toBe(false)
+    // Diagnóstico crítico leva à lista completa, visível no próprio Início:
+    // o foco vai para o título dela.
+    const diagnostics = screen.getByRole('region', { name: 'Diagnósticos do ciclo jul/26' })
+    expect(within(diagnostics).getByText('Um inversor parou de produzir.')).toBeInTheDocument()
     fireEvent.click(within(todo).getByRole('button', { name: /Um inversor parou de produzir/ }))
-    expect(details.open).toBe(true)
-    expect(within(details).getByText('Um inversor parou de produzir.')).toBeInTheDocument()
+    expect(within(diagnostics).getByRole('heading', { level: 2, name: 'Diagnósticos do ciclo jul/26' })).toHaveFocus()
   })
 
   it('créditos sem explicação no último ciclo: tarefa no topo, com link para a aba Energia', async () => {
@@ -406,7 +420,8 @@ describe('OverviewPage — aba Início (ADR-083)', () => {
     const status = await screen.findByTestId('home-status')
     expect(status).toHaveAttribute('data-tone', 'warning')
     expect(within(status).getByText('Nenhuma leitura da usina nos últimos 90 dias')).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: /^Gerou de/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Geração dos últimos 30 dias' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Resumo da usina' })).getAllByText('Sem leitura nos últimos 90 dias')).toHaveLength(2)
   })
 
   it('histórico diário com erro de servidor: diz que não conseguiu ler', async () => {
@@ -417,18 +432,14 @@ describe('OverviewPage — aba Início (ADR-083)', () => {
     expect(within(status).getByText('Não foi possível ler a produção da usina agora')).toBeInTheDocument()
   })
 
-  it('diagnósticos e evolução ficam recolhidos no fim, com a lista completa', async () => {
+  it('diagnósticos do ciclo ficam visíveis, sem seção recolhida para abrir', async () => {
     freezeToday()
     const { container } = await renderHome()
 
-    const details = await waitFor(() => {
-      const element = container.querySelector('details')
-      expect(element).not.toBeNull()
-      return element as HTMLDetailsElement
-    })
-    expect(details.open).toBe(false)
-    expect(within(details).getByText('Diagnósticos e evolução do ciclo jul/26')).toBeInTheDocument()
-    expect(details.querySelector('#diagnosticos')).not.toBeNull()
+    const diagnostics = await screen.findByRole('region', { name: 'Diagnósticos do ciclo jul/26' })
+    expect(diagnostics).toHaveAttribute('id', 'diagnosticos')
+    expect(within(diagnostics).getByRole('heading', { level: 3, name: 'Diagnósticos' })).toBeInTheDocument()
+    expect(container.querySelector('details')).toBeNull()
   })
 
   it('erro do executivo: "Tentar novamente" refaz os 4 recursos', async () => {
@@ -444,7 +455,7 @@ describe('OverviewPage — aba Início (ADR-083)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }))
 
-    await screen.findByRole('region', { name: /Você economizou em/ })
+    await screen.findByRole('region', { name: /Sua conta de luz em/ })
     expect(fetchExecutiveDashboard).toHaveBeenCalledTimes(2)
     expect(fetchAnomalyHistory).toHaveBeenCalledTimes(2)
     expect(fetchFinancialReturn).toHaveBeenCalledTimes(2)
