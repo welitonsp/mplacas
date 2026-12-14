@@ -197,8 +197,10 @@ const BUDGETS = [
   {
     name: 'ClientsPage',
     match: /^ClientsPage-.*\.js$/,
-    limitKb: 7,
+    limitKb: 8,
     // medido em 2026-10-31: 2,80 kB (só o dono da plataforma carrega).
+    // Teto de 7 para 8 kB em 2026-12-14: filtro por etapa na lista (pedido do
+    // dono), 7,16 kB medido. Continua sendo só o chunk do operador.
     // Teto de 4 para 7 kB em 2026-11-02 (ADR-095): a página virou o CRM do
     // dono (ficha, histórico, redefinir acesso, desativar). Só o operador da
     // plataforma baixa este chunk; nenhum cliente paga por ele.

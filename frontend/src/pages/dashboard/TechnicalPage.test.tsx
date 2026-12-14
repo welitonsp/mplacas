@@ -136,15 +136,25 @@ describe('TechnicalPage — módulo Técnico (ADR-072, Etapa 2)', () => {
     await waitFor(() => {
       expect(within(section).getByText('Saudável')).toBeInTheDocument()
     })
-    expect(within(section).getByText('Pela performance já descontado o calor')).toBeInTheDocument()
+    expect(within(section).getByText('Sem o efeito do calor')).toBeInTheDocument()
     expect(within(section).queryByText(/PR bruto|PR corrigido/)).not.toBeInTheDocument()
     expect(within(section).getByText('Principal perda a verificar')).toBeInTheDocument()
     // Sujeira (possível, 1,5%) vem antes do calor (2,3%): pede ação; calor é física.
     expect(within(section).getByText('Sujeira (soiling)')).toBeInTheDocument()
-    expect(within(section).getByText('Possível causa · 1,5%')).toBeInTheDocument()
+    expect(within(section).getByText('Possível causa')).toBeInTheDocument()
+    expect(within(section).getByText('Cerca de 1,5% da produção')).toBeInTheDocument()
     expect(within(section).queryByText('Principal suspeita')).not.toBeInTheDocument()
     expect(within(section).getByText('Produção esperada')).toBeInTheDocument()
-    expect(within(section).getByText('44 kWh/dia')).toBeInTheDocument()
+    expect(within(section).getByText('44')).toBeInTheDocument()
+    expect(within(section).getByText('kWh/dia')).toBeInTheDocument()
+    // Faixa de 4 números com linha de energia, como nas outras abas.
+    expect(within(section).getAllByTestId('kpi-tile')).toHaveLength(4)
+    expect(within(section).getAllByTestId('kpi-energy-line')).toHaveLength(4)
+    // Inversores: 1 de 2 mandou leitura; um com queda de rendimento no fixture.
+    const inverters = (await within(section).findByText('1 de 2')).closest('[data-testid="kpi-tile"]') as HTMLElement
+    expect(within(inverters).getByText('Inversores')).toBeInTheDocument()
+    expect(within(inverters).getByText('Queda')).toBeInTheDocument()
+    expect(within(inverters).getByText(/^Leitura de /)).toBeInTheDocument()
   })
 
   it('só calor com evidência: aparece como maior perda, com selo neutro e sem alarme', async () => {
@@ -166,8 +176,9 @@ describe('TechnicalPage — módulo Técnico (ADR-072, Etapa 2)', () => {
     await waitFor(() => {
       expect(within(section).getByText('Calor nas placas')).toBeInTheDocument()
     })
-    expect(within(section).getByText('Efeito normal do calor · 2,3%')).toBeInTheDocument()
-    const tile = within(section).getByText('Calor nas placas').closest('article') as HTMLElement
+    expect(within(section).getByText('Efeito normal do calor')).toBeInTheDocument()
+    expect(within(section).getByText('Cerca de 2,3% da produção')).toBeInTheDocument()
+    const tile = within(section).getByText('Calor nas placas').closest('[data-testid="kpi-tile"]') as HTMLElement
     expect(tile.className).not.toMatch(/danger/)
   })
 

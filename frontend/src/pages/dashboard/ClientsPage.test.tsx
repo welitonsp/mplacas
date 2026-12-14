@@ -322,3 +322,48 @@ describe('ClientsPage — padrão de painel (2026-12)', () => {
     expect(await screen.findByRole('form', { name: 'Convidar cliente' })).toBeInTheDocument()
   })
 })
+
+describe('ClientsPage — filtro por etapa', () => {
+  const MIX = [
+    CLIENT,
+    { ...CLIENT, organization_id: 'o2', name: 'Maria', users: 1, connections: 1, stage: 'RECEBENDO_DADOS' },
+    { ...CLIENT, organization_id: 'o3', name: 'João', users: 1, connections: 1, stage: 'COM_FALHA' },
+    { ...CLIENT, organization_id: 'o5', name: 'Bia', active: false, stage: 'DESATIVADO' },
+  ]
+
+  it('mostra só os clientes da etapa escolhida, e volta a todos', async () => {
+    meValue = { me: OPERATOR, loading: false }
+    fetchClients.mockResolvedValue(jsonResponse({ items: MIX }))
+    renderPage()
+    const list = await screen.findByRole('list', { name: 'Clientes' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4)
+    const filters = screen.getByRole('group', { name: 'Filtrar clientes por etapa' })
+    expect(within(filters).getByRole('button', { name: 'Todos' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(within(filters).getByRole('button', { name: 'Precisam de atenção' }))
+    expect(within(filters).getByRole('button', { name: 'Precisam de atenção' })).toHaveAttribute('aria-pressed', 'true')
+    const filtered = screen.getByRole('list', { name: 'Clientes' })
+    expect(within(filtered).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(filtered).getByText('João')).toBeInTheDocument()
+
+    fireEvent.click(within(filters).getByRole('button', { name: 'Recebendo dados' }))
+    expect(within(screen.getByRole('list', { name: 'Clientes' })).getByText('Maria')).toBeInTheDocument()
+
+    fireEvent.click(within(filters).getByRole('button', { name: 'Em andamento' }))
+    expect(within(screen.getByRole('list', { name: 'Clientes' })).getByText('Rogério')).toBeInTheDocument()
+
+    fireEvent.click(within(filters).getByRole('button', { name: 'Todos' }))
+    expect(within(screen.getByRole('list', { name: 'Clientes' })).getAllByRole('listitem')).toHaveLength(4)
+  })
+
+  it('etapa sem ninguém diz isso, sem sumir com os filtros', async () => {
+    meValue = { me: OPERATOR, loading: false }
+    fetchClients.mockResolvedValue(jsonResponse({ items: [CLIENT] }))
+    renderPage()
+    await screen.findByRole('list', { name: 'Clientes' })
+    fireEvent.click(screen.getByRole('button', { name: 'Desativados' }))
+    expect(screen.getByText('Nenhum cliente nesta etapa agora.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Clientes' })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Filtrar clientes por etapa' })).toBeInTheDocument()
+  })
+})

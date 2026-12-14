@@ -21,7 +21,7 @@ import { ProviderConnectionSection } from '../../components/ProviderConnectionSe
 import { RetryableError } from '../../components/RetryableError'
 import { SectionTitle } from '../../components/SectionTitle'
 import { InstallationForm } from './PlantInstallationForm'
-import { BillsStatus, SetupChecklist, SetupKpiStrip } from './PlantSetupSummary'
+import { BillsStatus, ConnectionStatus, SetupChecklist, SetupKpiStrip } from './PlantSetupSummary'
 
 // Potência AC comprovada (DQ-003): chunk próprio, com a própria leitura por
 // inversor; não pesa no carregamento do resto de Minha usina.
@@ -362,7 +362,10 @@ export function PlantSetupPage({ section = 'summary' }: { section?: PlantSetupSe
           <SetupKpiStrip setup={data} />
           <div className="mt-6 grid grid-cols-1 items-start gap-4 md:grid-cols-6 lg:grid-cols-12 lg:gap-6">
             <SetupChecklist setup={data} />
-            <BillsStatus setup={data} />
+            <div className="space-y-6 md:col-span-6 lg:col-span-4">
+              <ConnectionStatus plantId={data.plantId} />
+              <BillsStatus setup={data} />
+            </div>
           </div>
         </div>
       )}

@@ -878,3 +878,27 @@ describe('PlantSetupPage — falha ao carregar as usinas', () => {
     }
   })
 })
+
+describe('PlantSetupPage — Resumo mostra a conexão com o inversor', () => {
+  it('sem conta conectada, avisa e leva para a aba Conexão e local', async () => {
+    vi.resetModules()
+    installApiMock()
+    await renderPage()
+    const section = await screen.findByRole('region', { name: 'Conexão com o inversor' })
+    expect(await within(section).findByText('Nenhuma conta conectada')).toBeInTheDocument()
+    const link = within(section).getByRole('link', { name: 'Conectar o inversor' })
+    expect(link.getAttribute('href')).toMatch(/minha-usina\/conexao$/)
+    expect(within(section).getByTestId('connection-signal')).not.toHaveAttribute('data-live')
+  })
+
+  it('conectada, diz que está lendo e quando foi a última leitura', async () => {
+    vi.resetModules()
+    installApiMock({ fetchProviderAccount: vi.fn(async () => jsonResponse(CONNECTED)) })
+    await renderPage()
+    const section = await screen.findByRole('region', { name: 'Conexão com o inversor' })
+    expect(await within(section).findByText('Conectada, lendo todo dia')).toBeInTheDocument()
+    expect(within(section).getByText(/última leitura em/)).toBeInTheDocument()
+    expect(within(section).getByRole('link', { name: 'Ver a conexão' })).toBeInTheDocument()
+    expect(within(section).getByTestId('connection-signal')).toHaveAttribute('data-live', 'true')
+  })
+})
