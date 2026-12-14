@@ -21,6 +21,7 @@ from mplacas.core.authorization import PlantScope
 from mplacas.db.models import DailyEnergy, Device, DeviceCapacityEvidence, Plant
 from mplacas.core.plant_time import plant_local_today as plant_local_today
 from mplacas.db.quality import usable_measurement_predicates
+from mplacas.db.dc_capacity_history import record_dc_capacity_change
 from mplacas.db.capacity_evidence import (
     CapacityEvidenceInconsistentError,
     capacity_consistency_issue,
@@ -296,7 +297,11 @@ class PlantService:
             for item in payload.devices:
                 device = devices_by_id[item.device_id]
                 if "dc_capacity_kwp" in item.model_fields_set:
-                    device.dc_capacity_kwp = item.dc_capacity_kwp
+                    # A troca fica guardada: dias antigos recalculados usam a
+                    # potência da época, não a nova (histórico de DC).
+                    record_dc_capacity_change(
+                        self._session, device, item.dc_capacity_kwp, today=today
+                    )
                 if "ac_capacity_kw" in item.model_fields_set:
                     device.ac_capacity_kw = item.ac_capacity_kw
 

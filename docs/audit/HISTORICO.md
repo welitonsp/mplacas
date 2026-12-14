@@ -69,3 +69,5 @@
 14/12/2026 (15h40): INT-014 etapa 5, horizonte de 12 meses (pedido do dono, "Todos os 02"). A rota `GET /energy/forecast/latest` ganha o campo `horizon`: a próxima fatura e mais 11 ciclos pelo normal de cada período, consumo sazonal, fração enviada do mesmo mês do ano anterior e saldo de créditos levado de um ciclo ao outro, em três cenários. Sem DDL, sem fonte nova, sem tela; a próxima fatura sai igual (`INT_014_FORECAST_V1`).
 
 14/12/2026 (15h30): #413 mesclado (`38853d9`) e publicado no Render (`dep-dcg39l6k1f9s73ch9h4g`), sem erros nos logs. Sem DDL. Pins avançados para `38853d9`, então a previsão gravada pelo ciclo diário de 15/12 já leva o horizonte de 12 meses.
+
+14/12/2026 (16h30): histórico da potência DC por inversor (ADR-105, pedido do dono, "Todos os 02"). Tabela nova `device_dc_capacity_changes` (migração `20261214_0060`, só acrescenta, RLS por inversor): cada troca de DC feita nas configurações fica guardada com a data, e o recálculo de um dia antigo usa a DC de cada inversor vigente no dia. Sem preenchimento do passado. Migração só com o sim do dono.

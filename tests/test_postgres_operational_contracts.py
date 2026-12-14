@@ -158,7 +158,7 @@ async def test_migrated_schema_serves_real_readiness_contract(
             }
         )
 
-    assert revision == "20261213_0059"
+    assert revision == "20261214_0060"
     assert columns["active_from"]["nullable"] is True
     assert columns["retired_on"]["nullable"] is True
     assert "ck_devices_operating_period" in checks
@@ -172,6 +172,7 @@ async def test_migrated_schema_serves_real_readiness_contract(
         "daily_pv_loss_assessments",
         "device_capacity_evidence",
         "next_bill_forecast_snapshots",
+        "device_dc_capacity_changes",
     }.issubset(tables)
 
     monkeypatch.setattr(main_module, "SessionFactory", postgres_factory)

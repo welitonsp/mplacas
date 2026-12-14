@@ -284,3 +284,34 @@ def test_plant_local_today_uses_plant_timezone_with_safe_fallback():
     assert plant_local_today("Asia/Tokyo", now=instant) == date(2026, 12, 12)
     assert plant_local_today("Not/AZone", now=instant) == date(2026, 12, 11)
     assert plant_local_today(None, now=instant) == date(2026, 12, 11)
+
+
+async def test_device_dc_change_is_recorded_once_and_only_when_it_changes(session):
+    from sqlalchemy import select
+
+    from mplacas.db.models import DeviceDcCapacityChange
+
+    service = PlantService(session)
+    plant = await service.get(PLANT_A1)
+
+    async def send(value: str | None) -> None:
+        payload = PlantTechnicalConfigurationUpdateRequest.model_validate(
+            {"devices": [{"device_id": str(DEVICE_A1), "dc_capacity_kwp": value}]}
+        )
+        await service.update_technical_configuration(plant, payload, today=TODAY)
+
+    await send("5.500")
+    await send("5.500")  # mesmo valor: nada novo
+    await send("6.600")
+    changes = (
+        await session.scalars(
+            select(DeviceDcCapacityChange).order_by(DeviceDcCapacityChange.new_dc_capacity_kwp)
+        )
+    ).all()
+    assert [(c.previous_dc_capacity_kwp, c.new_dc_capacity_kwp) for c in changes] == [
+        (None, Decimal("5.500")),
+        (Decimal("5.500"), Decimal("6.600")),
+    ]
+    assert all(c.changed_on == TODAY and c.source == "OWNER_SETTINGS" for c in changes)
+    (device,) = (await service.technical_configuration(plant)).devices
+    assert device.dc_capacity_kwp == Decimal("6.600")

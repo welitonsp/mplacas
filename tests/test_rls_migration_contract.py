@@ -36,6 +36,10 @@ LATER_RLS_MIGRATIONS = {
     / "versions"
     / "20261029_0051_add_provider_accounts.py",
     "meter_readings": ROOT / "migrations" / "versions" / "20261102_0054_add_meter_readings.py",
+    "device_dc_capacity_changes": ROOT
+    / "migrations"
+    / "versions"
+    / "20261214_0060_device_dc_capacity_changes.py",
     "next_bill_forecast_snapshots": ROOT
     / "migrations"
     / "versions"
@@ -63,7 +67,8 @@ def test_later_tenant_tables_enable_the_same_fail_closed_policy() -> None:
         spec.loader.exec_module(later)
 
         assert later.POLICY_NAME == migration.POLICY_NAME
-        scope_example = "daily_energy" if table_name == "device_capacity_evidence" else "devices"
+        device_scoped = {"device_capacity_evidence", "device_dc_capacity_changes"}
+        scope_example = "daily_energy" if table_name in device_scoped else "devices"
         expected = migration._policy_expression(scope_example).replace(
             f"{scope_example}.", f"{table_name}."
         )

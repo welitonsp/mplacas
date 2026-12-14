@@ -8,6 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.data_quality import is_nonnegative_finite, is_valid_daily_energy
+from mplacas.db.dc_capacity_history import load_dc_capacity_on_day
 from mplacas.db.models import DailyEnergy, Device, Plant
 from mplacas.photovoltaic.db_models import (
     DailyPvPerformanceRecord,
@@ -127,10 +128,17 @@ async def calculate_and_persist_daily_performance(
             .order_by(Device.serial_number)
         )
     ).all()
+    # Histórico de DC: um dia antigo recalculado usa a potência de cada
+    # inversor vigente no dia, não a do cadastro de hoje.
+    dc_on_day = await load_dc_capacity_on_day(
+        session,
+        {device_id: dc_capacity for device_id, dc_capacity, _, _ in device_rows},
+        observation_date,
+    )
     devices = tuple(
         DeviceDailyPerformanceInput(
             device_id=str(device_id),
-            dc_capacity_kwp=dc_capacity,
+            dc_capacity_kwp=dc_on_day.get(device_id, dc_capacity),
             energy_kwh=energy,
             data_status=status.value if status is not None else None,
         )
