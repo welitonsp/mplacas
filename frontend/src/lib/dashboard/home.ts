@@ -136,17 +136,28 @@ export function buildGenerationWindow(
   const byDate = new Map(daily.map((point) => [point.date, point]))
   return Array.from({ length: days }, (_, index) => {
     const date = shiftIsoDate(latestDataDate, index - (days - 1))
-    const point = byDate.get(date)
-    const kwh = point ? toNumber(point.actual_production_kwh) : null
-    return {
-      date,
-      kwh,
-      // Esperado sem medido não entra no gráfico: o dia já aparece como
-      // "sem leitura", e um marcador solto leria como produção.
-      expectedKwh: point && kwh != null ? toNumber(point.expected_production_kwh) : null,
-      level: point && kwh != null ? productionLevel(point) : null,
-    }
+    return generationDay(date, byDate.get(date))
   })
+}
+
+// Os mesmos dias que o gráfico de Energia mostra (`latestProductionDays`: as
+// últimas N leituras que o backend devolveu, não N dias de calendário — o
+// backend só lista dias com leitura). A faixa de indicadores de Energia usa
+// isto para que total, média e % do esperado batam com o gráfico do lado.
+export function generationDaysFromPoints(points: readonly AnomalyDailyPoint[]): GenerationDay[] {
+  return points.map((point) => generationDay(point.date, point))
+}
+
+function generationDay(date: string, point: AnomalyDailyPoint | undefined): GenerationDay {
+  const kwh = point ? toNumber(point.actual_production_kwh) : null
+  return {
+    date,
+    kwh,
+    // Esperado sem medido não entra no gráfico: o dia já aparece como
+    // "sem leitura", e um marcador solto leria como produção.
+    expectedKwh: point && kwh != null ? toNumber(point.expected_production_kwh) : null,
+    level: point && kwh != null ? productionLevel(point) : null,
+  }
 }
 
 // O nível só conta como avaliação da produção quando vem de um diagnóstico de

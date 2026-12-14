@@ -152,12 +152,21 @@ test.describe('layout não rola de lado', () => {
       ).toBeLessThanOrEqual(medida.viewport)
     }
 
-    // Detalhes técnicos (subpágina de Energia, ADR-083): mesma guarda.
+    // Detalhes técnicos (aba de Energia, ADR-083; abas no topo no padrão de
+    // painel 2026-12): mesma guarda.
     await page.getByRole('navigation', { name: 'Seções do painel' }).getByRole('link', { name: 'Energia', exact: true }).click({ force: true })
     const detalhes = page.getByRole('main').getByRole('link', { name: /Detalhes técnicos/ })
-    await detalhes.scrollIntoViewIfNeeded()
-    await detalhes.click({ force: true })
-    await expect(page.getByRole('heading', { level: 1, name: 'Detalhes técnicos' })).toBeVisible()
+    // O MESMO harness roda sobre o build base e sobre o candidato
+    // (visual-regression), então só vale o que é verdade nos dois: um link
+    // "Detalhes técnicos" dentro de `main` (cartão no fim da tela antes, aba
+    // no topo desde o padrão de painel 2026-12) que leva à rota técnica.
+    // Volta ao topo e clica sem `force`: no celular, a rolagem herdada do
+    // módulo anterior deixava a aba sob o cabeçalho fixo, e o clique forçado
+    // acertava o cabeçalho; sem `force` o Playwright recusa alvo coberto.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await detalhes.click()
+    await expect(page).toHaveURL(/\/energia\/tecnico/)
+    await expect(page.getByRole('heading', { level: 2, name: 'Resumo técnico' })).toBeVisible()
     const larguras = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
       documento: document.documentElement.scrollWidth,

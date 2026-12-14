@@ -278,6 +278,17 @@ const BUDGETS = [
     limitKb: 2.25,
   },
   {
+    // Faixa de indicadores do padrão de painel 2026-12 (`KpiTile`, `KpiStrip`,
+    // `kpi/generationTiles` e o cálculo da janela de geração em
+    // `lib/dashboard/home`). Compartilhada entre Início e Energia (e, nas
+    // próximas etapas, Dinheiro), por isso saiu do chunk da OverviewPage
+    // (12,64 → 9,97 kB). O empacotador nomeia o chunk pelo primeiro módulo,
+    // daí os três nomes possíveis. medido em 2026-12-14: 4,96 kB.
+    name: 'faixa de indicadores (KpiTile/KpiStrip)',
+    match: /^(?:generationTiles|KpiStrip|KpiTile|home)-.*\.js$/,
+    limitKb: 5.5,
+  },
+  {
     // Página pública (`PublicHomePage`), entrou depois deste gate e por isso
     // não tinha categoria. JS e CSS juntos porque é uma superfície só, e
     // porque a landing traz CSS próprio de peso comparável ao script.

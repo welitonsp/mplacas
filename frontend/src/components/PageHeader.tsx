@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from 'react'
 import { Link } from 'react-router'
+import { PageTabs } from './PageTabs'
 
 export function PageHeader({
   eyebrow,
@@ -9,6 +10,7 @@ export function PageHeader({
   actions,
   insights,
   backLink,
+  tabs,
 }: {
   eyebrow: string
   title: string
@@ -19,6 +21,8 @@ export function PageHeader({
   // Subpágina de uma aba (ex.: Detalhes técnicos, dentro de Energia): volta
   // para a aba-mãe sem depender do botão voltar do navegador.
   backLink?: { to: string; label: string }
+  // Abas da área (ex.: Energia | Detalhes técnicos), logo abaixo do título.
+  tabs?: { label: string; items: ReadonlyArray<{ to: string; label: string }> }
 }) {
   // Cabeçalho do módulo SEM cartão em volta (ADR-077): título direto sobre o
   // fundo da página, como em Fluent/Material. O cartão anterior com gradiente
@@ -47,6 +51,8 @@ export function PageHeader({
         </div>
         {actions && <div className="min-w-0 max-w-full">{actions}</div>}
       </div>
+
+      {tabs && <PageTabs label={tabs.label} tabs={tabs.items} />}
 
       {insights && insights.length > 0 && (
         <dl

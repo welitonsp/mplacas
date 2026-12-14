@@ -11,10 +11,12 @@ export function EnergyDestinationSection({
   indicators,
   quality,
   referenceMonth,
+  className = 'mb-6',
 }: {
   indicators: ExecutiveIndicators
   quality: CycleQuality
   referenceMonth: string
+  className?: string
 }) {
   const selfSufficiency = toNumber(indicators.self_sufficiency_rate_percent)
   const consumption = toNumber(indicators.estimated_total_consumption_kwh)
@@ -22,7 +24,7 @@ export function EnergyDestinationSection({
   const cycle = formatCycleLabel(referenceMonth)
 
   return (
-    <section className="mb-6" aria-labelledby="energy-destination-heading">
+    <section className={className} aria-labelledby="energy-destination-heading">
       <SectionTitle as="h2" id="energy-destination-heading">
         {`Para onde foi a energia — ciclo ${cycle}`}
       </SectionTitle>

@@ -37,6 +37,16 @@ export const DASHBOARD_MODULE_SEGMENTS = {
 export const DASHBOARD_OVERVIEW_PATH = `${DASHBOARD_ROOT_PATH}/${HOME_SEGMENT}` as const
 export const DASHBOARD_PRODUCTION_PATH = `${DASHBOARD_ROOT_PATH}/${ENERGY_SEGMENT}` as const
 export const DASHBOARD_TECHNICAL_PATH = `${DASHBOARD_ROOT_PATH}/${TECHNICAL_SEGMENT}` as const
+// Abas da área Energia (padrão de painel 2026-12, regra 5): visão geral e
+// detalhes técnicos lado a lado no topo, em vez de um cartão "abrir" no fim.
+export const ENERGY_SECTION_TABS = {
+  label: 'Seções de Energia',
+  items: [
+    { to: DASHBOARD_PRODUCTION_PATH, label: 'Visão geral' },
+    { to: DASHBOARD_TECHNICAL_PATH, label: 'Detalhes técnicos' },
+  ],
+} as const
+
 export const DASHBOARD_FINANCIAL_PATH = `${DASHBOARD_ROOT_PATH}/${MONEY_SEGMENT}` as const
 export const DASHBOARD_METHODOLOGY_PATH = `${DASHBOARD_ROOT_PATH}/${METHODOLOGY_SEGMENT}` as const
 export const DASHBOARD_SETUP_PATH = `${DASHBOARD_ROOT_PATH}/${SETUP_SEGMENT}` as const

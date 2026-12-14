@@ -1,15 +1,19 @@
-import { lazy, Suspense } from 'react'
-import { Link } from 'react-router'
+import { lazy, Suspense, useMemo } from 'react'
 import { fetchAnomalyHistory, fetchExecutiveDashboard, fetchMonthlyProductionHistory, fetchPhotovoltaicSummary } from '../../lib/api'
 import { usePlant } from '../../contexts/PlantContext'
 import { usePlantResource } from '../../hooks/usePlantResource'
 import { useModuleTitle } from '../../hooks/useModuleTitle'
 import type { AnomalyDashboardResponse, AnomalyFetchError, AnomalyFetchState } from '../../lib/dashboard/contracts'
 import {
+  NO_CYCLE,
   classifyAnomalyErrorStatus,
+  classifyExecutiveFailure,
   parseAnomalyDashboard,
   parseExecutiveDashboard,
 } from '../../lib/dashboard/contracts'
+import { generationDaysFromPoints, summarizeGeneration } from '../../lib/dashboard/home'
+import { latestProductionDays } from '../../lib/dashboard/production-alerts'
+import { formatCycleLabel } from '../../lib/format'
 import { parseMonthlyProductionHistory } from '../../lib/dashboard/monthly-history-contracts'
 import type { PhotovoltaicSummaryResponse } from '../../lib/dashboard/photovoltaic-contracts'
 import { baselineUnavailableMessage, parsePhotovoltaicSummary } from '../../lib/dashboard/photovoltaic-contracts'
@@ -22,7 +26,9 @@ import { RefreshBar } from '../../components/RefreshBar'
 import { RetryableError } from '../../components/RetryableError'
 import { PageHeader } from '../../components/PageHeader'
 import { EnergyDestinationSection } from '../../components/EnergyDestinationSection'
-import { DASHBOARD_TECHNICAL_PATH } from '../../routes'
+import { ENERGY_SECTION_TABS } from '../../routes'
+import { EnergyKpiStrip, type EnergyCycle } from '../../components/energy/EnergyKpiStrip'
+import type { KpiSource } from '../../components/kpi/generationTiles'
 import { MethodologyLink } from '../../components/MethodologyLink'
 
 // Comparação com o esperado em chunk próprio: no primeiro ano da usina (sem
@@ -88,11 +94,11 @@ export function ProductionPage() {
   // categoria de "algo quebrou" que um 5xx no comportamento anterior.
   // Ciclo da última fatura: para onde foi a energia (casa × rede). Veio da
   // antiga Visão Geral (ADR-083): é pergunta de energia, não de situação.
-  const executive = usePlantResource({
+  const executive = usePlantResource<ReturnType<typeof parseExecutiveDashboard>, string>({
     plantId,
     fetcher: fetchExecutiveDashboard,
     parse: parseExecutiveDashboard,
-    errorMessage: 'Erro ao buscar o ciclo da fatura.',
+    classifyError: (failure) => classifyExecutiveFailure(failure, 'Erro ao buscar o ciclo da fatura.'),
   })
   const anomalies = usePlantResource<AnomalyDashboardResponse, AnomalyFetchError>({
     plantId,
@@ -150,6 +156,16 @@ export function ProductionPage() {
     pvSummaryResource.status === 'loading' ||
     monthlyHistory.status === 'loading'
 
+  // Faixa de indicadores (padrão de painel 2026-12): geração e comparação com
+  // o esperado sobre exatamente as leituras que o gráfico mostra no período
+  // escolhido (`latestProductionDays`, o mesmo recorte de
+  // `ProductionHistorySection`), para os números baterem com o gráfico.
+  const daily = anomalies.data?.daily ?? null
+  const generationSummary = useMemo(() => {
+    if (!daily) return null
+    return summarizeGeneration(generationDaysFromPoints(latestProductionDays(daily, periodDays)))
+  }, [daily, periodDays])
+
   // Enquanto a lista de usinas (`PlantContext`) ainda carrega, nenhuma
   // requisição deste módulo foi disparada — mesmo esqueleto de carregamento
   // usado por `DashboardPage`/`FinancialPage`/`TechnicalPage` para o mesmo
@@ -203,6 +219,28 @@ export function ProductionPage() {
       ? baselineUnavailableMessage(expectedProduction.reason, expectedProduction.referenceCompleteOn)
       : null
 
+  const generationSource: KpiSource<NonNullable<typeof generationSummary>> = generationSummary
+    ? { state: 'ready', data: generationSummary }
+    : anomalies.error === 'NOT_FOUND'
+      ? { state: 'unavailable', text: 'Sem leitura nos últimos 90 dias' }
+      : anomalies.error
+        ? { state: 'unavailable', text: 'Não foi possível ler agora' }
+        : { state: 'loading' }
+  const cycleSource: KpiSource<EnergyCycle> = executive.data
+    ? {
+        state: 'ready',
+        data: {
+          indicators: executive.data.current_cycle.indicators,
+          quality: executive.data.current_cycle.quality,
+          cycleLabel: formatCycleLabel(executive.data.current_cycle.reference_month),
+        },
+      }
+    : executive.error === NO_CYCLE
+      ? { state: 'unavailable', text: 'Aparece depois da primeira fatura' }
+      : executive.error
+        ? { state: 'unavailable', text: 'Não foi possível ler agora' }
+        : { state: 'loading' }
+
   return (
     <>
       <PageHeader
@@ -211,6 +249,7 @@ export function ProductionPage() {
         description="Quanto a usina gerou e para onde foi."
         headingRef={headingRef}
         actions={<RefreshBar onRefresh={refreshAll} loading={loading} className="mb-0 lg:justify-self-end" />}
+        tabs={ENERGY_SECTION_TABS}
       />
 
       {baselineNotice && !hasBaseline && (
@@ -222,24 +261,32 @@ export function ProductionPage() {
         </p>
       )}
 
-      {/* O mais importante primeiro: placas × distribuidora no período de cada
-          fatura. Depois, para onde foi a energia e o dia a dia. */}
-      <section className="mb-6">
-        <SectionTitle as="h2">Placas × distribuidora, ciclo a ciclo</SectionTitle>
-        {monthlyHistory.error ? (
-          <RetryableError message={monthlyHistory.error} onRetry={monthlyHistory.refetch} />
-        ) : (
-          <MonthlyProductionSection history={monthlyHistory.data} plantId={plantId} />
-        )}
-      </section>
+      <div className="mb-6">
+        <EnergyKpiStrip generation={generationSource} periodDays={periodDays} cycle={cycleSource} />
+      </div>
 
-      {executive.data && (
-        <EnergyDestinationSection
-          indicators={executive.data.current_cycle.indicators}
-          quality={executive.data.current_cycle.quality}
-          referenceMonth={executive.data.current_cycle.reference_month}
-        />
-      )}
+      {/* O mais importante primeiro: placas × distribuidora no período de cada
+          fatura, com "para onde foi a energia" ao lado (desktop). Depois, o
+          dia a dia. */}
+      <div className={`mb-6 grid gap-6 ${executive.data ? 'lg:grid-cols-3' : ''}`}>
+        <section className={`min-w-0 ${executive.data ? 'lg:col-span-2' : ''}`}>
+          <SectionTitle as="h2">Placas × distribuidora, ciclo a ciclo</SectionTitle>
+          {monthlyHistory.error ? (
+            <RetryableError message={monthlyHistory.error} onRetry={monthlyHistory.refetch} />
+          ) : (
+            <MonthlyProductionSection history={monthlyHistory.data} plantId={plantId} />
+          )}
+        </section>
+
+        {executive.data && (
+          <EnergyDestinationSection
+            indicators={executive.data.current_cycle.indicators}
+            quality={executive.data.current_cycle.quality}
+            referenceMonth={executive.data.current_cycle.reference_month}
+            className="min-w-0"
+          />
+        )}
+      </div>
 
       <section className="mb-6">
         <SectionTitle as="h2">Histórico de produção</SectionTitle>
@@ -275,16 +322,6 @@ export function ProductionPage() {
         </Suspense>
       )}
 
-      <Link
-        to={DASHBOARD_TECHNICAL_PATH}
-        className="mt-6 flex min-h-[56px] items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4 shadow-[var(--shadow-card)] transition-colors duration-150 hover:border-[var(--color-gray-300)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-primary)] motion-reduce:transition-none"
-      >
-        <span className="flex flex-col gap-0.5">
-          <span className="text-sm font-semibold text-[var(--color-text-primary)]">Detalhes técnicos</span>
-          <span className="text-[13px] text-[var(--color-text-secondary)]">Performance (PR), perdas, calor e inversores</span>
-        </span>
-        <span aria-hidden="true" className="text-lg text-[var(--color-gray-500)]">›</span>
-      </Link>
       <MethodologyLink subtitle="Placas × distribuidora e a conferência dos créditos" />
     </>
   )
