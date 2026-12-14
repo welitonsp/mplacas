@@ -156,8 +156,12 @@ test.describe('layout não rola de lado', () => {
     // painel 2026-12): mesma guarda.
     await page.getByRole('navigation', { name: 'Seções do painel' }).getByRole('link', { name: 'Energia', exact: true }).click({ force: true })
     const detalhes = page.getByRole('main').getByRole('link', { name: /Detalhes técnicos/ })
-    await detalhes.scrollIntoViewIfNeeded()
-    await detalhes.click({ force: true })
+    // A aba fica no topo da página, logo abaixo do cabeçalho fixo (sticky).
+    // A rolagem herdada do módulo anterior deixaria a aba sob o cabeçalho, e um
+    // clique forçado acertaria o cabeçalho, não a aba: volta ao topo e clica
+    // sem `force`, para o Playwright recusar um alvo coberto.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await detalhes.click()
     await expect(page.getByRole('navigation', { name: 'Seções de Energia' }).getByRole('link', { name: 'Detalhes técnicos' })).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('heading', { level: 2, name: 'Resumo técnico' })).toBeVisible()
     const larguras = await page.evaluate(() => ({
