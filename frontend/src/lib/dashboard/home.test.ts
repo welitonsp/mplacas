@@ -337,9 +337,30 @@ describe('buildUnavailableHomeStatus (ADR-083)', () => {
 })
 
 describe('buildGenerationWindow e summarizeGeneration (padrão de painel 2026-12)', () => {
-  function assessed(date: string, actual: number | null, expected: number | null, level: AnomalyDailyPoint['level']): AnomalyDailyPoint {
-    return { date, actual_production_kwh: actual, expected_production_kwh: expected, level } as AnomalyDailyPoint
+  function assessed(
+    date: string,
+    actual: number | null,
+    expected: number | null,
+    level: AnomalyDailyPoint['level'],
+    codes: string[] = level == null ? [] : ['PERFORMANCE_BELOW_EXPECTED'],
+  ): AnomalyDailyPoint {
+    const diagnostics = codes.map((code) => ({ code, level: level ?? 'ATTENTION', message: '', recommended_action: '' }))
+    return { date, actual_production_kwh: actual, expected_production_kwh: expected, level, diagnostics } as AnomalyDailyPoint
   }
+
+  it('dia com dado incompleto ou sem esperado fica sem avaliação e não conta como abaixo do esperado', () => {
+    const window = buildGenerationWindow(
+      [
+        assessed('2026-10-20', 120, 100, 'ATTENTION', ['INCOMPLETE_INPUT_DATA']),
+        assessed('2026-10-21', 40, null, 'ATTENTION', ['EXPECTED_PRODUCTION_UNAVAILABLE']),
+        assessed('2026-10-22', 60, 100, 'ANOMALY'),
+      ],
+      '2026-10-22',
+      3,
+    )
+    expect(window.map((item) => item.level)).toEqual([null, null, 'ANOMALY'])
+    expect(summarizeGeneration(window).belowExpectedDays).toBe(1)
+  })
 
   it('30 dias de calendário até a última leitura; dia omitido pelo backend fica sem dado, nunca 0', () => {
     const window = buildGenerationWindow(
