@@ -284,9 +284,14 @@ const BUDGETS = [
     // próximas etapas, Dinheiro), por isso saiu do chunk da OverviewPage
     // (12,64 → 9,97 kB). O empacotador nomeia o chunk pelo primeiro módulo,
     // daí os três nomes possíveis. medido em 2026-12-14: 4,96 kB.
+    // Revisto em 2026-12-14 (Dinheiro entrou na faixa): com três telas usando
+    // os mesmos módulos, o empacotador passou a pôr aqui código que antes
+    // contava em "demais chunks" (formatação, contratos compartilhados). Não é
+    // código novo: esta categoria foi de 4,98 para 7,52 kB e "demais chunks"
+    // caiu de 19,84 para 16,95 kB — a soma das duas diminuiu. Teto 8,0 kB.
     name: 'faixa de indicadores (KpiTile/KpiStrip)',
     match: /^(?:generationTiles|KpiStrip|KpiTile|home)-.*\.js$/,
-    limitKb: 5.5,
+    limitKb: 8.0,
   },
   {
     // Página pública (`PublicHomePage`), entrou depois deste gate e por isso

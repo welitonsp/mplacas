@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { MethodologyPage } from './MethodologyPage'
 import { DASHBOARD_FINANCIAL_PATH, DASHBOARD_METHODOLOGY_PATH } from '../../routes'
@@ -13,11 +13,13 @@ function renderPage() {
 }
 
 describe('MethodologyPage — Como calculamos (ADR-086)', () => {
-  it('título único h1, volta para Dinheiro e uma seção por pergunta', () => {
+  it('título único h1 da área, abas de Dinheiro com esta marcada e uma seção por pergunta', () => {
     renderPage()
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Como calculamos' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Voltar para Dinheiro/ })).toHaveAttribute('href', DASHBOARD_FINANCIAL_PATH)
+    expect(screen.getByRole('heading', { level: 1, name: 'Dinheiro' })).toBeInTheDocument()
+    const tabs = screen.getByRole('navigation', { name: 'Seções de Dinheiro' })
+    expect(within(tabs).getByRole('link', { name: 'Visão geral' })).toHaveAttribute('href', DASHBOARD_FINANCIAL_PATH)
+    expect(within(tabs).getByRole('link', { name: 'Como calculamos' })).toHaveAttribute('aria-current', 'page')
     for (const name of ['De onde vem cada número', 'Placas × distribuidora', 'Conferência da distribuidora', 'Economia do ciclo', 'Limites']) {
       expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument()
     }

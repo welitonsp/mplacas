@@ -156,7 +156,15 @@ export function ForecastContent({ forecast }: { forecast: NextBillForecast }) {
   )
 }
 
-export function NextBillForecastSection({ plantId, refreshKey = 0 }: { plantId: string; refreshKey?: number }) {
+export function NextBillForecastSection({
+  plantId,
+  refreshKey = 0,
+  className = 'md:col-span-6 lg:col-span-12',
+}: {
+  plantId: string
+  refreshKey?: number
+  className?: string
+}) {
   const resource = usePlantResource({
     plantId,
     fetcher: fetchNextBillForecast,
@@ -172,7 +180,7 @@ export function NextBillForecastSection({ plantId, refreshKey = 0 }: { plantId: 
   const forecast = resource.data
   const attribution = forecast?.weatherAttribution
   return (
-    <section className="md:col-span-6 lg:col-span-12" aria-labelledby="next-bill-heading">
+    <section className={className} aria-labelledby="next-bill-heading">
       <SectionTitle as="h2" id="next-bill-heading">
         Próxima fatura
       </SectionTitle>

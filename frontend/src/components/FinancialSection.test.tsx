@@ -77,12 +77,18 @@ describe('FinancialSection', () => {
     )
 
     const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-    expect(headings).toEqual(['Sua conta com e sem a usina'])
+    // Padrão de painel 2026-12 (regras 4 e 5): o detalhe da fatura fica ao
+    // lado da conta, aberto, com título próprio — não mais um "abrir".
+    expect(headings).toEqual(['Sua conta com e sem a usina', 'Detalhes da fatura de jul/26'])
     for (const removed of ['Resumo financeiro', 'Custo do ciclo', 'Créditos de energia', 'Cobertura por créditos']) {
       expect(screen.queryByText(removed)).not.toBeInTheDocument()
     }
     expect(screen.queryByText(/Decisão financeira/)).not.toBeInTheDocument()
-    expect(screen.getByText('Detalhes da fatura de jul/26').closest('details')).not.toBeNull()
+    expect(document.querySelector('details')).toBeNull()
+    // Economia, valor da fatura e créditos estão na faixa do topo da aba:
+    // a conta do ciclo não os repete (ADR-083, cada número uma vez).
+    expect(screen.queryByText(/Economia no ciclo/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Créditos guardados')).not.toBeInTheDocument()
   })
 
   it('"Pago com créditos": percentual do motor e kWh compensados de kWh da rede; abaixo de 100% diz que o restante foi sem crédito', () => {
@@ -154,7 +160,7 @@ describe('FinancialSection', () => {
       />
     )
 
-    const details = screen.getByText('Detalhes da fatura de jul/26').closest('details') as HTMLElement
+    const details = screen.getByRole('heading', { level: 2, name: 'Detalhes da fatura de jul/26' }).closest('section') as HTMLElement
     const billBar = within(details).getByRole('img', { name: /Total R\$\s*420,71/ })
     expect(billBar.getAttribute('aria-label')).toMatch(/Energia e encargos R\$\s*390,50/)
     expect(billBar.getAttribute('aria-label')).toMatch(/Iluminação pública R\$\s*30,21/)
@@ -185,7 +191,7 @@ describe('FinancialSection', () => {
       />
     )
 
-    const details = screen.getByText('Detalhes da fatura de jul/26').closest('details') as HTMLElement
+    const details = screen.getByRole('heading', { level: 2, name: 'Detalhes da fatura de jul/26' }).closest('section') as HTMLElement
     expect(within(details).getByText(/Bandeira tarifária do ciclo \(R\$ 0,012\/kWh com impostos\) incluída/)).toBeInTheDocument()
     expect(within(details).getByText(/R\$\s*30,38 de créditos da fatura que não vêm da usina/)).toBeInTheDocument()
   })
@@ -246,7 +252,7 @@ describe('FinancialSection', () => {
     expect(screen.queryByText(/A conta “sem a usina”/)).not.toBeInTheDocument()
   })
 
-  it('backend sem a conta "sem a usina": mostra a economia estimada sozinha, sem sumir', () => {
+  it('backend sem a conta "sem a usina": a economia fica só na faixa do topo, sem cartão repetido', () => {
     render(
       <FinancialSection
         indicators={buildIndicators()}
@@ -255,14 +261,8 @@ describe('FinancialSection', () => {
       />
     )
 
-    const heading = screen.getByRole('heading', { level: 2, name: 'Economia em jul/26' })
-    const section = heading.closest('section') as HTMLElement
-    expect(within(section).getByText(/R\$\s*120,40/)).toBeInTheDocument()
-    expect(within(section).getByText('Estimado')).toBeInTheDocument()
-    // Saldo e cobertura não somem quando a conta do ciclo não aparece.
-    expect(within(section).getByText('Créditos guardados')).toBeInTheDocument()
-    expect(within(section).getByText('63,98 kWh')).toBeInTheDocument()
-    expect(within(section).getByText('100% da energia da rede')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 2, name: 'Economia em jul/26' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/R\$\s*120,40/)).not.toBeInTheDocument()
   })
 
   it('nunca mostra R$ 0,00 de economia quando a fatura não tem tarifa registrada — mostra mensagem explícita', () => {
@@ -319,7 +319,7 @@ describe('FinancialSection', () => {
     )
 
     const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-    expect(headings).toEqual(['Sua conta com e sem a usina', 'Retorno do investimento'])
+    expect(headings).toEqual(['Sua conta com e sem a usina', 'Detalhes da fatura de jul/26', 'Retorno do investimento'])
     expect(screen.queryByLabelText(/valor investido/i)).not.toBeInTheDocument()
   })
 

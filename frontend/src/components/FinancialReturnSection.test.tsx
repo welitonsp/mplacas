@@ -85,6 +85,20 @@ describe('FinancialReturnSection', () => {
     expect(screen.queryByText('ROI acumulado')).not.toBeInTheDocument()
   })
 
+  it('na aba Dinheiro (percentual na faixa do topo): não repete o número, mantém a barra e o lucro', () => {
+    render(
+      <FinancialReturnSection
+        summarizedAbove
+        financialReturn={buildAvailable({ roi_percent: '151.0', net_gain_percent: '51.0', investment_recovered: true })}
+      />
+    )
+
+    expect(screen.queryByText('Já voltou do investimento')).not.toBeInTheDocument()
+    expect(screen.queryByText('151')).not.toBeInTheDocument()
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+    expect(screen.getByText('Lucro sobre o investimento: 51%')).toBeInTheDocument()
+  })
+
   it('enquanto o investimento não voltou, diz quanto falta em vez de um lucro negativo', () => {
     render(<FinancialReturnSection financialReturn={buildAvailable()} />)
 

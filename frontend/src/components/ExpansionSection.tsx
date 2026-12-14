@@ -536,7 +536,7 @@ export function ExpansionContent({
 
       <p className="text-[13px] leading-5 text-[var(--color-text-secondary)]">
         Estimativa feita a partir das suas faturas e da produção medida. Não é garantia de economia: tarifas, bandeiras
-        e regras do Fio B podem mudar. Compare mais de uma proposta antes de decidir. A conta completa está em “Como calculamos”, no fim da página.
+        e regras do Fio B podem mudar. Compare mais de uma proposta antes de decidir. A conta completa está na aba “Como calculamos”, no topo da página.
       </p>
     </div>
   )

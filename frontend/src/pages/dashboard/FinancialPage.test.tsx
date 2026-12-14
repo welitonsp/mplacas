@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import {
   cycleLedgerPayload,
   executivePayload,
@@ -201,6 +201,31 @@ describe('FinancialPage — módulo Financeiro (ADR-072, Etapa 3)', () => {
     // Ciclo de referência (`current_cycle.reference_month`, achado F1 da
     // auditoria financeira) continua rastreável: nomeia os detalhes da fatura.
     expect(screen.getByText('Detalhes da fatura de jul/26')).toBeInTheDocument()
+  })
+
+  it('padrão de painel: abas de Dinheiro no topo, faixa de 4 indicadores e nenhum cartão "abrir" no fim', async () => {
+    vi.resetModules()
+    installApiMock()
+    await renderFinancialPage()
+    await screen.findByText(CONTENT_LOADED)
+    const { DASHBOARD_METHODOLOGY_PATH } = await import('../../routes')
+
+    const tabs = screen.getByRole('navigation', { name: 'Seções de Dinheiro' })
+    expect(within(tabs).getByRole('link', { name: 'Visão geral' })).toHaveAttribute('aria-current', 'page')
+    expect(within(tabs).getByRole('link', { name: 'Como calculamos' })).toHaveAttribute('href', DASHBOARD_METHODOLOGY_PATH)
+    // "Como calculamos" virou aba: o cartão-atalho do fim saiu (um link só).
+    expect(screen.getAllByRole('link', { name: /Como calculamos/ })).toHaveLength(1)
+
+    const strip = screen.getByRole('region', { name: 'Resumo do dinheiro' })
+    const labels = within(strip)
+      .getAllByTestId('kpi-tile')
+      .map((tile) => tile.querySelector('p')?.textContent)
+    expect(labels).toEqual(['Economia em jul/26', 'Fatura de jul/26', 'Já voltou do investimento', 'Créditos guardados'])
+    expect(within(strip).getByText(/R\$\s*120,40/)).toBeInTheDocument()
+    expect(within(strip).getByText('64')).toBeInTheDocument()
+    // Sem valor investido, o cartão diz o que falta e onde, sem número inventado.
+    expect(within(strip).getByText('Falta o valor investido, em Minha usina')).toBeInTheDocument()
+    expect(document.querySelector('details')).toBeNull()
   })
 
   it('em erro de /energy/executive/latest, mostra RetryableError e refaz o fetch ao clicar em "Tentar novamente"', async () => {
