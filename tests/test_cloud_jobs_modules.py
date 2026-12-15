@@ -26,6 +26,7 @@ _COMMANDS = {
     "daily-digest": "_handle_daily_digest",
     "operational-watchdog": "_handle_operational_watchdog",
     "purge-discontinued-plants": "_handle_purge_discontinued_plants",
+    "probe-day-curve": "_handle_probe_day_curve",
 }
 
 
@@ -44,6 +45,8 @@ def test_every_command_dispatches_to_injected_handler(command, handler_name) -> 
     argv = [command]
     if command in {"collect-climate", "recalculate-analyses"}:
         argv += ["--start-date", "2026-01-01", "--end-date", "2026-01-02"]
+    if command == "probe-day-curve":
+        argv += ["--date", "2026-01-01"]
     args = parser.parse_args(argv)
     assert args.handler(args) == 42
 

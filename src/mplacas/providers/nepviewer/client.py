@@ -171,6 +171,26 @@ class NepViewerClient(SolarProvider):
             status=data.get("alertTitle") if isinstance(data.get("alertTitle"), str) else None,
         )
 
+    async def get_day_power_curve_raw(self, serial_number: str, day: date) -> dict[str, Any]:
+        """Curva de potência de um dia, crua (``types: 1``), como a NEPViewer devolve.
+
+        Formato observado em clientes da comunidade: ``xAxisData`` com os
+        horários e ``series[i].data`` com a potência de cada horário. Ainda não
+        confirmado com a conta da usina; por isso volta cru, para a sonda
+        descrever o formato antes de qualquer gravação (item 3 do checklist).
+        """
+        return await self._post(
+            "device/statistics/echarts",
+            {
+                "sn": serial_number,
+                "types": 1,
+                "date": day.isoformat(),
+                "minInterval": 1,
+                "lines": ["Production"],
+                "weatherHours": False,
+            },
+        )
+
     async def get_daily_energy(
         self,
         serial_number: str,
