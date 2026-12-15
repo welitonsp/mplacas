@@ -87,3 +87,5 @@
 15/12/2026 (12h30): curva do dia por inversor (item 3 das melhorias aprovadas pelo dono). #439 mesclado (`2a3c1a9`), migração `20261215_0062` aplicada pelo workflow `migrate` e API publicada no Render (`dep-dcglp6om7kps7396ttp0`), sem erros nos logs. Pins avançados para `2a3c1a9`, então a coleta diária passa a gravar a curva de 5 minutos de cada inversor, só quando a energia da curva bate com a produção do dia.
 
 15/12/2026 (12h50): curva do dia com buracos (continuação do item 3). #442 mesclado (`7971c69`) e publicado no Render (`dep-dcgm2p6gekts73ff36l0`), sem erros nos logs. Sem DDL. Pins avançados para `7971c69`, então a coleta passa a gravar também as curvas que cobrem só parte da produção do dia, e o painel diz quanto cada uma cobre.
+
+15/12/2026 (13h10): ajustes da curva do dia (item 3). #444 mesclado (`c6bdd10`) e publicado no Render (`dep-dcgmc1vavr4c73cb80h0`), sem erros nos logs. Sem DDL. Pins avançados para `c6bdd10`, então os dias recuperados pela fila também gravam a curva, e buracos longos na curva não contam mais como energia medida.
