@@ -34,6 +34,14 @@ describe('DayCurveSection', () => {
     )
   })
 
+  it('intervalo de mais de 30 min sem leitura interrompe o traço do inversor', () => {
+    const points: [string, number][] = [['10:00', 500], ['10:05', 600], ['11:30', 700], ['11:35', 800]]
+    const gappy = { ...curve.devices[0], points }
+    renderSection({ curve: { ...curve, devices: [gappy, curve.devices[1]] } })
+    const d = screen.getAllByTestId('day-curve-device-line')[0].getAttribute('d') ?? ''
+    expect(d.match(/M/g)).toHaveLength(2)
+  })
+
   it('com um inversor só, desenha só a linha da usina', () => {
     renderSection({ curve: { ...curve, devices: [curve.devices[0]] } })
     expect(screen.queryAllByTestId('day-curve-device-line')).toHaveLength(0)

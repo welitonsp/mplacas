@@ -57,6 +57,9 @@ function coverageNote(device: DayCurveDevice): string {
   return ` A curva soma ${device.coverage_percent}% dos ${formatNumber(device.day_energy_kwh, 1)} kWh registrados no dia, então tem trechos sem leitura.`
 }
 
+// Mesmo limite de `MAX_INTERPOLATION_GAP_MINUTES` do backend.
+const MAX_GAP_MINUTES = 30
+
 function DayCurveChart({ curve, ariaLabel }: { curve: DayCurveResponse; ariaLabel: string }) {
   const { ref, width: WIDTH } = useMeasuredWidth()
   const total = curve.total.points
@@ -74,16 +77,22 @@ function DayCurveChart({ curve, ariaLabel }: { curve: DayCurveResponse; ariaLabe
   const plotH = HEIGHT - TOP - BOTTOM
   const x = (minute: number) => LEFT + ((minute - start) / (end - start)) * plotW
   const y = (watts: number) => TOP + plotH - (watts / max) * plotH
-  // Uma lacuna (`null`) interrompe o traço: o backend não liga buracos longos.
+  // Uma lacuna (`null`) ou um intervalo maior que 30 min entre leituras
+  // interrompe o traço, como o backend faz no total: buraco não vira geração.
   const path = (points: [string, number | null][]) => {
     let pen = 'M'
+    let previous: number | null = null
     return points
       .map(([time, watts]) => {
         if (watts == null) {
           pen = 'M'
+          previous = null
           return ''
         }
-        const segment = `${pen}${x(minuteOfDay(time)).toFixed(1)},${y(watts).toFixed(1)}`
+        const minute = minuteOfDay(time)
+        if (previous != null && minute - previous > MAX_GAP_MINUTES) pen = 'M'
+        previous = minute
+        const segment = `${pen}${x(minute).toFixed(1)},${y(watts).toFixed(1)}`
         pen = 'L'
         return segment
       })

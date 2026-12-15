@@ -161,8 +161,10 @@ export function ProductionPage() {
     errorMessage: 'Erro ao buscar o diário de manutenção.',
   })
   // Curva do dia: sem dia escolhido, o backend manda o mais recente. Trocar o
-  // dia guarda a escolha e pede de novo (o fetcher lê o dia atual).
-  const [curveDay, setCurveDay] = useState<string | null>(null)
+  // dia guarda a escolha (presa à usina) e pede de novo; ao trocar de usina a
+  // escolha anterior deixa de valer e volta o dia mais recente.
+  const [curveChoice, setCurveChoice] = useState<{ plant: string; day: string } | null>(null)
+  const curveDay = curveChoice && curveChoice.plant === plantId ? curveChoice.day : null
   const dayCurve = usePlantResource({
     plantId,
     fetcher: (id: string) => fetchDayCurve(id, curveDay),
@@ -356,7 +358,7 @@ export function ProductionPage() {
             error={dayCurve.error}
             onRetry={dayCurve.refetch}
             onSelectDate={(date) => {
-              setCurveDay(date)
+              setCurveChoice({ plant: plantId, day: date })
               dayCurve.refetch()
             }}
           />

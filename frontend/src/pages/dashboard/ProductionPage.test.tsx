@@ -613,5 +613,46 @@ describe('ProductionPage — diário de manutenção no gráfico (ADR-107)', () 
     fireEvent.change(select, { target: { value: '2026-12-13' } })
     await waitFor(() => expect(fetchDayCurveMock).toHaveBeenLastCalledWith(singlePlant.id, '2026-12-13'))
   })
+
+  it('curva do dia: o dia escolhido numa usina não vale para outra', async () => {
+    vi.resetModules()
+    const secondPlant = { id: '00000000-0000-0000-0000-000000000002', name: 'Segunda usina', installedPowerKwp: null }
+    // Outro teste pode ter deixado a segunda usina como a última escolhida.
+    window.localStorage.clear()
+    const fetchDayCurveMock = vi.fn(async () => jsonResponse(dayCurvePayload))
+    installApiMock({ fetchDayCurve: fetchDayCurveMock, fetchPlants: vi.fn(async () => [singlePlant, secondPlant]) })
+
+    const { ProductionPage } = await import('./ProductionPage')
+    const { render } = await import('@testing-library/react')
+    const { MemoryRouter } = await import('react-router')
+    const { AuthProvider } = await import('../../contexts/AuthContext')
+    const { PlantProvider, usePlant } = await import('../../contexts/PlantContext')
+    const { DASHBOARD_PRODUCTION_PATH } = await import('../../routes')
+
+    function PlantSwitcher() {
+      const { selectPlant } = usePlant()
+      return <button onClick={() => selectPlant(secondPlant.id)}>trocar-usina</button>
+    }
+
+    render(
+      <MemoryRouter initialEntries={[DASHBOARD_PRODUCTION_PATH]}>
+        <AuthProvider>
+          <PlantProvider>
+            <PlantSwitcher />
+            <main>
+              <ProductionPage />
+            </main>
+          </PlantProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    )
+
+    const select = await screen.findByLabelText('Dia')
+    fireEvent.change(select, { target: { value: '2026-12-13' } })
+    await waitFor(() => expect(fetchDayCurveMock).toHaveBeenLastCalledWith(singlePlant.id, '2026-12-13'))
+
+    screen.getByRole('button', { name: 'trocar-usina' }).click()
+    await waitFor(() => expect(fetchDayCurveMock).toHaveBeenLastCalledWith(secondPlant.id, null))
+  })
 })
 
