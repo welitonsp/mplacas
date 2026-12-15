@@ -232,3 +232,9 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Dono aprovou os exemplos de antes e depois em 14/12/2026 ("Aprovar e publicar"). #427 (padrão único das mensagens do Telegram) mesclado como `0e1df63`, com CI verde. Sem DDL.
 - Deploy no Render `dep-dcg8r1bl550s73e8ngtg` no ar às 00h45 UTC; "Application startup complete" às 00h45min42s UTC, sem erros nos logs. Leva também os PRs #416 a #425, que eram só de frontend, CI ou documentação.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `227e2ad` para `0e1df63`.
+
+## Deploy após #426 (15/12/2026, 09h39)
+
+- Dono aplicou o rótulo `visual-change-approved` no #426 e confirmou por escrito ("PRONTO"). #426 (esperado de cada dia pelo sol do dia e rendimento recente) mesclado como `ae6028f`, com CI verde, incluindo `visual-regression`. Sem DDL.
+- Deploy no Render `dep-dcgj9k8u01pc73e0c6u0` no ar às 12h39 UTC; "Application startup complete" às 12h39min30s UTC, sem erros nos logs. Frontend publicado pelo `Deploy Frontend` (execução 49541799931), com sucesso.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `0e1df63` para `ae6028f`.
