@@ -31,6 +31,15 @@ from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.data_quality import is_nonnegative_finite
 from mplacas.db.models import DailyEnergy, Device, Plant
 from mplacas.db.quality import usable_energy_predicates
+from mplacas.devices.comparison import (
+    CHANGE_IMPROVED,
+    CHANGE_STABLE,
+    CHANGE_WORSENED,
+    RECENT_DAYS,
+    DeviceComparison,
+    InverterComparison,
+    gather_inverter_comparison,
+)
 from mplacas.messaging.format import (
     Notification,
     Tone,
@@ -77,6 +86,13 @@ class DailyDigestMetrics:
     credit_balance_kwh: Decimal | None
     plant_name: str = "Sua usina"
     credit_reference_month: str | None = None
+    #: Razão entre os inversores nos últimos dias (ADR-106). `None` ou
+    #: indisponível: a linha some.
+    inverter_comparison: InverterComparison | None = None
+    #: A mesma comparação uma semana antes. Serve só para saber se uma
+    #: mudança é nova (pede atenção) ou já vinha da semana anterior (só
+    #: informa), para o resumo não repetir o mesmo aviso por dois meses.
+    inverter_comparison_week_before: InverterComparison | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,9 +141,7 @@ async def gather_daily_digest_metrics(
     rendimento_median = None
     if irradiation is not None and irradiation > 0:
         rendimento = production / irradiation
-        rendimento_median = await _rendimento_median(
-            session, plant_id=plant_id, before=target_date
-        )
+        rendimento_median = await _rendimento_median(session, plant_id=plant_id, before=target_date)
 
     month_start = target_date.replace(day=1)
     month_total = await _sum_energy(session, plant_id=plant_id, start=month_start, end=target_date)
@@ -141,6 +155,15 @@ async def gather_daily_digest_metrics(
         else None
     )
     plant_name = await session.scalar(select(Plant.name).where(Plant.id == plant_id))
+
+    inverter_comparison = await gather_inverter_comparison(
+        session, plant_id=plant_id, end_date=target_date
+    )
+    week_before = None
+    if inverter_comparison.changed():
+        week_before = await gather_inverter_comparison(
+            session, plant_id=plant_id, end_date=target_date - timedelta(days=RECENT_DAYS)
+        )
 
     return DailyDigestMetrics(
         plant_id=plant_id,
@@ -156,6 +179,8 @@ async def gather_daily_digest_metrics(
         credit_balance_kwh=credit_balance,
         plant_name=(plant_name or "").strip() or "Sua usina",
         credit_reference_month=credit_reference_month,
+        inverter_comparison=inverter_comparison,
+        inverter_comparison_week_before=week_before,
     )
 
 
@@ -219,8 +244,11 @@ async def _rendimento_median(
     for climate in climate_rows:
         production = energy_by_day.get(climate.observation_date)
         irradiation = climate.irradiation_kwh_m2
-        if (production is None or not is_nonnegative_finite(production)
-            or irradiation is None or not is_nonnegative_finite(irradiation)
+        if (
+            production is None
+            or not is_nonnegative_finite(production)
+            or irradiation is None
+            or not is_nonnegative_finite(irradiation)
             or irradiation <= 0
         ):
             continue
@@ -257,10 +285,18 @@ def render_daily_digest(metrics: DailyDigestMetrics) -> DailyDigestContent:
         "acima do normal",
     )
 
+    inverter_lines, new_inverter_drops = _inverter_lines(
+        metrics.inverter_comparison, metrics.inverter_comparison_week_before
+    )
+
     production = format_kwh(metrics.production_kwh)
-    if attention:
+    if attention or new_inverter_drops:
         tone = Tone.ATENCAO
-        title = f"Ontem: {production}, abaixo do esperado"
+        title = (
+            f"Ontem: {production}, abaixo do esperado"
+            if attention
+            else f"Ontem: {production} gerados"
+        )
     else:
         tone = Tone.RESUMO
         title = f"Ontem: {production} gerados"
@@ -268,9 +304,7 @@ def render_daily_digest(metrics: DailyDigestMetrics) -> DailyDigestContent:
 
     facts: list[str] = []
     if percent is not None and expected is not None:
-        facts.append(
-            f"{format_percent(percent)} do esperado para o dia ({format_kwh(expected)})."
-        )
+        facts.append(f"{format_percent(percent)} do esperado para o dia ({format_kwh(expected)}).")
 
     climate_label = _climate_label(metrics.cloud_cover_percent)
     if weather_explains:
@@ -287,13 +321,13 @@ def render_daily_digest(metrics: DailyDigestMetrics) -> DailyDigestContent:
     if rendimento_label is not None:
         facts.append(f"Aproveitamento do sol: {rendimento_label}.")
 
+    facts.extend(inverter_lines)
+
     totals: list[str] = []
     if metrics.month_total_kwh is not None and metrics.month_days is not None:
         month = month_name(metrics.target_date.month).capitalize()
         days = "1 dia" if metrics.month_days == 1 else f"{metrics.month_days} dias"
-        totals.append(
-            f"{month} até agora: {format_kwh(metrics.month_total_kwh, 0)} em {days}."
-        )
+        totals.append(f"{month} até agora: {format_kwh(metrics.month_total_kwh, 0)} em {days}.")
     if metrics.credit_balance_kwh is not None:
         line = f"Créditos acumulados: {format_kwh(metrics.credit_balance_kwh, 0)}"
         if metrics.credit_reference_month:
@@ -306,12 +340,7 @@ def render_daily_digest(metrics: DailyDigestMetrics) -> DailyDigestContent:
         context=context,
         facts=tuple(facts),
         extra_blocks=(tuple(totals),) if totals else (),
-        next_step=(
-            "Se a queda se repetir hoje, confira no painel se o inversor está "
-            "ligado e conectado."
-            if attention
-            else None
-        ),
+        next_step=_next_step(attention=attention, new_inverter_drops=new_inverter_drops),
         button_label="Abrir painel",
         button_url=DASHBOARD_URL,
     )
@@ -354,6 +383,71 @@ async def send_daily_digest(
         extra={"plant_id": str(plant_id), "target_date": target_date.isoformat()},
     )
     return True
+
+
+def _next_step(*, attention: bool, new_inverter_drops: tuple[DeviceComparison, ...]) -> str | None:
+    steps: list[str] = []
+    if attention:
+        steps.append(
+            "Se a queda se repetir hoje, confira no painel se o inversor está ligado e conectado."
+        )
+    if new_inverter_drops:
+        serials = " e ".join(item.serial_number for item in new_inverter_drops)
+        steps.append(
+            f"Vale olhar o inversor {serials} ou falar com a instaladora: ele passou a "
+            "gerar menos em relação ao outro, e o tempo não explica."
+        )
+    return " ".join(steps) or None
+
+
+def _inverter_lines(
+    comparison: InverterComparison | None, week_before: InverterComparison | None
+) -> tuple[list[str], tuple[DeviceComparison, ...]]:
+    """Uma frase por inversor comparado (ADR-106) e os que pioraram agora.
+
+    Uma piora só pede atenção na primeira semana: se a comparação de uma
+    semana antes já mostrava a mesma piora, o resumo só informa.
+    """
+    if comparison is None or not comparison.available:
+        return [], ()
+    reference = comparison.reference_serial_number
+    already_worse = {
+        item.device_id
+        for item in (week_before.comparisons if week_before is not None else ())
+        if item.change_status == CHANGE_WORSENED
+    }
+    lines: list[str] = []
+    new_drops: list[DeviceComparison] = []
+    days = comparison.recent_days
+    for item in comparison.comparisons:
+        if item.recent_ratio_percent is None or item.usual_ratio_percent is None:
+            continue
+        recent = format_percent(item.recent_ratio_percent)
+        usual = format_percent(item.usual_ratio_percent)
+        if item.change_status == CHANGE_WORSENED:
+            if item.device_id in already_worse:
+                lines.append(
+                    f"Inversores: o {item.serial_number} segue em {recent} do {reference} "
+                    f"nos últimos {days} dias; antes da queda fazia {usual} em dias de sol "
+                    "parecido."
+                )
+            else:
+                new_drops.append(item)
+                lines.append(
+                    f"Inversores: o {item.serial_number} caiu para {recent} do {reference} "
+                    f"nos últimos {days} dias; em dias de sol parecido fazia {usual}."
+                )
+        elif item.change_status == CHANGE_IMPROVED:
+            lines.append(
+                f"Inversores: o {item.serial_number} subiu para {recent} do {reference} "
+                f"nos últimos {days} dias; em dias de sol parecido fazia {usual}."
+            )
+        elif item.change_status == CHANGE_STABLE:
+            lines.append(
+                f"Inversores: o {item.serial_number} gerou {recent} do {reference} "
+                f"nos últimos {days} dias (normal em dias de sol parecido: {usual})."
+            )
+    return lines, tuple(new_drops)
 
 
 def _climate_label(cloud_cover_percent: Decimal | None) -> str | None:

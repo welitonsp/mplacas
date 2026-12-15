@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from mplacas.devices.comparison import InverterComparison
 from mplacas.devices.read_service import DailyStatusResult, DeviceDailyStatus
 
 #: ADR-074, Decision 3 envelope. Fixed here so the frontend never has to know
@@ -63,6 +64,37 @@ def serialize_device(status: DeviceDailyStatus) -> dict[str, object]:
     }
 
 
+def serialize_inverter_comparison(comparison: InverterComparison) -> dict[str, object]:
+    """Razão de produção entre os inversores (ADR-106). Números prontos para
+    mostrar, com uma casa decimal; o frontend não calcula nada."""
+    return {
+        "end_date": comparison.end_date.isoformat(),
+        "unavailable_reason": comparison.unavailable_reason,
+        "reference_device_id": (
+            str(comparison.reference_device_id)
+            if comparison.reference_device_id is not None
+            else None
+        ),
+        "reference_serial_number": comparison.reference_serial_number,
+        "recent_days": comparison.recent_days,
+        "baseline_days": comparison.baseline_days,
+        "change_threshold_points": _decimal(comparison.change_threshold_points),
+        "comparisons": [
+            {
+                "device_id": str(item.device_id),
+                "serial_number": item.serial_number,
+                "recent_ratio_percent": _decimal(item.recent_ratio_percent),
+                "usual_ratio_percent": _decimal(item.usual_ratio_percent),
+                "change_points": _decimal(item.change_points),
+                "change_status": item.change_status,
+                "recent_days_used": item.recent_days_used,
+                "unavailable_reason": item.unavailable_reason,
+            }
+            for item in comparison.comparisons
+        ],
+    }
+
+
 def serialize_daily_status(result: DailyStatusResult) -> dict[str, object]:
     """Serialize the full envelope per ADR-074, Decision 3.
 
@@ -83,4 +115,5 @@ def serialize_daily_status(result: DailyStatusResult) -> dict[str, object]:
         "device_normal_threshold": _decimal(result.device_normal_threshold),
         "units": dict(UNITS),
         "devices": [serialize_device(device) for device in result.devices],
+        "inverter_comparison": serialize_inverter_comparison(result.inverter_comparison),
     }

@@ -134,9 +134,7 @@ class RecordingProvider:
         self.calls: list[dict] = []
 
     async def send_message(self, text, *, parse_mode=None, reply_markup=None) -> None:
-        self.calls.append(
-            {"text": text, "parse_mode": parse_mode, "reply_markup": reply_markup}
-        )
+        self.calls.append({"text": text, "parse_mode": parse_mode, "reply_markup": reply_markup})
 
 
 async def test_gather_metrics_raises_when_no_production(session: AsyncSession) -> None:
@@ -374,3 +372,127 @@ async def test_send_daily_digest_delivers_html_message_with_url_button(
     )
     assert "<b>Ontem: 21,5 kWh gerados</b>" in call["text"]
     assert "Test Plant · sexta, 31/07/2026" in call["text"]
+
+
+# --- Comparação entre inversores (ADR-106) -------------------------------------
+
+_STRONG_ID = uuid.UUID("00000000-0000-0000-0000-00000000000a")
+_WEAK_ID = uuid.UUID("00000000-0000-0000-0000-00000000000b")
+
+
+def _comparison(status: str, recent: str, usual: str):
+    from mplacas.devices.comparison import DeviceComparison, InverterComparison
+
+    return InverterComparison(
+        end_date=date(2026, 7, 31),
+        unavailable_reason=None,
+        reference_device_id=_STRONG_ID,
+        reference_serial_number="86c41950",
+        comparisons=(
+            DeviceComparison(
+                device_id=_WEAK_ID,
+                serial_number="86c41d70",
+                recent_ratio_percent=Decimal(recent),
+                usual_ratio_percent=Decimal(usual),
+                change_points=Decimal(recent) - Decimal(usual),
+                change_status=status,
+                recent_days_used=7,
+                unavailable_reason=None,
+            ),
+        ),
+    )
+
+
+def test_render_stable_inverter_ratio_is_one_informative_line() -> None:
+    content = render_daily_digest(
+        _metrics(inverter_comparison=_comparison("STABLE", "65.9", "67.5"))
+    )
+
+    assert content.text.startswith("☀️ <b>Ontem: 21,5 kWh gerados</b>")
+    assert (
+        "Aproveitamento do sol: acima do normal.\n"
+        "Inversores: o 86c41d70 gerou 66% do 86c41950 nos últimos 7 dias "
+        "(normal em dias de sol parecido: 68%).\n"
+    ) in content.text
+    assert "Próximo passo" not in content.text
+
+
+def test_render_new_inverter_drop_asks_for_attention() -> None:
+    content = render_daily_digest(
+        _metrics(inverter_comparison=_comparison("WORSENED", "55.0", "75.0"))
+    )
+
+    assert content.text.startswith("🟡 <b>Ontem: 21,5 kWh gerados</b>")
+    assert (
+        "Inversores: o 86c41d70 caiu para 55% do 86c41950 nos últimos 7 dias; "
+        "em dias de sol parecido fazia 75%."
+    ) in content.text
+    assert content.text.endswith(
+        "<b>Próximo passo:</b> Vale olhar o inversor 86c41d70 ou falar com a "
+        "instaladora: ele passou a gerar menos em relação ao outro, e o tempo não explica."
+    )
+
+
+def test_render_ongoing_inverter_drop_only_informs() -> None:
+    # A semana anterior já mostrava a mesma queda: o resumo não repete o aviso.
+    content = render_daily_digest(
+        _metrics(
+            inverter_comparison=_comparison("WORSENED", "55.0", "75.0"),
+            inverter_comparison_week_before=_comparison("WORSENED", "56.0", "75.0"),
+        )
+    )
+
+    assert content.text.startswith("☀️ <b>Ontem: 21,5 kWh gerados</b>")
+    assert (
+        "Inversores: o 86c41d70 segue em 55% do 86c41950 nos últimos 7 dias; "
+        "antes da queda fazia 75% em dias de sol parecido."
+    ) in content.text
+    assert "Próximo passo" not in content.text
+
+
+def test_render_inverter_recovery_is_good_news() -> None:
+    content = render_daily_digest(
+        _metrics(inverter_comparison=_comparison("IMPROVED", "73.0", "45.0"))
+    )
+
+    assert content.text.startswith("☀️ <b>Ontem: 21,5 kWh gerados</b>")
+    assert (
+        "Inversores: o 86c41d70 subiu para 73% do 86c41950 nos últimos 7 dias; "
+        "em dias de sol parecido fazia 45%."
+    ) in content.text
+
+
+def test_render_production_drop_and_inverter_drop_keep_both_steps() -> None:
+    content = render_daily_digest(
+        _metrics(
+            production_kwh=Decimal("12.0"),
+            rendimento=Decimal("2.3"),
+            rendimento_median=Decimal("4.0"),
+            inverter_comparison=_comparison("WORSENED", "55.0", "75.0"),
+        )
+    )
+
+    assert content.text.startswith("🟡 <b>Ontem: 12,0 kWh, abaixo do esperado</b>")
+    assert content.text.endswith(
+        "<b>Próximo passo:</b> Se a queda se repetir hoje, confira no painel se o "
+        "inversor está ligado e conectado. Vale olhar o inversor 86c41d70 ou falar com "
+        "a instaladora: ele passou a gerar menos em relação ao outro, e o tempo não explica."
+    )
+
+
+def test_render_skips_unavailable_inverter_comparison() -> None:
+    from mplacas.devices.comparison import InverterComparison
+
+    content = render_daily_digest(
+        _metrics(
+            inverter_comparison=InverterComparison(
+                end_date=date(2026, 7, 31),
+                unavailable_reason="SINGLE_DEVICE",
+                reference_device_id=None,
+                reference_serial_number=None,
+                comparisons=(),
+            )
+        )
+    )
+
+    assert "Inversores" not in content.text
