@@ -75,3 +75,5 @@
 14/12/2026 (15h45): dono aprovou a tabela nova. #414 mesclado (`227e2ad`); migração `20261214_0060` aplicada pelo `migrate` (execução 49362751707) e depois deploy no Render (`dep-dcg3fsfavr4c73afg7o0`), sem erros nos logs. Pins avançados para `227e2ad`.
 
 15/12/2026 (21h45): mensagens do Telegram no padrão profissional (pedido do dono, aprovado por escrito: "Aprovar e publicar"). #427 mesclado (`0e1df63`) e publicado no Render (`dep-dcg8r1bl550s73e8ngtg`), sem erros nos logs. Sem DDL. Pins avançados para `0e1df63`, então o resumo do ciclo diário de 15/12 já sai no formato novo.
+
+15/12/2026 (09h40): dono aprovou o #426 (rótulo `visual-change-approved` e "PRONTO"). Mesclado (`ae6028f`) e publicado no Render (`dep-dcgj9k8u01pc73e0c6u0`) e no Cloudflare Pages, sem erros nos logs. Sem DDL. Pins avançados para `ae6028f`, então os alertas do ciclo diário passam a usar o esperado de cada dia.
