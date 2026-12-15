@@ -265,6 +265,13 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
 
+## Deploy após #446 (15/12/2026, 14h53)
+
+- Item 4 das melhorias: o sol do dia passa a vir do satélite (API gratuita de radiação por satélite do Open-Meteo, GOES nas Américas) sempre que ele cobre o dia; nuvem, chuva e temperatura seguem do arquivo, e se o satélite falhar o dia fica com o arquivo. Nova coluna opcional `daily_climate_observations.irradiation_source` (migração `20261215_0063`, só `add_column`). Mesclado como `517505e`, com CI verde e revisão automática sem achados.
+- Migração aplicada pelo workflow `migrate` (execução 49607352571) antes do deploy.
+- Deploy no Render `dep-dcgnsf0m7kps739ct1b0` no ar às 17h52 UTC; "Application startup complete" às 17h52min47s UTC, sem erros nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `c6bdd10` para `517505e`.
+
 ## Deploy após #444 (15/12/2026, 13h09)
 
 - Ajustes do item 3 pedidos pela revisão automática do #439: o dia que a fila de coleta recupera depois de uma falha também grava a curva (na transação do worker, num savepoint), e a energia da curva deixa de contar intervalos sem leitura maiores que 30 min. Mesclado como `c6bdd10`, com CI verde. Sem DDL.
