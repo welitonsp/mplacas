@@ -264,3 +264,9 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - DDL: migração `20261215_0062` (tabela `device_day_curves`, RLS ligado e forçado, 1 política) aplicada pelo workflow `migrate` (execução 49576130988) antes do deploy. Conferido no Neon: `alembic_version` = `20261215_0062`, `relrowsecurity` e `relforcerowsecurity` verdadeiros.
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
+
+## Deploy após #442 (15/12/2026, 12h49)
+
+- Continuação do item 3. O backfill de 15/11 a 14/12/2026 (workflow `backfill`, execução 49577945163, só coleta) gravou 50 de 60 curvas: 10 foram recusadas por não fechar com a produção do dia (9 dias de um inversor com a curva somando 66% a 75%, 1 dia do outro com 134%). #442 alarga a faixa de aceite para 50% a 200% (a unidade continua sem ambiguidade) e faz `GET /day-curve` informar a cobertura de cada curva e os inversores sem curva no dia. Mesclado como `7971c69`, com CI verde. Sem DDL.
+- Deploy no Render `dep-dcgm2p6gekts73ff36l0` no ar às 15h49 UTC; "Application startup complete" às 15h49min41s UTC, sem erros nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `2a3c1a9` para `7971c69`.

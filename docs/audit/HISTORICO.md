@@ -85,3 +85,5 @@
 15/12/2026 (12h05): sonda da curva do dia (item 3 das melhorias aprovadas pelo dono). #437 mesclado (`608706a`) e publicado no Render (`dep-dcglb8ss728c73ddg4qg`), sem erros nos logs. Sem DDL. Pins avançados para `608706a`, então o workflow `nep-day-curve-probe` pode conferir na conta real se a NEPViewer entrega a curva do dia em pontos curtos, antes de qualquer gravação.
 
 15/12/2026 (12h30): curva do dia por inversor (item 3 das melhorias aprovadas pelo dono). #439 mesclado (`2a3c1a9`), migração `20261215_0062` aplicada pelo workflow `migrate` e API publicada no Render (`dep-dcglp6om7kps7396ttp0`), sem erros nos logs. Pins avançados para `2a3c1a9`, então a coleta diária passa a gravar a curva de 5 minutos de cada inversor, só quando a energia da curva bate com a produção do dia.
+
+15/12/2026 (12h50): curva do dia com buracos (continuação do item 3). #442 mesclado (`7971c69`) e publicado no Render (`dep-dcgm2p6gekts73ff36l0`), sem erros nos logs. Sem DDL. Pins avançados para `7971c69`, então a coleta passa a gravar também as curvas que cobrem só parte da produção do dia, e o painel diz quanto cada uma cobre.
