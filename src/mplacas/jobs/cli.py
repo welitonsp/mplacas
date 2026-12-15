@@ -118,6 +118,13 @@ def build_parser(
     )
     watchdog.set_defaults(handler=handlers["_handle_operational_watchdog"])
 
+    curve_probe = subparsers.add_parser(
+        "probe-day-curve",
+        help="read-only: describe the shape of the provider's day power curve (no values)",
+    )
+    curve_probe.add_argument("--date", required=True, help="YYYY-MM-DD")
+    curve_probe.set_defaults(handler=handlers["_handle_probe_day_curve"])
+
     purge = subparsers.add_parser(
         "purge-discontinued-plants",
         help="permanently delete plants connected through a discontinued brand (ADR-101)",

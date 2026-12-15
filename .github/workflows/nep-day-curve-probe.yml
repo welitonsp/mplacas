@@ -1,0 +1,54 @@
+# Sonda da curva do dia na NEPViewer (item 3 do checklist de melhorias, 15/12/2026).
+#
+# Só manual e só leitura: entra na conta de cada usina conectada à NEPViewer, pede a
+# curva de potência de um dia e imprime apenas a FORMA da resposta (quantos pontos,
+# passo entre horários, nomes das séries). O repositório e o log são públicos: nunca
+# imprime login, número de série, id da usina nem valores de produção. Nada é gravado.
+name: nep-day-curve-probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      data:
+        description: "Dia a consultar, no formato AAAA-MM-DD"
+        required: true
+        default: ""
+
+concurrency:
+  group: nep-day-curve-probe
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sondar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MPLACAS_ENVIRONMENT: production
+      PYTHONPATH: ${{ github.workspace }}/src
+      DATA: ${{ inputs.data }}
+    steps:
+      - name: Validar data
+        run: |
+          if ! printf '%s' "$DATA" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+            echo "Use o formato AAAA-MM-DD." >&2
+            exit 1
+          fi
+      # Runtime de produção: SHA promovido, independente de mudanças futuras na main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 12b359379bba74092029f889d1e35ce502cf1c4e
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: python -m pip install --require-hashes -r requirements.lock
+      - name: Descrever a curva do dia (só leitura)
+        env:
+          MPLACAS_DATABASE_URL: ${{ secrets.MPLACAS_DATABASE_URL }}
+          MPLACAS_OPERATIONS_API_KEY: ${{ secrets.MPLACAS_OPERATIONS_API_KEY }}
+          MPLACAS_PROVIDER_SECRET_KEYS: ${{ secrets.MPLACAS_PROVIDER_SECRET_KEYS }}
+        run: python -m mplacas.cloud_jobs probe-day-curve --date "$DATA"

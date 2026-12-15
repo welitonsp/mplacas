@@ -126,6 +126,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "_handle_daily_digest": _handle_daily_digest,
         "_handle_operational_watchdog": _handle_operational_watchdog,
         "_handle_purge_discontinued_plants": _handle_purge_discontinued_plants,
+        "_handle_probe_day_curve": _handle_probe_day_curve,
     })
 
 
@@ -232,6 +233,29 @@ def _handle_purge_discontinued_plants(args: argparse.Namespace) -> int:
     )
     print(text)
     return 0
+
+
+def _handle_probe_day_curve(args: argparse.Namespace) -> int:
+    # Saída só com a forma da resposta (repositório e log públicos).
+    try:
+        day = date.fromisoformat(args.date)
+    except ValueError as exc:
+        raise OperatorError("--date must be YYYY-MM-DD") from exc
+    print(asyncio.run(run_day_curve_probe(day=day)))
+    return 0
+
+
+async def run_day_curve_probe(*, day: date) -> str:
+    from mplacas.jobs.day_curve_probe import run_day_curve_probe as _probe
+    from mplacas.providers.factory import build_client
+
+    return await _probe(
+        day=day,
+        SessionFactory=SessionFactory,
+        set_platform_context=set_platform_context,
+        build_client=build_client,
+        logger=logger,
+    )
 
 
 async def run_purge_discontinued_plants(
