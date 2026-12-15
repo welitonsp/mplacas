@@ -35,6 +35,7 @@ from mplacas.soiling.estimate import (
     STATUS_NOT_DETECTED,
     STATUS_NOT_ENOUGH_HISTORY,
     STATUS_RAIN_CLEANING,
+    STATUS_RAIN_UNKNOWN,
     Cleaning,
     SoilingStatus,
     estimate_soiling,
@@ -114,7 +115,8 @@ def test_measure_gain_skips_rainy_days_and_needs_both_weeks() -> None:
     yields |= {day + timedelta(days=offset): Decimal("3.3") for offset in range(1, 8)}
     # Dia nublado de chuva depois da lavagem: ficaria fora mesmo com valor baixo.
     yields[day + timedelta(days=1)] = Decimal(1)
-    rain = {day: Decimal(10), day + timedelta(days=1): Decimal(3)}
+    rain = {day + timedelta(days=offset): Decimal(0) for offset in range(-7, 8)}
+    rain |= {day: Decimal(10), day + timedelta(days=1): Decimal(3)}
     cleaning = Cleaning(day=day, kind=KIND_RAIN, dry_days_before=40)
 
     gain = measure_gain(
@@ -208,6 +210,87 @@ def test_registered_cleaning_resets_the_dry_days() -> None:
     assert status.status == STATUS_RAIN_CLEANING
     assert status.last_cleaning is not None
     assert (status.last_cleaning.kind, status.dry_days) == (KIND_MANUAL, 5)
+
+
+def test_cleaning_registered_today_counts_before_the_day_is_complete() -> None:
+    yields, production, rain = _sawtooth([0, 40, 100, 150], end=200)
+    today = START + timedelta(days=201)
+    status = estimate_soiling(
+        day_yields=yields,
+        daily_production_kwh=production,
+        rain_mm=rain,
+        manual_cleanings=[today],
+        last_complete_day=START + timedelta(days=200),
+        tariff_brl_kwh=None,
+        cleanings_until=today,
+    )
+    assert status.status == STATUS_RAIN_CLEANING
+    assert status.last_cleaning is not None
+    assert (status.last_cleaning.day, status.last_cleaning.kind, status.dry_days) == (
+        today,
+        KIND_MANUAL,
+        0,
+    )
+    assert "Última lavagem das placas: limpeza registrada em 21/07.\n" in status_message(status)
+
+
+def test_unknown_rain_is_not_a_dry_day() -> None:
+    yields, _production, rain = _sawtooth([0, 40, 100, 150], end=200)
+    cleaning = Cleaning(day=START + timedelta(days=100), kind=KIND_RAIN, dry_days_before=60)
+    for offset in range(1, 5):  # só 3 dias da semana antes com chuva conhecida
+        del rain[cleaning.day - timedelta(days=offset)]
+    assert (
+        measure_gain(
+            cleaning,
+            day_yields=yields,
+            rain_mm=rain,
+            last_complete_day=START + timedelta(days=200),
+        )
+        is None
+    )
+
+
+def test_dry_spell_with_unknown_rain_is_not_measured() -> None:
+    yields, production, rain = _sawtooth([0, 40, 100, 150], end=200)
+    del rain[START + timedelta(days=70)]  # no meio da seca de 40 a 100
+    status = estimate_soiling(
+        day_yields=yields,
+        daily_production_kwh=production,
+        rain_mm=rain,
+        manual_cleanings=[],
+        last_complete_day=START + timedelta(days=200),
+        tariff_brl_kwh=None,
+    )
+    assert [event.day for event in status.events] == [
+        START + timedelta(days=150),
+        START + timedelta(days=40),
+    ]
+    assert status.status == STATUS_NOT_ENOUGH_HISTORY
+
+
+def test_current_spell_with_unknown_rain_is_not_estimated() -> None:
+    yields, production, rain = _sawtooth([0, 40, 100, 150], end=200)
+    del rain[START + timedelta(days=180)]
+    status = estimate_soiling(
+        day_yields=yields,
+        daily_production_kwh=production,
+        rain_mm=rain,
+        manual_cleanings=[],
+        last_complete_day=START + timedelta(days=200),
+        tariff_brl_kwh=None,
+    )
+    assert (status.status, status.dry_days, status.loss_percent) == (
+        STATUS_RAIN_UNKNOWN,
+        50,
+        None,
+    )
+    assert status_message(status) == (
+        "Sujeira nas placas\n\n"
+        "Última lavagem das placas: chuva forte em 31/05, há 50 dias.\n"
+        "Falta a chuva de algum dia desde então, então não sei se as placas já foram "
+        "lavadas. Mande /sujeira de novo daqui a um ou dois dias."
+    )
+    assert digest_line(status) is None
 
 
 def test_recent_rain_means_the_rain_is_cleaning() -> None:
@@ -476,6 +559,22 @@ async def test_service_reads_days_rain_and_registered_cleanings(session) -> None
     )
     after = await assess_plant_soiling(session, plant_id=plant.id, last_complete_day=last)
     assert (after.status, after.dry_days) == (STATUS_RAIN_CLEANING, 2)
+
+    # Limpeza registrada hoje conta já, antes de o dia terminar.
+    today = last + timedelta(days=1)
+    await record_maintenance(
+        session,
+        plant_id=plant.id,
+        occurred_on=today,
+        kind=KIND_CLEANING,
+        note=None,
+        source=SOURCE_TELEGRAM,
+    )
+    same_day = await assess_plant_soiling(
+        session, plant_id=plant.id, last_complete_day=last, today=today
+    )
+    assert same_day.last_cleaning is not None
+    assert (same_day.last_cleaning.day, same_day.dry_days) == (today, 0)
 
 
 async def test_kwh_value_without_report_is_unknown(session) -> None:

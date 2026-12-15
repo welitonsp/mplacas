@@ -45,8 +45,13 @@ cada degrau sozinho é ruidoso. Só a média de vários degraus dá uma ordem de
     perda sem limpar e a perda recomeçando do zero. Mostrado como teto do que vale pagar, sem
     precisar saber o preço da limpeza;
   - reais = kWh × valor do kWh da economia do último relatório mensal.
+- Dia sem chuva medida não conta como seco: fica fora das janelas, uma seca com algum dia sem
+  chuva medida não entra na taxa, e se faltar chuva em algum dia desde a última lavagem a
+  situação é "chuva desconhecida" em vez de uma perda inventada.
+- Uma limpeza registrada hoje já conta como a última lavagem no `/sujeira` e na API, embora a
+  produção e a chuva só usem os dias completos (até ontem).
 - Situações: sem histórico suficiente, sujeira não detectada, chuva recente (até 14 dias secos:
-  a chuva está lavando), nenhuma lavagem achada, e estimado.
+  a chuva está lavando), chuva desconhecida, nenhuma lavagem achada, e estimado.
 - `GET /soiling/status?plant_id=` (leitura da usina) devolve a situação, a última lavagem, os
   degraus medidos, a taxa, a perda e os valores.
 - Telegram: comando `/sujeira`.

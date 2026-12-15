@@ -303,7 +303,10 @@ class TelegramBotService:
             )
         plant_id, today = resolved
         status = await assess_plant_soiling(
-            self._session, plant_id=plant_id, last_complete_day=today - timedelta(days=1)
+            self._session,
+            plant_id=plant_id,
+            last_complete_day=today - timedelta(days=1),
+            today=today,
         )
         return soiling_status_message(status)
 

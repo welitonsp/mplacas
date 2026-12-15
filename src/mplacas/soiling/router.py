@@ -70,6 +70,9 @@ async def soiling_status(scoped: ReadPlant) -> dict[str, object]:
         plant = await session.get(Plant, scoped.plant_id)
         today = plant_local_today(plant.timezone if plant is not None else None)
         status = await assess_plant_soiling(
-            session, plant_id=scoped.plant_id, last_complete_day=today - timedelta(days=1)
+            session,
+            plant_id=scoped.plant_id,
+            last_complete_day=today - timedelta(days=1),
+            today=today,
         )
     return {"plant_id": str(scoped.plant_id), **serialize_status(status)}

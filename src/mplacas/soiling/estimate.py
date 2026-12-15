@@ -65,6 +65,7 @@ STATUS_NOT_ENOUGH_HISTORY = "NOT_ENOUGH_HISTORY"
 STATUS_NOT_DETECTED = "NOT_DETECTED"
 STATUS_RAIN_CLEANING = "RAIN_CLEANING"
 STATUS_NO_CLEANING_FOUND = "NO_CLEANING_FOUND"
+STATUS_RAIN_UNKNOWN = "RAIN_UNKNOWN"
 STATUS_ESTIMATED = "ESTIMATED"
 
 _PERCENT_STEP = Decimal("0.1")
@@ -145,8 +146,9 @@ def _dry_values(
         value = day_yields.get(day)
         if value is None or value <= 0:
             continue
-        if rain_mm.get(day, Decimal(0)) >= RAINY_DAY_MM:
-            continue
+        rain = rain_mm.get(day)
+        if rain is None or rain >= RAINY_DAY_MM:
+            continue  # chuva desconhecida não prova que o dia foi seco
         values.append(value)
     return values
 
@@ -203,6 +205,16 @@ def _soiling_days_compared(cleaning: Cleaning) -> int:
     return max(dry - (WINDOW_DAYS + 1), 1)
 
 
+def _rain_known(rain_mm: Mapping[date, Decimal], after: date, until: date) -> bool:
+    """Há chuva medida em todos os dias depois de ``after`` até ``until``."""
+    day = after + timedelta(days=1)
+    while day <= until:
+        if day not in rain_mm:
+            return False
+        day += timedelta(days=1)
+    return True
+
+
 def _loss_fraction(rate_per_day: Decimal, dry_days: int) -> Decimal:
     return min(max(rate_per_day * dry_days, Decimal(0)), MAX_LOSS_FRACTION)
 
@@ -221,22 +233,31 @@ def estimate_soiling(
     manual_cleanings: Iterable[date],
     last_complete_day: date,
     tariff_brl_kwh: Decimal | None,
+    cleanings_until: date | None = None,
 ) -> SoilingStatus:
     """Perda por sujeira hoje e o valor de uma limpeza agora.
 
     ``day_yields`` traz só os dias completos (todos os inversores e sol
     medido). ``daily_production_kwh`` é a produção da usina nos mesmos dias.
     ``tariff_brl_kwh`` é o valor de 1 kWh na conta (a tarifa da economia);
-    sem ela, só saem os kWh.
+    sem ela, só saem os kWh. ``cleanings_until`` (hoje) deixa entrar uma
+    limpeza registrada depois do último dia completo: quem acabou de limpar
+    não deve ouvir que precisa limpar.
     """
+    manual_until = max(last_complete_day, cleanings_until or last_complete_day)
     cleanings = find_cleanings(
-        rain_mm=rain_mm, manual_cleanings=manual_cleanings, last_day=last_complete_day
+        rain_mm={day: amount for day, amount in rain_mm.items() if day <= last_complete_day},
+        manual_cleanings=manual_cleanings,
+        last_day=manual_until,
     )
     measured: list[Cleaning] = []
     raw_gains: list[Decimal] = []
     for cleaning in cleanings:
         if cleaning.dry_days_before is None or cleaning.dry_days_before < MIN_DRY_DAYS_FOR_EVENT:
             continue
+        previous_day = cleaning.day - timedelta(days=cleaning.dry_days_before)
+        if not _rain_known(rain_mm, previous_day, cleaning.day - timedelta(days=1)):
+            continue  # sem chuva medida em algum dia, a seca não está provada
         gain = measure_gain(
             cleaning,
             day_yields=day_yields,
@@ -258,7 +279,9 @@ def estimate_soiling(
     last_cleaning = cleanings[-1] if cleanings else None
     if measured and last_cleaning is not None and measured[-1].day == last_cleaning.day:
         last_cleaning = measured[-1]  # com o ganho medido
-    dry_days = (last_complete_day - last_cleaning.day).days if last_cleaning else None
+    dry_days = (
+        max((last_complete_day - last_cleaning.day).days, 0) if last_cleaning else None
+    )
 
     if len(measured) < MIN_EVENTS:
         return SoilingStatus(
@@ -298,6 +321,15 @@ def estimate_soiling(
             status=STATUS_NO_CLEANING_FOUND,
             last_cleaning=None,
             dry_days=None,
+            events=events,
+            rate_percent_per_day=rate_rounded,
+            tariff_brl_kwh=tariff_brl_kwh,
+        )
+    if not _rain_known(rain_mm, last_cleaning.day, last_complete_day):
+        return SoilingStatus(
+            status=STATUS_RAIN_UNKNOWN,
+            last_cleaning=last_cleaning,
+            dry_days=dry_days,
             events=events,
             rate_percent_per_day=rate_rounded,
             tariff_brl_kwh=tariff_brl_kwh,

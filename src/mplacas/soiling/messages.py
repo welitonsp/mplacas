@@ -20,6 +20,7 @@ from mplacas.soiling.estimate import (
     STATUS_ESTIMATED,
     STATUS_NOT_DETECTED,
     STATUS_RAIN_CLEANING,
+    STATUS_RAIN_UNKNOWN,
     Cleaning,
     SoilingStatus,
 )
@@ -41,6 +42,8 @@ def _value(kwh: Decimal, brl: Decimal | None) -> str:
 def _last_cleaning(cleaning: Cleaning, dry_days: int) -> str:
     what = "limpeza registrada" if cleaning.kind == KIND_MANUAL else "chuva forte"
     when = format_short_date(cleaning.day)
+    if dry_days == 0:
+        return f"Última lavagem das placas: {what} em {when}."
     return f"Última lavagem das placas: {what} em {when}, há {_days(dry_days)}."
 
 
@@ -86,6 +89,18 @@ def status_message(status: SoilingStatus) -> str:
             )
         lines.extend(("", _method(status)))
         return "\n".join(lines)
+
+    if status.status == STATUS_RAIN_UNKNOWN:
+        assert status.last_cleaning is not None and status.dry_days is not None
+        return "\n".join(
+            (
+                "Sujeira nas placas",
+                "",
+                _last_cleaning(status.last_cleaning, status.dry_days),
+                "Falta a chuva de algum dia desde então, então não sei se as placas já foram "
+                "lavadas. Mande /sujeira de novo daqui a um ou dois dias.",
+            )
+        )
 
     if status.status == STATUS_RAIN_CLEANING:
         assert status.last_cleaning is not None and status.dry_days is not None

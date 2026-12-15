@@ -86,8 +86,14 @@ async def latest_kwh_value(session: AsyncSession, *, plant_id: uuid.UUID) -> Dec
 
 
 async def assess_plant_soiling(
-    session: AsyncSession, *, plant_id: uuid.UUID, last_complete_day: date
+    session: AsyncSession,
+    *,
+    plant_id: uuid.UUID,
+    last_complete_day: date,
+    today: date | None = None,
 ) -> SoilingStatus:
+    """Estimativa até ``last_complete_day``; limpezas registradas valem até ``today``."""
+    cleanings_until = max(last_complete_day, today or last_complete_day)
     start = last_complete_day - timedelta(days=HISTORY_DAYS)
     complete = await load_complete_days(
         session, plant_id=plant_id, start=start, end=last_complete_day
@@ -97,8 +103,9 @@ async def assess_plant_soiling(
         daily_production_kwh={day: production for day, (production, _sun) in complete.items()},
         rain_mm=await _rain_by_day(session, plant_id=plant_id, start=start, end=last_complete_day),
         manual_cleanings=await _manual_cleanings(
-            session, plant_id=plant_id, start=start, end=last_complete_day
+            session, plant_id=plant_id, start=start, end=cleanings_until
         ),
         last_complete_day=last_complete_day,
         tariff_brl_kwh=await latest_kwh_value(session, plant_id=plant_id),
+        cleanings_until=cleanings_until,
     )
