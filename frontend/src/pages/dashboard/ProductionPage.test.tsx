@@ -5,6 +5,7 @@ import {
   executivePayload,
   fallbackPhotovoltaicSummaryPayload,
   jsonResponse,
+  maintenanceEventsPayload,
   monthlyHistoryPayload,
   photovoltaicSummaryPayload,
   singlePlant,
@@ -31,6 +32,7 @@ interface ApiMockOverrides {
   fetchAnomalyHistory?: (plantId: string, days?: number) => Promise<Response>
   fetchPhotovoltaicSummary?: (plantId: string) => Promise<Response>
   fetchMonthlyProductionHistory?: (plantId: string, limit?: number) => Promise<Response>
+  fetchMaintenanceEvents?: (plantId: string) => Promise<Response>
   fetchPlants?: () => Promise<unknown[]>
 }
 
@@ -44,6 +46,8 @@ function installApiMock(overrides: ApiMockOverrides = {}) {
       overrides.fetchPhotovoltaicSummary ?? vi.fn(async () => jsonResponse(photovoltaicSummaryPayload)),
     fetchMonthlyProductionHistory:
       overrides.fetchMonthlyProductionHistory ?? vi.fn(async () => jsonResponse(monthlyHistoryPayload)),
+    fetchMaintenanceEvents:
+      overrides.fetchMaintenanceEvents ?? vi.fn(async () => jsonResponse(maintenanceEventsPayload)),
     fetchPlants: overrides.fetchPlants ?? vi.fn(async () => [singlePlant]),
     configureApi: vi.fn(),
   }))
@@ -69,17 +73,19 @@ describe('ProductionPage — módulo Produção (ADR-072, Etapa 4)', () => {
     expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument()
   })
 
-  it('dispara exatamente 4 requisições de dados — /energy/executive/latest, /energy/anomalies/latest, /photovoltaic/summary e /reports/monthly/history, nenhuma outra', async () => {
+  it('dispara exatamente 5 requisições de dados — /energy/executive/latest, /energy/anomalies/latest, /photovoltaic/summary, /reports/monthly/history e /maintenance/events, nenhuma outra', async () => {
     vi.resetModules()
     const fetchExecutiveDashboardMock = vi.fn(async () => jsonResponse(executivePayload))
     const fetchAnomalyHistoryMock = vi.fn(async () => jsonResponse(anomalyPayload))
     const fetchPhotovoltaicSummaryMock = vi.fn(async () => jsonResponse(photovoltaicSummaryPayload))
     const fetchMonthlyProductionHistoryMock = vi.fn(async () => jsonResponse(monthlyHistoryPayload))
+    const fetchMaintenanceEventsMock = vi.fn(async () => jsonResponse(maintenanceEventsPayload))
     installApiMock({
       fetchExecutiveDashboard: fetchExecutiveDashboardMock,
       fetchAnomalyHistory: fetchAnomalyHistoryMock,
       fetchPhotovoltaicSummary: fetchPhotovoltaicSummaryMock,
       fetchMonthlyProductionHistory: fetchMonthlyProductionHistoryMock,
+      fetchMaintenanceEvents: fetchMaintenanceEventsMock,
     })
 
     await renderProductionPage()
@@ -91,7 +97,9 @@ describe('ProductionPage — módulo Produção (ADR-072, Etapa 4)', () => {
       expect(fetchAnomalyHistoryMock).toHaveBeenCalledTimes(1)
       expect(fetchPhotovoltaicSummaryMock).toHaveBeenCalledTimes(1)
       expect(fetchMonthlyProductionHistoryMock).toHaveBeenCalledTimes(1)
+      expect(fetchMaintenanceEventsMock).toHaveBeenCalledTimes(1)
     })
+    expect(fetchMaintenanceEventsMock).toHaveBeenCalledWith(singlePlant.id)
     expect(fetchAnomalyHistoryMock).toHaveBeenCalledWith(singlePlant.id)
     expect(fetchPhotovoltaicSummaryMock).toHaveBeenCalledWith(singlePlant.id)
     expect(fetchMonthlyProductionHistoryMock).toHaveBeenCalledWith(singlePlant.id, 12)
@@ -554,3 +562,37 @@ describe('ProductionPage — leitura do período em orientação paisagem', () =
     expect(within(leitura).queryByText(/Rendimento médio da janela analisada/)).not.toBeInTheDocument()
   })
 })
+
+describe('ProductionPage — diário de manutenção no gráfico (ADR-107)', () => {
+  it('marca a limpeza no dia dela e mostra o resultado ao selecionar o dia', async () => {
+    vi.resetModules()
+    installApiMock()
+
+    await renderProductionPage()
+
+    const markers = await screen.findAllByTestId('production-history-maintenance-marker')
+    expect(markers).toHaveLength(1)
+    expect(screen.getByText('Manutenção registrada')).toBeInTheDocument()
+
+    const chart = screen.getByRole('slider', { name: /Histórico de produção diária/ })
+    fireEvent.keyDown(chart, { key: 'Home' })
+
+    expect(chart).toHaveAttribute('aria-valuetext', expect.stringContaining('Limpeza registrada neste dia.'))
+    const detail = await screen.findByTestId('production-history-maintenance-detail')
+    expect(detail).toHaveTextContent(
+      'Limpeza de 29/07/2026 (lavou com água): Na semana depois, a usina aproveitou o sol 20% melhor que nas duas semanas antes.',
+    )
+  })
+
+  it('sem o diário (leitura falhou), o gráfico aparece igual, sem marcadores', async () => {
+    vi.resetModules()
+    installApiMock({ fetchMaintenanceEvents: vi.fn(async () => jsonResponse({ detail: 'erro' }, 500)) })
+
+    await renderProductionPage()
+
+    await screen.findByRole('slider', { name: /Histórico de produção diária/ })
+    expect(screen.queryByTestId('production-history-maintenance-marker')).not.toBeInTheDocument()
+    expect(screen.queryByText('Manutenção registrada')).not.toBeInTheDocument()
+  })
+})
+

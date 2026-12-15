@@ -1,5 +1,12 @@
 import { lazy, Suspense, useMemo } from 'react'
-import { fetchAnomalyHistory, fetchExecutiveDashboard, fetchMonthlyProductionHistory, fetchPhotovoltaicSummary } from '../../lib/api'
+import {
+  fetchAnomalyHistory,
+  fetchExecutiveDashboard,
+  fetchMaintenanceEvents,
+  fetchMonthlyProductionHistory,
+  fetchPhotovoltaicSummary,
+} from '../../lib/api'
+import { parseMaintenanceEvents } from '../../lib/dashboard/maintenance-contracts'
 import { usePlant } from '../../contexts/PlantContext'
 import { usePlantResource } from '../../hooks/usePlantResource'
 import { useModuleTitle } from '../../hooks/useModuleTitle'
@@ -137,6 +144,14 @@ export function ProductionPage() {
     parse: parseMonthlyProductionHistory,
     errorMessage: 'Erro ao buscar histórico de produção.',
   })
+  // Diário de manutenção (ADR-107): só marca as limpezas e visitas no gráfico.
+  // Falha aqui não aparece na tela — o gráfico segue sem os marcadores.
+  const maintenance = usePlantResource({
+    plantId,
+    fetcher: fetchMaintenanceEvents,
+    parse: parseMaintenanceEvents,
+    errorMessage: 'Erro ao buscar o diário de manutenção.',
+  })
 
   // Refetch único para os 3 recursos deste módulo — usado pelo botão
   // "Atualizar" (`RefreshBar`). Erros de cada recurso continuam isolados por
@@ -147,6 +162,7 @@ export function ProductionPage() {
     anomalies.refetch()
     pvSummaryResource.refetch()
     monthlyHistory.refetch()
+    maintenance.refetch()
   }
   // Combinado dos 3 recursos — usado pelo `disabled`/texto "Atualizando..."
   // do `RefreshBar`.
@@ -297,6 +313,7 @@ export function ProductionPage() {
           onRetry={anomalies.refetch}
           periodDays={periodDays}
           onPeriodChange={setPeriodDays}
+          maintenance={maintenance.data}
         />
       </section>
 

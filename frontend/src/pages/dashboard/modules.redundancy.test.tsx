@@ -32,6 +32,7 @@ function installApiMock() {
     fetchPhotovoltaicSummary: vi.fn(async () => jsonResponse(photovoltaicSummaryPayload)),
     fetchDeviceDailyStatus: vi.fn(async () => jsonResponse(deviceDailyStatusPayload)),
     fetchMonthlyProductionHistory: vi.fn(async () => jsonResponse(monthlyHistoryPayload)),
+    fetchMaintenanceEvents: vi.fn(async () => jsonResponse({ detail: 'sem diário neste teste' }, 404)),
     fetchFinancialReturn: vi.fn(async () => jsonResponse(financialReturnUnavailablePayload)),
     fetchPlants: vi.fn(async () => [singlePlant]),
     updateFinancialConfiguration: vi.fn(async () => jsonResponse({})),

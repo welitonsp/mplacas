@@ -274,6 +274,33 @@ export const anomalyPayload = {
 // módulo Produção para provar que a busca de anomalias não depende deste
 // resultado (ver `ProductionPage.test.tsx`, testes "histórico de produção não
 // depende mais do baseline sazonal").
+// `GET /maintenance/events` (ADR-107): uma limpeza no primeiro dia do
+// histórico diário acima, já com o resultado medido.
+export const maintenanceEventsPayload = {
+  plant_id: singlePlant.id,
+  before_days: 14,
+  after_days: 7,
+  normal_variation_percent: '15',
+  events: [
+    {
+      id: '8b7f1c2e-4f0a-4c7b-9d65-3a1e2f4b5c6d',
+      occurred_on: '2026-07-29',
+      kind: 'CLEANING',
+      note: 'lavou com água',
+      source: 'TELEGRAM',
+      effect: {
+        status: 'IMPROVED',
+        before_days_used: 14,
+        after_days_used: 7,
+        before_yield: '3.000',
+        after_yield: '3.600',
+        change_percent: '20.0',
+        complete_on: '2026-08-05',
+      },
+    },
+  ],
+}
+
 export const fallbackPhotovoltaicSummaryPayload = {
   plant_id: 'plant-1',
   performance: null,

@@ -11,6 +11,7 @@ import { test } from '@playwright/test'
 import {
   anomalyPayload,
   deviceDailyStatusPayload,
+  maintenanceEventsPayload,
   executivePayload,
   financialReturnUnavailablePayload,
   monthlyHistoryPayload,
@@ -43,6 +44,7 @@ test('medir seções por módulo', async ({ page }) => {
     ['**/photovoltaic/summary*', photovoltaicSummaryPayload],
     ['**/energy/financial-return/latest*', financialReturnUnavailablePayload],
     ['**/devices/daily-status*', deviceDailyStatusPayload],
+    ['**/maintenance/events*', maintenanceEventsPayload],
     ['**/reports/monthly/history*', monthlyHistoryPayload],
   ]
   // ADR-102: sem cookie de sessão, o refresh do carregamento responde 401.

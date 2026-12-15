@@ -1,5 +1,7 @@
 import type { AnomalyDailyPoint } from '../lib/dashboard/contracts'
 import { formatNumber, formatShortDate } from '../lib/format'
+import type { MaintenanceEvent } from '../lib/dashboard/maintenance-contracts'
+import { maintenanceEffectSentence, maintenanceHeading } from '../lib/dashboard/maintenance-contracts'
 import { SEVERITY_DOT, SEVERITY_TEXT, levelLabel, levelSeverity } from '../lib/dashboard/visuals'
 
 export function ProductionHistoryDayDetail({
@@ -11,6 +13,8 @@ export function ProductionHistoryDayDetail({
   activeYieldValue,
   activeYieldDeviationPercent,
   activeTemperature,
+  activeMaintenance = [],
+  normalVariationPercent = null,
 }: {
   activeDay: AnomalyDailyPoint
   activeSeverity: ReturnType<typeof levelSeverity>
@@ -20,6 +24,9 @@ export function ProductionHistoryDayDetail({
   activeYieldValue: number | null
   activeYieldDeviationPercent: number | null
   activeTemperature: number | null
+  // Manutenções registradas no dia ativo (ADR-107), com o resultado.
+  activeMaintenance?: MaintenanceEvent[]
+  normalVariationPercent?: string | null
 }) {
   return (
     <div
@@ -93,6 +100,17 @@ export function ProductionHistoryDayDetail({
           </strong>
         </span>
       )}
+      {normalVariationPercent != null &&
+        activeMaintenance.map((event) => (
+        <p
+          key={event.id}
+          data-testid="production-history-maintenance-detail"
+          className="basis-full border-t border-[var(--color-border)] pt-2 text-[var(--color-text-primary)]"
+        >
+          <strong className="font-semibold">{maintenanceHeading(event)}:</strong>{' '}
+          {maintenanceEffectSentence(event.effect, normalVariationPercent)}
+        </p>
+      ))}
     </div>
   )
 }
