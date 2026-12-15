@@ -126,10 +126,22 @@ def _days(count: int) -> str:
     return "1 dia" if count == 1 else f"{count} dias"
 
 
-def month_message(today: date, projection: MonthProjection | None, status: str) -> str:
+def month_message(
+    today: date,
+    projection: MonthProjection | None,
+    status: str,
+    *,
+    pvgis_expected_kwh: Decimal | None = None,
+) -> str:
     month = month_name(today.month)
+    pvgis_line = (
+        f"Num ano médio, o PVGIS espera {format_kwh(pvgis_expected_kwh, 0)} em {month}."
+        if pvgis_expected_kwh is not None
+        else None
+    )
     if projection is None:
-        return f"Ainda não há dia completo medido em {month}."
+        first = f"Ainda não há dia completo medido em {month}."
+        return f"{first}\n{pvgis_line}" if pvgis_line else first
     average = projection.total_kwh / projection.days_measured
     lines = [
         f"{month.capitalize()} até ontem: {format_kwh(projection.total_kwh)} "
@@ -163,6 +175,8 @@ def month_message(today: date, projection: MonthProjection | None, status: str) 
         lines.append(
             f"Em {month} de {today.year - 1} foram {format_kwh(projection.last_year_kwh, 0)}."
         )
+    if pvgis_line:
+        lines.append(pvgis_line)
     if projection.forecast_days:
         lines.append(WEATHER_SOURCE)
     return "\n".join(lines)

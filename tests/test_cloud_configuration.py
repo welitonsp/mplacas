@@ -21,7 +21,7 @@ def test_production_configuration_accepts_postgresql_and_operational_key() -> No
     assert settings.safe_summary()["database_backend"] == "postgresql"
     assert settings.safe_summary()["operational_auth_configured"] is True
     # NEPViewer, Open-Meteo (arquivo, previsão e satélite) e Banco Central.
-    assert settings.safe_summary()["external_http_allowed_host_count"] == 5
+    assert settings.safe_summary()["external_http_allowed_host_count"] == 6
     assert settings.climate_satellite_url == "https://satellite-api.open-meteo.com/v1/archive"
 
 

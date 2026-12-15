@@ -50,6 +50,15 @@ from mplacas.maintenance.service import (
 )
 from mplacas.messaging.format import format_date, format_reference_month
 from mplacas.organizations.db_models import OrganizationRecord
+from mplacas.pvgis.messages import COMMAND_HELP as PVGIS_COMMAND_HELP
+from mplacas.pvgis.messages import comparison_message as pvgis_comparison_message
+from mplacas.pvgis.messages import unavailable_message as pvgis_unavailable_message
+from mplacas.pvgis.service import (
+    PvgisFetcher,
+    month_expectation,
+    plant_system,
+    pvgis_comparison,
+)
 from mplacas.soiling.messages import COMMAND_HELP as SOILING_COMMAND_HELP
 from mplacas.soiling.messages import status_message as soiling_status_message
 from mplacas.soiling.service import assess_plant_soiling
@@ -59,6 +68,7 @@ _COMMAND_LIST = (
     "/usina nome — escolhe a usina das próximas faturas\n"
     f"{DAYAHEAD_COMMANDS_HELP}\n"
     f"{SOILING_COMMAND_HELP}\n"
+    f"{PVGIS_COMMAND_HELP}\n"
     f"{MAINTENANCE_COMMANDS_HELP}\n"
     "\n"
     "Para lançar uma fatura, envie o PDF aqui."
@@ -135,12 +145,15 @@ class TelegramBotService:
         *,
         outlook: OutlookFetcher | None = None,
         live_reader: LiveReader | None = None,
+        pvgis: PvgisFetcher | None = None,
     ) -> None:
         self._session = session
         # Previsão do tempo e leitura ao vivo da NEPViewer (ADR-109). Sem elas,
         # /hoje, /amanha e /mes respondem que a previsão não está disponível.
         self._outlook = outlook
         self._live_reader = live_reader
+        # Segunda opinião do PVGIS (ADR-110): /pvgis e a linha do /mes.
+        self._pvgis = pvgis
 
     async def resolve_organization(self, chat_id: int) -> uuid.UUID:
         """Resolve the organization that owns a given Telegram ``chat_id``.
@@ -244,6 +257,8 @@ class TelegramBotService:
         if command == "/sujeira":
             return await self._soiling(organization_id)
 
+        if command == "/pvgis":
+            return await self._pvgis_comparison(organization_id)
         if command in ("/hoje", "/amanha", "/amanhã", "/mes", "/mês"):
             return await self._dayahead(organization_id, command)
 
@@ -332,6 +347,23 @@ class TelegramBotService:
         )
         return soiling_status_message(status)
 
+    async def _pvgis_comparison(self, organization_id: uuid.UUID) -> str:
+        resolved = await self._maintenance_plant(organization_id)
+        if resolved is None:
+            return (
+                "Não sei de qual usina você quer saber. Envie /usina e o nome da usina, "
+                "e depois mande /pvgis de novo."
+            )
+        plant_id, today = resolved
+        comparison, status = await pvgis_comparison(
+            self._session, plant_id=plant_id, today=today, fetcher=self._pvgis
+        )
+        plant = await self._session.get(Plant, plant_id)
+        system = plant_system(plant) if plant is not None else None
+        if comparison is None or system is None:
+            return pvgis_unavailable_message(status)
+        return pvgis_comparison_message(comparison, system, current_month=today.month)
+
     async def _dayahead(self, organization_id: uuid.UUID, command: str) -> str:
         resolved = await self._maintenance_plant(organization_id)
         if resolved is None:
@@ -345,7 +377,10 @@ class TelegramBotService:
             projection, status = await month_projection(
                 self._session, plant_id=plant_id, today=today, fetcher=self._outlook
             )
-            return month_message(today, projection, status)
+            expected = await month_expectation(
+                self._session, plant_id=plant_id, month=today.month, fetcher=self._pvgis
+            )
+            return month_message(today, projection, status, pvgis_expected_kwh=expected)
         day = today if command == "/hoje" else today + timedelta(days=1)
         outlook = await forecast_for(
             self._session,
