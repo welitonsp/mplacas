@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { PlantResource } from '../hooks/usePlantResource'
-import type { DeviceDailyStatus, DeviceDailyStatusResponse } from '../lib/dashboard/device-contracts'
+import type {
+  DeviceDailyStatus,
+  DeviceDailyStatusResponse,
+  InverterComparison,
+} from '../lib/dashboard/device-contracts'
 import { DeviceStatusSection } from './DeviceStatusSection'
 
 function buildDevice(overrides: Partial<DeviceDailyStatus> = {}): DeviceDailyStatus {
@@ -39,6 +43,32 @@ function buildStatus(overrides: Partial<DeviceDailyStatusResponse> = {}): Device
       relative_to_own_median_deviation: 'percent',
     },
     devices: [buildDevice()],
+    inverter_comparison: null,
+    ...overrides,
+  }
+}
+
+function buildComparison(overrides: Partial<InverterComparison> = {}): InverterComparison {
+  return {
+    end_date: '2026-12-14',
+    unavailable_reason: null,
+    reference_device_id: 'ref-device',
+    reference_serial_number: '86c41950',
+    recent_days: 7,
+    baseline_days: 60,
+    change_threshold_points: '12',
+    comparisons: [
+      {
+        device_id: 'weak-device',
+        serial_number: '86c41d70',
+        recent_ratio_percent: '65.9',
+        usual_ratio_percent: '67.5',
+        change_points: '-1.6',
+        change_status: 'STABLE',
+        recent_days_used: 7,
+        unavailable_reason: null,
+      },
+    ],
     ...overrides,
   }
 }
@@ -265,5 +295,106 @@ describe('DeviceStatusSection', () => {
 
     expect(screen.getByRole('status', { name: 'Carregando inversores' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  describe('comparação entre inversores (ADR-106)', () => {
+    it('mostra a razão recente e a de dias de sol parecido, já prontas do backend', () => {
+      render(
+        <DeviceStatusSection
+          resource={buildResource({ data: buildStatus({ inverter_comparison: buildComparison() }) })}
+        />
+      )
+
+      expect(screen.getByText('Um inversor em relação ao outro')).toBeInTheDocument()
+      const row = screen.getByText(/Nos últimos 7 dias, o/).closest('li') as HTMLElement
+      expect(row).toHaveTextContent('Nos últimos 7 dias, o 86c41d70 gerou 66% do 86c41950.')
+      expect(row).toHaveTextContent('Em dias de sol parecido nos 60 dias antes, gerava 68%.')
+      expect(within(row).getByText('Diferença de sempre')).toBeInTheDocument()
+    })
+
+    it('marca quando a diferença aumentou', () => {
+      const comparison = buildComparison()
+      comparison.comparisons[0] = {
+        ...comparison.comparisons[0],
+        recent_ratio_percent: '55.0',
+        usual_ratio_percent: '75.0',
+        change_points: '-20.0',
+        change_status: 'WORSENED',
+      }
+      render(
+        <DeviceStatusSection
+          resource={buildResource({ data: buildStatus({ inverter_comparison: comparison }) })}
+        />
+      )
+
+      expect(screen.getByText('Diferença aumentou')).toBeInTheDocument()
+      expect(screen.getByText(/gerava 75%/)).toBeInTheDocument()
+    })
+
+    it('explica quando ainda faltam dias para comparar', () => {
+      const comparison = buildComparison()
+      comparison.comparisons[0] = {
+        ...comparison.comparisons[0],
+        recent_ratio_percent: null,
+        usual_ratio_percent: null,
+        change_points: null,
+        change_status: 'UNKNOWN',
+        recent_days_used: 2,
+        unavailable_reason: 'INSUFFICIENT_HISTORY',
+      }
+      render(
+        <DeviceStatusSection
+          resource={buildResource({ data: buildStatus({ inverter_comparison: comparison }) })}
+        />
+      )
+
+      expect(
+        screen.getByText(/Ainda não dá para comparar o 86c41d70 com o 86c41950/)
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Diferença de sempre')).not.toBeInTheDocument()
+    })
+
+    it('pede o cadastro da potência quando falta num inversor', () => {
+      render(
+        <DeviceStatusSection
+          resource={buildResource({
+            data: buildStatus({
+              inverter_comparison: buildComparison({
+                unavailable_reason: 'MISSING_DC_CAPACITY',
+                reference_device_id: null,
+                reference_serial_number: null,
+                comparisons: [],
+              }),
+            }),
+          })}
+        />
+      )
+
+      expect(
+        screen.getByText('Para comparar os inversores, falta cadastrar a potência de um deles.')
+      ).toBeInTheDocument()
+    })
+
+    it('não mostra cartão de comparação com um inversor só nem sem o bloco', () => {
+      const { unmount } = render(
+        <DeviceStatusSection
+          resource={buildResource({
+            data: buildStatus({
+              inverter_comparison: buildComparison({
+                unavailable_reason: 'SINGLE_DEVICE',
+                reference_device_id: null,
+                reference_serial_number: null,
+                comparisons: [],
+              }),
+            }),
+          })}
+        />
+      )
+      expect(screen.queryByText('Um inversor em relação ao outro')).not.toBeInTheDocument()
+      unmount()
+
+      render(<DeviceStatusSection resource={buildResource()} />)
+      expect(screen.queryByText('Um inversor em relação ao outro')).not.toBeInTheDocument()
+    })
   })
 })

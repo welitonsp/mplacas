@@ -1,4 +1,10 @@
-import type { DeviceDailyStatus, DeviceDailyStatusResponse } from '../lib/dashboard/device-contracts'
+import type {
+  DeviceDailyStatus,
+  DeviceDailyStatusResponse,
+  InverterChangeStatus,
+  InverterComparison,
+  InverterRatio,
+} from '../lib/dashboard/device-contracts'
 import {
   observationDateUnavailableMessage,
   yieldUnavailableMessage,
@@ -84,12 +90,111 @@ function DeviceStatusList({ status }: { status: DeviceDailyStatusResponse }) {
               <DeviceCard key={device.device_id} device={device} />
             ))}
           </div>
+          {status.inverter_comparison !== null ? (
+            <InverterComparisonCard comparison={status.inverter_comparison} />
+          ) : null}
           <p className="mt-3 text-xs text-gray-500">
-            Cada inversor é comparado só com o histórico dele mesmo — nunca com outro inversor.
+            O rendimento de cada inversor é comparado com o histórico dele mesmo. A comparação
+            entre inversores usa só dias de sol parecido, porque a diferença entre eles muda com o
+            tempo.
           </p>
         </>
       )}
     </>
+  )
+}
+
+// Comparação entre inversores (ADR-106). Tudo vem pronto do backend
+// (`devices/comparison.py`): percentuais com uma casa e a decisão
+// `change_status`. Aqui só se escolhe o texto e arredonda para exibir.
+function percentText(value: string | null): string | null {
+  const numeric = toNumber(value)
+  return numeric === null ? null : `${formatNumber(numeric, 0)}%`
+}
+
+const CHANGE_META: Record<InverterChangeStatus, { severity: Severity; label: string }> = {
+  STABLE: { severity: 'success', label: 'Diferença de sempre' },
+  WORSENED: { severity: 'danger', label: 'Diferença aumentou' },
+  IMPROVED: { severity: 'success', label: 'Diferença diminuiu' },
+  UNKNOWN: { severity: 'neutral', label: 'Sem comparação' },
+}
+
+function unavailableComparisonText(reason: string | null): string {
+  switch (reason) {
+    case 'MISSING_DC_CAPACITY':
+      return 'Para comparar os inversores, falta cadastrar a potência de um deles.'
+    case 'INSUFFICIENT_HISTORY':
+      return 'Ainda não há dias com leitura suficientes para comparar os inversores.'
+    default:
+      return 'Não foi possível comparar os inversores agora.'
+  }
+}
+
+function InverterComparisonCard({ comparison }: { comparison: InverterComparison }) {
+  // Com um inversor só não há o que comparar: a seção não ganha um cartão vazio.
+  if (comparison.unavailable_reason === 'SINGLE_DEVICE') return null
+  const reference = comparison.reference_serial_number
+
+  return (
+    <Card className="mt-3">
+      <p className="text-xs font-medium text-gray-500">Um inversor em relação ao outro</p>
+      {comparison.unavailable_reason !== null || reference === null ? (
+        <p className="mt-2 text-sm text-gray-600">
+          {unavailableComparisonText(comparison.unavailable_reason)}
+        </p>
+      ) : (
+        <ul className="mt-2 space-y-3">
+          {comparison.comparisons.map((item) => (
+            <InverterRatioRow
+              key={item.device_id}
+              item={item}
+              reference={reference}
+              recentDays={comparison.recent_days}
+              baselineDays={comparison.baseline_days}
+            />
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+function InverterRatioRow({
+  item,
+  reference,
+  recentDays,
+  baselineDays,
+}: {
+  item: InverterRatio
+  reference: string
+  recentDays: number
+  baselineDays: number
+}) {
+  const recent = percentText(item.recent_ratio_percent)
+  const usual = percentText(item.usual_ratio_percent)
+  if (recent === null || usual === null || item.change_status === 'UNKNOWN') {
+    return (
+      <li className="text-sm text-gray-600">
+        Ainda não dá para comparar o {item.serial_number} com o {reference}: faltam dias com
+        leitura dos dois.
+      </li>
+    )
+  }
+  const meta = CHANGE_META[item.change_status]
+  return (
+    <li>
+      <p className="text-sm text-gray-900">
+        Nos últimos {recentDays} dias, o <span className="font-semibold">{item.serial_number}</span>{' '}
+        gerou <span className="font-semibold tabular-nums">{recent}</span> do {reference}.
+      </p>
+      <p className="mt-1 text-xs leading-5 text-gray-600">
+        Em dias de sol parecido nos {baselineDays} dias antes, gerava {usual}.
+      </p>
+      <div className="mt-2 flex items-center gap-2">
+        <StatusIcon tone={meta.severity} />
+        <span className={`text-sm font-semibold ${SEVERITY_TEXT[meta.severity]}`}>{meta.label}</span>
+      </div>
+    </li>
   )
 }
 

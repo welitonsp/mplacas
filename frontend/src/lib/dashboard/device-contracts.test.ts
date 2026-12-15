@@ -297,3 +297,60 @@ describe('observationDateUnavailableMessage', () => {
     )
   })
 })
+
+describe('parseDeviceDailyStatus — inverter_comparison (ADR-106)', () => {
+  const comparisonPayload = {
+    end_date: '2026-12-14',
+    unavailable_reason: null,
+    reference_device_id: 'ref-device',
+    reference_serial_number: '86c41950',
+    recent_days: 7,
+    baseline_days: 60,
+    change_threshold_points: '12',
+    comparisons: [
+      {
+        device_id: 'weak-device',
+        serial_number: '86c41d70',
+        recent_ratio_percent: '65.9',
+        usual_ratio_percent: '67.5',
+        change_points: '-1.6',
+        change_status: 'STABLE',
+        recent_days_used: 7,
+        unavailable_reason: null,
+      },
+    ],
+  }
+
+  it('lê o bloco de comparação sem recalcular nada', () => {
+    const result = parseDeviceDailyStatus(
+      buildEnvelopePayload({ inverter_comparison: comparisonPayload })
+    )
+
+    expect(result.inverter_comparison).toEqual(comparisonPayload)
+  })
+
+  it('aceita backend sem o bloco (versão anterior) como null', () => {
+    expect(parseDeviceDailyStatus(buildEnvelopePayload()).inverter_comparison).toBeNull()
+  })
+
+  it('status desconhecido vira UNKNOWN, nunca estável', () => {
+    const result = parseDeviceDailyStatus(
+      buildEnvelopePayload({
+        inverter_comparison: {
+          ...comparisonPayload,
+          comparisons: [{ ...comparisonPayload.comparisons[0], change_status: 'NOVO' }],
+        },
+      })
+    )
+
+    expect(result.inverter_comparison?.comparisons[0].change_status).toBe('UNKNOWN')
+  })
+
+  it('rejeita bloco malformado', () => {
+    expect(() =>
+      parseDeviceDailyStatus(
+        buildEnvelopePayload({ inverter_comparison: { ...comparisonPayload, comparisons: 'x' } })
+      )
+    ).toThrow('inverter_comparison.comparisons')
+  })
+})

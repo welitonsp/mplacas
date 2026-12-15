@@ -67,8 +67,8 @@ export interface DeviceDailyStatus {
   // `SpecificYieldCard`. Mantido no contrato por completude do payload.
   rendimento: string | null
   rendimento_median: string | null
-  // Razão contra a PRÓPRIA mediana histórica deste device — nunca comparado
-  // entre devices (ADR-074, Restrição 2).
+  // Razão contra a PRÓPRIA mediana histórica deste device. A comparação
+  // entre inversores (ADR-106) vem à parte, em `inverter_comparison`.
   relative_to_own_median: string | null
   // Desvio percentual pronto, `(relative_to_own_median − 1) × 100` — já
   // calculado pelo backend (`devices/metrics.py::assess_devices`), nunca
@@ -92,6 +92,44 @@ export interface DeviceDailyStatusUnits {
   relative_to_own_median_deviation: string
 }
 
+// Comparação entre os inversores da usina (ADR-106): quanto cada um gerou em
+// relação ao de referência (o de maior produção por kWp) nos últimos dias, e
+// quanto costumava gerar em dias de sol parecido. Percentuais e a decisão
+// (`change_status`) já vêm prontos do backend (`devices/comparison.py`);
+// este arquivo não soma, divide nem compara nada.
+export type InverterChangeStatus = 'STABLE' | 'WORSENED' | 'IMPROVED' | 'UNKNOWN'
+
+const INVERTER_CHANGE_STATUSES: ReadonlySet<string> = new Set([
+  'STABLE',
+  'WORSENED',
+  'IMPROVED',
+  'UNKNOWN',
+])
+
+export interface InverterRatio {
+  device_id: string
+  serial_number: string
+  recent_ratio_percent: string | null
+  usual_ratio_percent: string | null
+  change_points: string | null
+  change_status: InverterChangeStatus
+  recent_days_used: number
+  unavailable_reason: string | null
+}
+
+export interface InverterComparison {
+  end_date: string
+  // `SINGLE_DEVICE`, `MISSING_DC_CAPACITY`, `INSUFFICIENT_HISTORY` ou outro
+  // motivo futuro; `null` quando a comparação existe.
+  unavailable_reason: string | null
+  reference_device_id: string | null
+  reference_serial_number: string | null
+  recent_days: number
+  baseline_days: number
+  change_threshold_points: string
+  comparisons: InverterRatio[]
+}
+
 export interface DeviceDailyStatusResponse {
   plant_id: string
   // Dia mais recente com qualquer `DailyEnergy` da usina — `null` quando a
@@ -106,6 +144,9 @@ export interface DeviceDailyStatusResponse {
   device_normal_threshold: string
   units: DeviceDailyStatusUnits
   devices: DeviceDailyStatus[]
+  // `null` quando o backend ainda não manda o bloco (versão anterior ao
+  // ADR-106) — a tela simplesmente não mostra a comparação.
+  inverter_comparison: InverterComparison | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -213,6 +254,50 @@ function parseDeviceStatus(value: unknown): DeviceDailyStatus {
   }
 }
 
+// Um status desconhecido vira `UNKNOWN` (nunca "estável"): um backend mais
+// novo pode criar outro estado sem quebrar a tela, e ela não afirma nada.
+function inverterChangeStatus(value: unknown): InverterChangeStatus {
+  if (typeof value === 'string' && INVERTER_CHANGE_STATUSES.has(value)) {
+    return value as InverterChangeStatus
+  }
+  return 'UNKNOWN'
+}
+
+function parseInverterRatio(value: unknown): InverterRatio {
+  if (!isRecord(value)) {
+    throw new Error('Resposta inválida da API: inverter_comparison.comparisons[]')
+  }
+  return {
+    device_id: requireString(value, 'device_id'),
+    serial_number: requireString(value, 'serial_number'),
+    recent_ratio_percent: nullableString(value, 'recent_ratio_percent'),
+    usual_ratio_percent: nullableString(value, 'usual_ratio_percent'),
+    change_points: nullableString(value, 'change_points'),
+    change_status: inverterChangeStatus(value.change_status),
+    recent_days_used: numberValue(value, 'recent_days_used'),
+    unavailable_reason: nullableString(value, 'unavailable_reason'),
+  }
+}
+
+function parseInverterComparison(value: unknown): InverterComparison | null {
+  if (value === null || value === undefined) return null
+  if (!isRecord(value)) throw new Error('Resposta inválida da API: inverter_comparison')
+  const comparisons = value.comparisons
+  if (!Array.isArray(comparisons)) {
+    throw new Error('Resposta inválida da API: inverter_comparison.comparisons')
+  }
+  return {
+    end_date: requireString(value, 'end_date'),
+    unavailable_reason: nullableString(value, 'unavailable_reason'),
+    reference_device_id: nullableString(value, 'reference_device_id'),
+    reference_serial_number: nullableString(value, 'reference_serial_number'),
+    recent_days: numberValue(value, 'recent_days'),
+    baseline_days: numberValue(value, 'baseline_days'),
+    change_threshold_points: requireString(value, 'change_threshold_points'),
+    comparisons: comparisons.map(parseInverterRatio),
+  }
+}
+
 export function parseDeviceDailyStatus(payload: unknown): DeviceDailyStatusResponse {
   if (!isRecord(payload)) throw new Error('Resposta inválida da API.')
   const devices = payload.devices
@@ -232,6 +317,7 @@ export function parseDeviceDailyStatus(payload: unknown): DeviceDailyStatusRespo
     device_normal_threshold: requireString(payload, 'device_normal_threshold'),
     units: parseUnits(payload.units),
     devices: devices.map(parseDeviceStatus),
+    inverter_comparison: parseInverterComparison(payload.inverter_comparison),
   }
 }
 
