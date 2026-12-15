@@ -59,6 +59,14 @@ from mplacas.pvgis.service import (
     plant_system,
     pvgis_comparison,
 )
+from mplacas.recap.messages import (
+    RECORDS_COMMAND_HELP,
+    WEEK_COMMAND_HELP,
+    no_data_message,
+    records_message,
+    weekly_message,
+)
+from mplacas.recap.service import build_records, build_weekly_recap, last_closed_week_end
 from mplacas.soiling.messages import COMMAND_HELP as SOILING_COMMAND_HELP
 from mplacas.soiling.messages import status_message as soiling_status_message
 from mplacas.soiling.service import assess_plant_soiling
@@ -69,6 +77,8 @@ _COMMAND_LIST = (
     f"{DAYAHEAD_COMMANDS_HELP}\n"
     f"{SOILING_COMMAND_HELP}\n"
     f"{PVGIS_COMMAND_HELP}\n"
+    f"{WEEK_COMMAND_HELP}\n"
+    f"{RECORDS_COMMAND_HELP}\n"
     f"{MAINTENANCE_COMMANDS_HELP}\n"
     "\n"
     "Para lançar uma fatura, envie o PDF aqui."
@@ -259,6 +269,8 @@ class TelegramBotService:
 
         if command == "/pvgis":
             return await self._pvgis_comparison(organization_id)
+        if command in ("/semana", "/recordes"):
+            return await self._recap(organization_id, command)
         if command in ("/hoje", "/amanha", "/amanhã", "/mes", "/mês"):
             return await self._dayahead(organization_id, command)
 
@@ -363,6 +375,25 @@ class TelegramBotService:
         if comparison is None or system is None:
             return pvgis_unavailable_message(status)
         return pvgis_comparison_message(comparison, system, current_month=today.month)
+
+    async def _recap(self, organization_id: uuid.UUID, command: str) -> str:
+        """Resumo da última semana fechada ou os recordes da usina (ADR-111)."""
+        resolved = await self._maintenance_plant(organization_id)
+        if resolved is None:
+            return (
+                "Não sei de qual usina você quer saber. Envie /usina e o nome da usina, "
+                f"e depois mande {command} de novo."
+            )
+        plant_id, today = resolved
+        if command == "/recordes":
+            records = await build_records(
+                self._session, plant_id=plant_id, end=today - timedelta(days=1)
+            )
+            return records_message(records)
+        recap = await build_weekly_recap(
+            self._session, plant_id=plant_id, week_end=last_closed_week_end(today)
+        )
+        return weekly_message(recap) if recap is not None else no_data_message()
 
     async def _dayahead(self, organization_id: uuid.UUID, command: str) -> str:
         resolved = await self._maintenance_plant(organization_id)

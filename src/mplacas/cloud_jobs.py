@@ -54,6 +54,8 @@ from mplacas.retention.timeseries_service import (
     TimeSeriesRetentionService,
 )
 from mplacas.dayahead.service import outlook_fetcher
+from mplacas.pvgis.service import pvgis_fetcher
+from mplacas.recap.service import send_period_recaps
 from mplacas.reports.daily_digest import send_daily_digest
 from mplacas.observability.context import (
     bind_correlation_context,
@@ -451,6 +453,8 @@ async def run_daily_digest(
         send_daily_digest=send_daily_digest,
         logger=logger,
         outlook_fetcher=outlook_fetcher,
+        send_period_recaps=send_period_recaps,
+        pvgis_fetcher=pvgis_fetcher,
     )
 
 

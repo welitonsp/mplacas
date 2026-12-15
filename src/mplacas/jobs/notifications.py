@@ -31,6 +31,8 @@ async def run_daily_digest(
     send_daily_digest: Callable[..., Awaitable[Any]],
     logger: logging.Logger,
     outlook_fetcher: Callable[[], Any] | None = None,
+    send_period_recaps: Callable[..., Awaitable[Any]] | None = None,
+    pvgis_fetcher: Callable[[], Any] | None = None,
 ) -> None:
     settings = get_settings()
     plant_name = settings.cloud_job_plant_name
@@ -80,12 +82,32 @@ async def run_daily_digest(
             # linha some e o resumo sai igual.
             outlook=outlook_fetcher() if outlook_fetcher is not None else None,
         )
+        # Resumo semanal (segunda) e mensal (dia 1), ADR-111. Uma falha aqui
+        # não derruba o resumo diário, que já saiu; o log público leva só o
+        # tipo do erro, nunca números de produção.
+        weekly_sent = monthly_sent = False
+        if send_period_recaps is not None:
+            try:
+                weekly_sent, monthly_sent = await send_period_recaps(
+                    session,
+                    plant_id=plant_id,
+                    target_date=resolved_date,
+                    provider=provider,
+                    pvgis=pvgis_fetcher() if pvgis_fetcher is not None else None,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "cloud_job_period_recap_failed",
+                    extra={"plant_id": str(plant_id), "error_type": type(exc).__name__},
+                )
     logger.info(
         "cloud_job_daily_digest_completed",
         extra={
             "plant_id": str(plant_id),
             "target_date": resolved_date.isoformat(),
             "sent": sent,
+            "weekly_recap_sent": weekly_sent,
+            "monthly_recap_sent": monthly_sent,
         },
     )
 
