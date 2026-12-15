@@ -226,3 +226,9 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Migração aditiva `20261214_0060` (tabela `device_dc_capacity_changes`, RLS por inversor) aplicada em produção pelo workflow `migrate` (execução 49362751707, "Alembic upgrade head" com sucesso), antes do deploy. Nada apagado ou reescrito; sem preenchimento do passado.
 - Deploy no Render `dep-dcg3fsfavr4c73afg7o0` no ar às 18h40 UTC, sem erros nem avisos nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `38853d9` para `227e2ad`.
+
+## Deploy após #427 (15/12/2026, 21h45)
+
+- Dono aprovou os exemplos de antes e depois em 14/12/2026 ("Aprovar e publicar"). #427 (padrão único das mensagens do Telegram) mesclado como `0e1df63`, com CI verde. Sem DDL.
+- Deploy no Render `dep-dcg8r1bl550s73e8ngtg` no ar às 00h45 UTC; "Application startup complete" às 00h45min42s UTC, sem erros nos logs. Leva também os PRs #416 a #425, que eram só de frontend, CI ou documentação.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `227e2ad` para `0e1df63`.
