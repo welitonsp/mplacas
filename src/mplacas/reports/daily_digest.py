@@ -28,6 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mplacas.alerts.telegram import TelegramAlertProvider
 from mplacas.billing.read_repository import ConfirmedBillReadRepository
 from mplacas.climate.db_models import DailyClimateObservationRecord
+from mplacas.dayahead.estimate import DayForecast
+from mplacas.dayahead.messages import digest_line as forecast_digest_line
+from mplacas.dayahead.service import OutlookFetcher, forecast_for
 from mplacas.data_quality import is_nonnegative_finite
 from mplacas.db.models import DailyEnergy, Device, Plant
 from mplacas.db.quality import usable_energy_predicates
@@ -105,6 +108,9 @@ class DailyDigestMetrics:
     #: Estimativa de sujeira (ADR-108). A linha só aparece nos marcos de
     #: dias sem chuva forte (30, 60, 90…), para não repetir todo dia.
     soiling: SoilingStatus | None = None
+    #: Previsão de produção para o dia em que o resumo chega (ADR-109).
+    #: Sem previsão do tempo, a linha some.
+    today_forecast: DayForecast | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +127,7 @@ async def gather_daily_digest_metrics(
     plant_id: uuid.UUID,
     target_date: date,
     expected_daily_production_kwh: Decimal | None,
+    outlook: OutlookFetcher | None = None,
 ) -> DailyDigestMetrics:
     """Load everything needed to render the digest for `target_date`.
 
@@ -186,6 +193,19 @@ async def gather_daily_digest_metrics(
     soiling = await assess_plant_soiling(
         session, plant_id=plant_id, last_complete_day=target_date
     )
+    today_forecast = None
+    if outlook is not None:
+        # O resumo de um dia chega na manhã seguinte: a previsão é desse dia.
+        arrival = target_date + timedelta(days=1)
+        result = await forecast_for(
+            session,
+            plant_id=plant_id,
+            day=arrival,
+            today=arrival,
+            last_complete_day=target_date,
+            fetcher=outlook,
+        )
+        today_forecast = result.forecast
 
     return DailyDigestMetrics(
         plant_id=plant_id,
@@ -205,6 +225,7 @@ async def gather_daily_digest_metrics(
         inverter_comparison_week_before=week_before,
         maintenance_results=tuple(maintenance_results),
         soiling=soiling,
+        today_forecast=today_forecast,
     )
 
 
@@ -364,7 +385,14 @@ def render_daily_digest(metrics: DailyDigestMetrics) -> DailyDigestContent:
     )
     soiling_line = soiling_digest_line(metrics.soiling) if metrics.soiling is not None else None
     soiling = (soiling_line,) if soiling_line else ()
-    extra_blocks = tuple(block for block in (maintenance, soiling, tuple(totals)) if block)
+    forecast = (
+        (forecast_digest_line(metrics.today_forecast),)
+        if metrics.today_forecast is not None
+        else ()
+    )
+    extra_blocks = tuple(
+        block for block in (maintenance, soiling, forecast, tuple(totals)) if block
+    )
 
     notification = Notification(
         tone=tone,
@@ -388,6 +416,7 @@ async def send_daily_digest(
     target_date: date,
     expected_daily_production_kwh: Decimal | None,
     provider: TelegramAlertProvider,
+    outlook: OutlookFetcher | None = None,
 ) -> bool:
     """Build and send the daily digest. Returns False (no-op) when there is no data yet."""
     try:
@@ -396,6 +425,7 @@ async def send_daily_digest(
             plant_id=plant_id,
             target_date=target_date,
             expected_daily_production_kwh=expected_daily_production_kwh,
+            outlook=outlook,
         )
     except DailyDigestDataNotFoundError:
         logger.info(

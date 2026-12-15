@@ -30,6 +30,7 @@ async def run_daily_digest(
     set_platform_context: Callable[[AsyncSession], Awaitable[None]],
     send_daily_digest: Callable[..., Awaitable[Any]],
     logger: logging.Logger,
+    outlook_fetcher: Callable[[], Any] | None = None,
 ) -> None:
     settings = get_settings()
     plant_name = settings.cloud_job_plant_name
@@ -75,6 +76,9 @@ async def run_daily_digest(
             target_date=resolved_date,
             expected_daily_production_kwh=expected_daily,
             provider=provider,
+            # Previsão de produção do dia que começa (ADR-109); sem ela, a
+            # linha some e o resumo sai igual.
+            outlook=outlook_fetcher() if outlook_fetcher is not None else None,
         )
     logger.info(
         "cloud_job_daily_digest_completed",

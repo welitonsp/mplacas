@@ -25,6 +25,14 @@ from mplacas.billing.models import UtilityBill
 from mplacas.billing.repository import UtilityBillRepository
 from mplacas.core.plant_time import plant_local_today
 from mplacas.core.tenancy import _infer_single_plant_for_organization_in_session
+from mplacas.dayahead.messages import COMMANDS_HELP as DAYAHEAD_COMMANDS_HELP
+from mplacas.dayahead.messages import month_message, today_message, tomorrow_message
+from mplacas.dayahead.service import (
+    LiveReader,
+    OutlookFetcher,
+    forecast_for,
+    month_projection,
+)
 from mplacas.db.models import Plant
 from mplacas.maintenance.messages import COMMANDS_HELP as MAINTENANCE_COMMANDS_HELP
 from mplacas.maintenance.messages import list_message, recorded_message
@@ -49,6 +57,7 @@ from mplacas.soiling.service import assess_plant_soiling
 _COMMAND_LIST = (
     "/usinas — lista as usinas da sua conta\n"
     "/usina nome — escolhe a usina das próximas faturas\n"
+    f"{DAYAHEAD_COMMANDS_HELP}\n"
     f"{SOILING_COMMAND_HELP}\n"
     f"{MAINTENANCE_COMMANDS_HELP}\n"
     "\n"
@@ -120,8 +129,18 @@ def format_plant_list_message(
 
 
 class TelegramBotService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        outlook: OutlookFetcher | None = None,
+        live_reader: LiveReader | None = None,
+    ) -> None:
         self._session = session
+        # Previsão do tempo e leitura ao vivo da NEPViewer (ADR-109). Sem elas,
+        # /hoje, /amanha e /mes respondem que a previsão não está disponível.
+        self._outlook = outlook
+        self._live_reader = live_reader
 
     async def resolve_organization(self, chat_id: int) -> uuid.UUID:
         """Resolve the organization that owns a given Telegram ``chat_id``.
@@ -225,6 +244,9 @@ class TelegramBotService:
         if command == "/sujeira":
             return await self._soiling(organization_id)
 
+        if command in ("/hoje", "/amanha", "/amanhã", "/mes", "/mês"):
+            return await self._dayahead(organization_id, command)
+
         return COMMAND_HELP_MESSAGE
 
     async def _maintenance_plant(self, organization_id: uuid.UUID) -> tuple[uuid.UUID, date] | None:
@@ -309,6 +331,38 @@ class TelegramBotService:
             today=today,
         )
         return soiling_status_message(status)
+
+    async def _dayahead(self, organization_id: uuid.UUID, command: str) -> str:
+        resolved = await self._maintenance_plant(organization_id)
+        if resolved is None:
+            return (
+                "Não sei de qual usina você quer saber. Envie /usina e o nome da usina, "
+                f"e depois mande {command} de novo."
+            )
+        plant_id, today = resolved
+        yesterday = today - timedelta(days=1)
+        if command in ("/mes", "/mês"):
+            projection, status = await month_projection(
+                self._session, plant_id=plant_id, today=today, fetcher=self._outlook
+            )
+            return month_message(today, projection, status)
+        day = today if command == "/hoje" else today + timedelta(days=1)
+        outlook = await forecast_for(
+            self._session,
+            plant_id=plant_id,
+            day=day,
+            today=today,
+            last_complete_day=yesterday,
+            fetcher=self._outlook,
+        )
+        if command != "/hoje":
+            return tomorrow_message(day, outlook)
+        live = (
+            await self._live_reader(self._session, plant_id)
+            if self._live_reader is not None
+            else None
+        )
+        return today_message(today, live, outlook)
 
     async def find_plants_by_name(
         self, organization_id: uuid.UUID, name: str
