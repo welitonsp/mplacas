@@ -15,22 +15,52 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import date, timedelta
 
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.billing.models import UtilityBill
 from mplacas.billing.repository import UtilityBillRepository
+from mplacas.core.plant_time import plant_local_today
 from mplacas.core.tenancy import _infer_single_plant_for_organization_in_session
 from mplacas.db.models import Plant
-from mplacas.messaging.format import format_reference_month
+from mplacas.maintenance.messages import COMMANDS_HELP as MAINTENANCE_COMMANDS_HELP
+from mplacas.maintenance.messages import list_message, recorded_message
+from mplacas.maintenance.service import (
+    KIND_CLEANING,
+    KIND_LABELS,
+    KIND_OTHER,
+    KIND_TECHNICIAN_VISIT,
+    SOURCE_TELEGRAM,
+    InvalidMaintenanceDateError,
+    delete_latest_maintenance,
+    list_maintenance,
+    record_maintenance,
+    split_date_and_note,
+)
+from mplacas.messaging.format import format_date, format_reference_month
 from mplacas.organizations.db_models import OrganizationRecord
 
 _COMMAND_LIST = (
     "/usinas — lista as usinas da sua conta\n"
     "/usina nome — escolhe a usina das próximas faturas\n"
+    f"{MAINTENANCE_COMMANDS_HELP}\n"
     "\n"
     "Para lançar uma fatura, envie o PDF aqui."
+)
+
+_MAINTENANCE_KINDS = {
+    "/limpeza": KIND_CLEANING,
+    "/visita": KIND_TECHNICIAN_VISIT,
+    "/manutencao": KIND_OTHER,
+    "/manutenção": KIND_OTHER,
+}
+_MAINTENANCE_LIST_COMMANDS = ("/manutencoes", "/manutenções")
+_PLANT_NOT_CHOSEN_MESSAGE = (
+    "Não sei de qual usina é essa manutenção. Envie /usina e o nome da usina, "
+    "e depois mande o comando de novo."
 )
 
 COMMAND_HELP_MESSAGE = f"Não reconheci esse comando.\n\n{_COMMAND_LIST}"
@@ -177,7 +207,85 @@ class TelegramBotService:
         if command == "/usina":
             return await self._switch_default_plant(organization_id, argument)
 
+        if command in _MAINTENANCE_KINDS:
+            return await self._record_maintenance(
+                organization_id, _MAINTENANCE_KINDS[command], argument
+            )
+
+        if command in _MAINTENANCE_LIST_COMMANDS:
+            return await self._list_maintenance(organization_id)
+
+        if command == "/desfazer":
+            return await self._undo_maintenance(organization_id)
+
         return COMMAND_HELP_MESSAGE
+
+    async def _maintenance_plant(self, organization_id: uuid.UUID) -> tuple[uuid.UUID, date] | None:
+        """A usina ativa e o dia de hoje no fuso dela; ``None`` se não há uma só."""
+        try:
+            plant_id = await self.resolve_bill_plant(organization_id)
+        except HTTPException:
+            return None
+        plant = await self._session.get(Plant, plant_id)
+        today = plant_local_today(plant.timezone if plant is not None else None)
+        return plant_id, today
+
+    async def _record_maintenance(
+        self, organization_id: uuid.UUID, kind: str, argument: str
+    ) -> str:
+        resolved = await self._maintenance_plant(organization_id)
+        if resolved is None:
+            return _PLANT_NOT_CHOSEN_MESSAGE
+        plant_id, today = resolved
+        try:
+            occurred_on, note = split_date_and_note(argument, today=today)
+        except InvalidMaintenanceDateError:
+            return (
+                "Não entendi a data. Use dia/mês, como 10/12, ou dia/mês/ano, como "
+                "10/12/2025. A data não pode ser depois de hoje."
+            )
+        event = await record_maintenance(
+            self._session,
+            plant_id=plant_id,
+            occurred_on=occurred_on,
+            kind=kind,
+            note=note,
+            source=SOURCE_TELEGRAM,
+        )
+        entries = await list_maintenance(
+            self._session,
+            plant_id=plant_id,
+            last_complete_day=today - timedelta(days=1),
+            occurred_on=occurred_on,
+        )
+        entry = next((item for item in entries if item.id == event.id), None)
+        if entry is None:  # pragma: no cover - acabou de ser gravada na mesma sessão
+            return f"{KIND_LABELS[kind]} de {format_date(occurred_on)} registrada."
+        return recorded_message(entry)
+
+    async def _list_maintenance(self, organization_id: uuid.UUID) -> str:
+        resolved = await self._maintenance_plant(organization_id)
+        if resolved is None:
+            return _PLANT_NOT_CHOSEN_MESSAGE
+        plant_id, today = resolved
+        entries = await list_maintenance(
+            self._session,
+            plant_id=plant_id,
+            last_complete_day=today - timedelta(days=1),
+            limit=5,
+        )
+        return list_message(entries)
+
+    async def _undo_maintenance(self, organization_id: uuid.UUID) -> str:
+        resolved = await self._maintenance_plant(organization_id)
+        if resolved is None:
+            return _PLANT_NOT_CHOSEN_MESSAGE
+        plant_id, _today = resolved
+        removed = await delete_latest_maintenance(self._session, plant_id=plant_id)
+        if removed is None:
+            return "Não há manutenção registrada para apagar."
+        label = KIND_LABELS.get(removed.kind, "Manutenção").lower()
+        return f"Apaguei a {label} de {format_date(removed.occurred_on)}."
 
     async def find_plants_by_name(
         self, organization_id: uuid.UUID, name: str

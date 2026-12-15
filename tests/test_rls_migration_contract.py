@@ -40,6 +40,10 @@ LATER_RLS_MIGRATIONS = {
     / "migrations"
     / "versions"
     / "20261214_0060_device_dc_capacity_changes.py",
+    "maintenance_events": ROOT
+    / "migrations"
+    / "versions"
+    / "20261215_0061_maintenance_events.py",
     "next_bill_forecast_snapshots": ROOT
     / "migrations"
     / "versions"

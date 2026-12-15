@@ -40,6 +40,9 @@ from mplacas.devices.comparison import (
     InverterComparison,
     gather_inverter_comparison,
 )
+from mplacas.maintenance.effect import AFTER_DAYS as MAINTENANCE_AFTER_DAYS
+from mplacas.maintenance.messages import effect_sentence, entry_heading
+from mplacas.maintenance.service import MaintenanceEntry, list_maintenance
 from mplacas.messaging.format import (
     Notification,
     Tone,
@@ -93,6 +96,9 @@ class DailyDigestMetrics:
     #: mudança é nova (pede atenção) ou já vinha da semana anterior (só
     #: informa), para o resumo não repetir o mesmo aviso por dois meses.
     inverter_comparison_week_before: InverterComparison | None = None
+    #: Manutenções cuja semana depois terminou neste dia (ADR-107): o resumo
+    #: conta o antes e depois uma vez, no dia em que o resultado fica pronto.
+    maintenance_results: tuple[MaintenanceEntry, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +171,13 @@ async def gather_daily_digest_metrics(
             session, plant_id=plant_id, end_date=target_date - timedelta(days=RECENT_DAYS)
         )
 
+    maintenance_results = await list_maintenance(
+        session,
+        plant_id=plant_id,
+        last_complete_day=target_date,
+        occurred_on=target_date - timedelta(days=MAINTENANCE_AFTER_DAYS),
+    )
+
     return DailyDigestMetrics(
         plant_id=plant_id,
         target_date=target_date,
@@ -181,6 +194,7 @@ async def gather_daily_digest_metrics(
         credit_reference_month=credit_reference_month,
         inverter_comparison=inverter_comparison,
         inverter_comparison_week_before=week_before,
+        maintenance_results=tuple(maintenance_results),
     )
 
 
@@ -334,12 +348,18 @@ def render_daily_digest(metrics: DailyDigestMetrics) -> DailyDigestContent:
             line += f" (conta de {format_reference_month(metrics.credit_reference_month)})"
         totals.append(line + ".")
 
+    maintenance = tuple(
+        f"{entry_heading(entry)}: {effect_sentence(entry.effect)}"
+        for entry in metrics.maintenance_results
+    )
+    extra_blocks = tuple(block for block in (maintenance, tuple(totals)) if block)
+
     notification = Notification(
         tone=tone,
         title=title,
         context=context,
         facts=tuple(facts),
-        extra_blocks=(tuple(totals),) if totals else (),
+        extra_blocks=extra_blocks,
         next_step=_next_step(attention=attention, new_inverter_drops=new_inverter_drops),
         button_label="Abrir painel",
         button_url=DASHBOARD_URL,

@@ -284,7 +284,13 @@ def test_unknown_command_responds_with_help_text_not_http_error(commands_setup) 
     assert stub_client.sent[0][1] == (
         "Não reconheci esse comando.\n\n"
         "/usinas — lista as usinas da sua conta\n"
-        "/usina nome — escolhe a usina das próximas faturas\n\n"
+        "/usina nome — escolhe a usina das próximas faturas\n"
+        "/limpeza — registra uma limpeza das placas\n"
+        "/visita — registra uma visita técnica\n"
+        "/manutencao — registra outra manutenção\n"
+        "/manutencoes — mostra as últimas e o efeito de cada uma\n"
+        "/desfazer — apaga a última manutenção registrada\n"
+        "Sem data vale hoje. Exemplo: /limpeza 10/12 lavou só com água\n\n"
         "Para lançar uma fatura, envie o PDF aqui."
     )
 
@@ -300,7 +306,13 @@ def test_start_and_help_commands_answer_with_welcome(commands_setup, command) ->
     assert stub_client.sent[0][1] == (
         "Olá! Por aqui chegam o resumo diário e os avisos da sua usina.\n\n"
         "/usinas — lista as usinas da sua conta\n"
-        "/usina nome — escolhe a usina das próximas faturas\n\n"
+        "/usina nome — escolhe a usina das próximas faturas\n"
+        "/limpeza — registra uma limpeza das placas\n"
+        "/visita — registra uma visita técnica\n"
+        "/manutencao — registra outra manutenção\n"
+        "/manutencoes — mostra as últimas e o efeito de cada uma\n"
+        "/desfazer — apaga a última manutenção registrada\n"
+        "Sem data vale hoje. Exemplo: /limpeza 10/12 lavou só com água\n\n"
         "Para lançar uma fatura, envie o PDF aqui."
     )
 
