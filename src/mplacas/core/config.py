@@ -48,8 +48,12 @@ class Settings(BaseSettings):
     )
     external_http_allowed_hosts: str = (
         "api.nepviewer.net,archive-api.open-meteo.com,api.bcb.gov.br,api.open-meteo.com,"
-        "satellite-api.open-meteo.com"
+        "satellite-api.open-meteo.com,re.jrc.ec.europa.eu"
     )
+    # Segunda opinião do PVGIS (item 7 das melhorias, ADR-110): produção
+    # esperada por mês pela localização, inclinação, orientação e relevo.
+    # Gratuito, sem chave. Fora da lista acima, /pvgis responde indisponível.
+    pvgis_base_url: str = "https://re.jrc.ec.europa.eu/api/v5_3/PVcalc"
     # Previsão do tempo de 16 dias do Open-Meteo para a previsão da próxima
     # fatura (INT-014, ADR-104). Conferida contra a lista acima em tempo de
     # execução: sem o host liberado, a previsão usa só o normal do período.

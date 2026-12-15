@@ -17,6 +17,7 @@ from fastapi import APIRouter, Header, HTTPException, status
 from mplacas.billing.parser import BillParseError, parse_equatorial_bill_text
 from mplacas.core.config import get_settings
 from mplacas.dayahead.service import outlook_fetcher, read_live_today
+from mplacas.pvgis.service import pvgis_fetcher
 from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_platform_context, set_tenant_context
 from mplacas.telegram.bot_service import (
@@ -132,7 +133,10 @@ async def telegram_webhook(
         async with SessionFactory() as session:
             await set_tenant_context(session, organization_id)
             reply_text = await TelegramBotService(
-                session, outlook=outlook_fetcher(), live_reader=read_live_today
+                session,
+                outlook=outlook_fetcher(),
+                live_reader=read_live_today,
+                pvgis=pvgis_fetcher(),
             ).handle_command(organization_id, message.text or "")
             await session.commit()
         try:
