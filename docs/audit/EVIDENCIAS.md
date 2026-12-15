@@ -265,6 +265,13 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
 
+## Deploy após #448 (15/12/2026, 15h50)
+
+- Item 5 das melhorias: estimativa de quanto a sujeira tira da produção e de quanto vale uma limpeza (ADR-108). Taxa medida pelo degrau no aproveitamento do sol depois de cada chuva forte após 14 dias secos ou mais; comando `/sujeira`, linha no resumo diário aos 30, 60, 90… dias secos e `GET /soiling/status`. Mesclado como `fba46cc`, com CI verde; os quatro achados da revisão automática corrigidos antes do merge (limpeza de hoje, chuva desconhecida, troca de potência perto da lavagem, produção sem sol medido). A última rodada da revisão automática não rodou por limite de uso.
+- Sem DDL: lê tabelas que já existem.
+- Deploy no Render `dep-dcgon7cipgvc738a7s1g` no ar às 18h50 UTC; "Application startup complete" às 18h50min08s UTC, sem erros nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `517505e` para `fba46cc`.
+
 ## Deploy após #446 (15/12/2026, 14h53)
 
 - Item 4 das melhorias: o sol do dia passa a vir do satélite (API gratuita de radiação por satélite do Open-Meteo, GOES nas Américas) sempre que ele cobre o dia; nuvem, chuva e temperatura seguem do arquivo, e se o satélite falhar o dia fica com o arquivo. Nova coluna opcional `daily_climate_observations.irradiation_source` (migração `20261215_0063`, só `add_column`). Mesclado como `517505e`, com CI verde e revisão automática sem achados.

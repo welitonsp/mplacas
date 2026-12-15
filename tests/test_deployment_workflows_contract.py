@@ -223,7 +223,7 @@ def test_cloud_jobs_exposes_collect_climate_command() -> None:
 
 # Production runtime is explicitly promoted after schema and API validation.
 # Keep the workflow pins and this contract in sync; candidate CI stays on HEAD.
-_STABLE_PRODUCTION_REF = "517505ef4bcf16362f8ce12b29e8b418665de254"
+_STABLE_PRODUCTION_REF = "fba46ccfa2ee1df88a224da076b8e063c111dd70"
 _PINNED_PRODUCTION_WORKFLOWS = {
     "backfill.yml", "climate-history.yml", "import-tariffs.yml",
     "nep-day-curve-probe.yml", "operational-jobs.yml", "provider-accounts.yml",
