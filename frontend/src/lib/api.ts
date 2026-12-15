@@ -205,17 +205,20 @@ export async function fetchMaintenanceEvents(plantId: string): Promise<Response>
   return apiFetch(`/maintenance/events?plant_id=${encodeURIComponent(plantId)}`)
 }
 
-// Explicação em linguagem natural do estado executivo do ciclo atual
-// (`GET /energy/explanations/latest`, `explanations/router.py:27`, T4 do
-// plano de auditoria 2026-08-12) — camada interpretativa OPCIONAL sobre os
-// diagnósticos já calculados por `build_executive_dashboard` (mesma fonte de
-// `DiagnosticsCard`). Nunca produz um número novo: o texto só nasce quando
-// `explanation_api_url` está configurado (`explanations/router.py:36`) e,
-// mesmo aí, cai para a mesma resposta determinística sempre que o provedor
-// externo falhar (`explanations/service.py::explain_with_fallback`) — os
-// dois casos voltam como `200` com `source: 'DETERMINISTIC'`, nunca erro.
-// Buscado só sob demanda (ação explícita do usuário) — nunca no carregamento
-// da página, ver `AiExplanationPanel`.
+// Curva de potência do dia, por inversor e da usina (`GET /day-curve`). Sem
+// `date`, o backend devolve o dia mais recente com curva (ver
+// `day-curve-contracts.ts`).
+export async function fetchDayCurve(plantId: string, date?: string | null): Promise<Response> {
+  const day = date ? `&date=${encodeURIComponent(date)}` : ''
+  return apiFetch(`/day-curve?plant_id=${encodeURIComponent(plantId)}${day}`)
+}
+
+// Explicação em linguagem natural do ciclo atual (`GET /energy/explanations/latest`,
+// T4 da auditoria 2026-08-12): camada OPCIONAL sobre os diagnósticos já
+// calculados por `build_executive_dashboard`. Nunca produz número novo; sem
+// `explanation_api_url`, ou se o provedor externo falhar, volta `200` com
+// `source: 'DETERMINISTIC'`, nunca erro. Buscada só sob demanda, nunca no
+// carregamento da página (ver `AiExplanationPanel`).
 export async function fetchLatestExplanation(plantId: string): Promise<Response> {
   return apiFetch(`/energy/explanations/latest?plant_id=${encodeURIComponent(plantId)}`)
 }

@@ -143,6 +143,14 @@ const BUDGETS = [
     limitKb: 8,
   },
   {
+    // Curva do dia (item 3 das melhorias, 2026-12-15), sob demanda pela aba
+    // Energia. Saiu do módulo porque o gráfico levava Energia a 15,56 kB (teto
+    // 15). Medido: 2,21 kB; teto = medido + ~20%, a folga das rotas.
+    name: 'DayCurveSection',
+    match: /^DayCurveSection-.*\.js$/,
+    limitKb: 2.75,
+  },
+  {
     // "Precisão das estimativas" (INT-014, ADR-103), sob demanda pela aba
     // Técnica, com a própria leitura e parser. Entrou em 2026-12-11 com 3,50 kB
     // (quase todo texto explicativo); teto = medido + ~20%, o piso da folga das

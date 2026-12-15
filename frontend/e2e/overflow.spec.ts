@@ -19,6 +19,7 @@ import {
   anomalyPayload,
   deviceDailyStatusPayload,
   maintenanceEventsPayload,
+  dayCurvePayload,
   executivePayload,
   financialReturnUnavailablePayload,
   monthlyHistoryPayload,
@@ -54,6 +55,7 @@ test.describe('layout não rola de lado', () => {
       ['**/energy/financial-return/latest*', financialReturnUnavailablePayload],
       ['**/devices/daily-status*', deviceDailyStatusPayload],
       ['**/maintenance/events*', maintenanceEventsPayload],
+      ['**/day-curve*', dayCurvePayload],
       ['**/reports/monthly/history*', monthlyHistoryPayload],
       ['**/plants/*/provider-account', {
         status: 'CONECTADA',

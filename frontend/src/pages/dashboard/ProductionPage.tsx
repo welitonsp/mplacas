@@ -1,12 +1,14 @@
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import {
   fetchAnomalyHistory,
   fetchExecutiveDashboard,
   fetchMaintenanceEvents,
+  fetchDayCurve,
   fetchMonthlyProductionHistory,
   fetchPhotovoltaicSummary,
 } from '../../lib/api'
 import { parseMaintenanceEvents } from '../../lib/dashboard/maintenance-contracts'
+import { parseDayCurve } from '../../lib/dashboard/day-curve-contracts'
 import { usePlant } from '../../contexts/PlantContext'
 import { usePlantResource } from '../../hooks/usePlantResource'
 import { useModuleTitle } from '../../hooks/useModuleTitle'
@@ -44,6 +46,12 @@ const ExpectedComparisonSection = lazy(() =>
   import('../../components/ExpectedComparisonSection').then((module) => ({
     default: module.ExpectedComparisonSection,
   })),
+)
+
+// Curva do dia em chunk próprio (item 3 das melhorias): o gráfico levaria o
+// módulo Energia acima do teto de 15 kB do orçamento de bundle.
+const DayCurveSection = lazy(() =>
+  import('../../components/DayCurveSection').then((module) => ({ default: module.DayCurveSection })),
 )
 
 // Usado quando `/photovoltaic/summary` falha (rede ou erro de servidor, não
@@ -152,6 +160,17 @@ export function ProductionPage() {
     parse: parseMaintenanceEvents,
     errorMessage: 'Erro ao buscar o diário de manutenção.',
   })
+  // Curva do dia: sem dia escolhido, o backend manda o mais recente. Trocar o
+  // dia guarda a escolha (presa à usina) e pede de novo; ao trocar de usina a
+  // escolha anterior deixa de valer e volta o dia mais recente.
+  const [curveChoice, setCurveChoice] = useState<{ plant: string; day: string } | null>(null)
+  const curveDay = curveChoice && curveChoice.plant === plantId ? curveChoice.day : null
+  const dayCurve = usePlantResource({
+    plantId,
+    fetcher: (id: string) => fetchDayCurve(id, curveDay),
+    parse: parseDayCurve,
+    errorMessage: 'Não foi possível ler a curva do dia.',
+  })
 
   // Refetch único para os 3 recursos deste módulo — usado pelo botão
   // "Atualizar" (`RefreshBar`). Erros de cada recurso continuam isolados por
@@ -163,6 +182,7 @@ export function ProductionPage() {
     pvSummaryResource.refetch()
     monthlyHistory.refetch()
     maintenance.refetch()
+    dayCurve.refetch()
   }
   // Combinado dos 3 recursos — usado pelo `disabled`/texto "Atualizando..."
   // do `RefreshBar`.
@@ -327,6 +347,22 @@ export function ProductionPage() {
           periodDays={periodDays}
           onPeriodChange={setPeriodDays}
         />
+      </section>
+
+      <section className="mb-6">
+        <SectionTitle as="h2">Curva do dia</SectionTitle>
+        <Suspense fallback={<div className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]" aria-hidden="true" />}>
+          <DayCurveSection
+            curve={dayCurve.data}
+            loading={dayCurve.status === 'loading'}
+            error={dayCurve.error}
+            onRetry={dayCurve.refetch}
+            onSelectDate={(date) => {
+              setCurveChoice({ plant: plantId, day: date })
+              dayCurve.refetch()
+            }}
+          />
+        </Suspense>
       </section>
 
       {hasBaseline && (

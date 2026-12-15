@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import {
   anomalyPayload,
+  dayCurvePayload,
   executivePayload,
   fallbackPhotovoltaicSummaryPayload,
   jsonResponse,
@@ -33,6 +34,7 @@ interface ApiMockOverrides {
   fetchPhotovoltaicSummary?: (plantId: string) => Promise<Response>
   fetchMonthlyProductionHistory?: (plantId: string, limit?: number) => Promise<Response>
   fetchMaintenanceEvents?: (plantId: string) => Promise<Response>
+  fetchDayCurve?: (plantId: string, date?: string | null) => Promise<Response>
   fetchPlants?: () => Promise<unknown[]>
 }
 
@@ -48,6 +50,7 @@ function installApiMock(overrides: ApiMockOverrides = {}) {
       overrides.fetchMonthlyProductionHistory ?? vi.fn(async () => jsonResponse(monthlyHistoryPayload)),
     fetchMaintenanceEvents:
       overrides.fetchMaintenanceEvents ?? vi.fn(async () => jsonResponse(maintenanceEventsPayload)),
+    fetchDayCurve: overrides.fetchDayCurve ?? vi.fn(async () => jsonResponse(dayCurvePayload)),
     fetchPlants: overrides.fetchPlants ?? vi.fn(async () => [singlePlant]),
     configureApi: vi.fn(),
   }))
@@ -73,14 +76,16 @@ describe('ProductionPage — módulo Produção (ADR-072, Etapa 4)', () => {
     expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument()
   })
 
-  it('dispara exatamente 5 requisições de dados — /energy/executive/latest, /energy/anomalies/latest, /photovoltaic/summary, /reports/monthly/history e /maintenance/events, nenhuma outra', async () => {
+  it('dispara exatamente 6 requisições de dados — /energy/executive/latest, /energy/anomalies/latest, /photovoltaic/summary, /reports/monthly/history, /maintenance/events e /day-curve, nenhuma outra', async () => {
     vi.resetModules()
     const fetchExecutiveDashboardMock = vi.fn(async () => jsonResponse(executivePayload))
     const fetchAnomalyHistoryMock = vi.fn(async () => jsonResponse(anomalyPayload))
     const fetchPhotovoltaicSummaryMock = vi.fn(async () => jsonResponse(photovoltaicSummaryPayload))
     const fetchMonthlyProductionHistoryMock = vi.fn(async () => jsonResponse(monthlyHistoryPayload))
     const fetchMaintenanceEventsMock = vi.fn(async () => jsonResponse(maintenanceEventsPayload))
+    const fetchDayCurveMock = vi.fn(async () => jsonResponse(dayCurvePayload))
     installApiMock({
+      fetchDayCurve: fetchDayCurveMock,
       fetchExecutiveDashboard: fetchExecutiveDashboardMock,
       fetchAnomalyHistory: fetchAnomalyHistoryMock,
       fetchPhotovoltaicSummary: fetchPhotovoltaicSummaryMock,
@@ -98,7 +103,9 @@ describe('ProductionPage — módulo Produção (ADR-072, Etapa 4)', () => {
       expect(fetchPhotovoltaicSummaryMock).toHaveBeenCalledTimes(1)
       expect(fetchMonthlyProductionHistoryMock).toHaveBeenCalledTimes(1)
       expect(fetchMaintenanceEventsMock).toHaveBeenCalledTimes(1)
+      expect(fetchDayCurveMock).toHaveBeenCalledTimes(1)
     })
+    expect(fetchDayCurveMock).toHaveBeenCalledWith(singlePlant.id, null)
     expect(fetchMaintenanceEventsMock).toHaveBeenCalledWith(singlePlant.id)
     expect(fetchAnomalyHistoryMock).toHaveBeenCalledWith(singlePlant.id)
     expect(fetchPhotovoltaicSummaryMock).toHaveBeenCalledWith(singlePlant.id)
@@ -593,6 +600,59 @@ describe('ProductionPage — diário de manutenção no gráfico (ADR-107)', () 
     await screen.findByRole('slider', { name: /Histórico de produção diária/ })
     expect(screen.queryByTestId('production-history-maintenance-marker')).not.toBeInTheDocument()
     expect(screen.queryByText('Manutenção registrada')).not.toBeInTheDocument()
+  })
+
+  it('curva do dia: trocar o dia pede a curva daquele dia', async () => {
+    vi.resetModules()
+    const fetchDayCurveMock = vi.fn(async () => jsonResponse(dayCurvePayload))
+    installApiMock({ fetchDayCurve: fetchDayCurveMock })
+
+    await renderProductionPage()
+
+    const select = await screen.findByLabelText('Dia')
+    fireEvent.change(select, { target: { value: '2026-12-13' } })
+    await waitFor(() => expect(fetchDayCurveMock).toHaveBeenLastCalledWith(singlePlant.id, '2026-12-13'))
+  })
+
+  it('curva do dia: o dia escolhido numa usina não vale para outra', async () => {
+    vi.resetModules()
+    const secondPlant = { id: '00000000-0000-0000-0000-000000000002', name: 'Segunda usina', installedPowerKwp: null }
+    // Outro teste pode ter deixado a segunda usina como a última escolhida.
+    window.localStorage.clear()
+    const fetchDayCurveMock = vi.fn(async () => jsonResponse(dayCurvePayload))
+    installApiMock({ fetchDayCurve: fetchDayCurveMock, fetchPlants: vi.fn(async () => [singlePlant, secondPlant]) })
+
+    const { ProductionPage } = await import('./ProductionPage')
+    const { render } = await import('@testing-library/react')
+    const { MemoryRouter } = await import('react-router')
+    const { AuthProvider } = await import('../../contexts/AuthContext')
+    const { PlantProvider, usePlant } = await import('../../contexts/PlantContext')
+    const { DASHBOARD_PRODUCTION_PATH } = await import('../../routes')
+
+    function PlantSwitcher() {
+      const { selectPlant } = usePlant()
+      return <button onClick={() => selectPlant(secondPlant.id)}>trocar-usina</button>
+    }
+
+    render(
+      <MemoryRouter initialEntries={[DASHBOARD_PRODUCTION_PATH]}>
+        <AuthProvider>
+          <PlantProvider>
+            <PlantSwitcher />
+            <main>
+              <ProductionPage />
+            </main>
+          </PlantProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    )
+
+    const select = await screen.findByLabelText('Dia')
+    fireEvent.change(select, { target: { value: '2026-12-13' } })
+    await waitFor(() => expect(fetchDayCurveMock).toHaveBeenLastCalledWith(singlePlant.id, '2026-12-13'))
+
+    screen.getByRole('button', { name: 'trocar-usina' }).click()
+    await waitFor(() => expect(fetchDayCurveMock).toHaveBeenLastCalledWith(secondPlant.id, null))
   })
 })
 
