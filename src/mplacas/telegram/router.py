@@ -19,6 +19,8 @@ from mplacas.core.config import get_settings
 from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_platform_context, set_tenant_context
 from mplacas.telegram.bot_service import (
+    BILL_NOT_READ_MESSAGE,
+    TEXT_NOT_UNDERSTOOD_MESSAGE,
     TelegramBotService,
     UnlinkedTelegramChatError,
     pending_bill_message,
@@ -160,14 +162,19 @@ async def telegram_webhook(
                     organization_id, bill, source_text=message.text
                 )
                 await session.commit()
-            await client.send_message(
-                message.chat_id,
-                pending_bill_message(receipt.reference_month, receipt.plant_name),
-            )
-        except BillParseError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except TelegramClientError as exc:
-            raise HTTPException(status_code=502, detail="Telegram acknowledgement failed") from exc
+        except BillParseError:
+            # Texto que não é fatura ("oi", uma pergunta...). Responder em vez
+            # de devolver 4xx: o Telegram repete updates recusados, e o
+            # cliente ficaria sem resposta nenhuma.
+            await _reply_best_effort(client, message.chat_id, TEXT_NOT_UNDERSTOOD_MESSAGE)
+            return {"accepted": True, "kind": "text", "status": "not_understood"}
+        # Mesma regra do PDF: a fatura já foi gravada, então uma falha só na
+        # confirmação não pode virar erro que faça o Telegram reenviar o texto.
+        await _reply_best_effort(
+            client,
+            message.chat_id,
+            pending_bill_message(receipt.reference_month, receipt.plant_name),
+        )
         return {"accepted": True, "kind": "text", "status": "pending_review"}
 
     if message.document is None:
@@ -197,17 +204,23 @@ async def telegram_webhook(
             )
             await session.commit()
         reference_month = receipt.reference_month
-        await client.send_message(
-            message.chat_id,
-            pending_bill_message(reference_month, receipt.plant_name),
-        )
     except (
         TelegramClientError,
         TelegramDocumentProcessingError,
         PdfTextExtractionError,
         BillParseError,
-    ) as exc:
-        raise HTTPException(status_code=422, detail="bill PDF could not be processed") from exc
+    ):
+        # Mesmo motivo do texto: dizer ao cliente que a fatura não foi lida
+        # (antes ele não recebia nada) e não fazer o Telegram reenviar o PDF.
+        logger.info("telegram_bill_pdf_not_processed")
+        await _reply_best_effort(client, message.chat_id, BILL_NOT_READ_MESSAGE)
+        return {"accepted": True, "kind": "document", "status": "not_processed"}
+
+    # A fatura já foi gravada: uma falha só na confirmação não pode virar
+    # "não consegui ler" nem um erro que faça o Telegram reenviar o PDF.
+    await _reply_best_effort(
+        client, message.chat_id, pending_bill_message(reference_month, receipt.plant_name)
+    )
 
     return {
         "accepted": True,
@@ -215,3 +228,11 @@ async def telegram_webhook(
         "status": "pending_review",
         "reference_month": reference_month,
     }
+
+
+async def _reply_best_effort(client: TelegramClient, chat_id: int, text: str) -> None:
+    """Avisa o cliente sem transformar uma falha de entrega em erro do webhook."""
+    try:
+        await client.send_message(chat_id, text)
+    except TelegramClientError:
+        logger.warning("telegram_reply_failed")

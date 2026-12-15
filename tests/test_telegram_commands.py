@@ -203,11 +203,13 @@ def test_usinas_command_lists_plants_marking_the_default(commands_setup) -> None
     assert len(stub_client.sent) == 1
     sent_chat_id, sent_text = stub_client.sent[0]
     assert sent_chat_id == CHAT_ID
-    assert "Matriz — Telhado A (padrão)" in sent_text
-    filial_line = next(
-        line for line in sent_text.splitlines() if line.strip().startswith("- Filial Norte")
+    assert sent_text == (
+        "Usinas da sua conta:\n"
+        "• Matriz — Telhado A (ativa)\n"
+        "• Filial Norte\n"
+        "\n"
+        "Para trocar, envie /usina e o nome. Exemplo: /usina Filial Norte"
     )
-    assert "(padrão)" not in filial_line
 
 
 def test_usina_switches_the_default_plant_by_exact_name(commands_setup) -> None:
@@ -279,7 +281,28 @@ def test_unknown_command_responds_with_help_text_not_http_error(commands_setup) 
     response = _post(client, _command_update("/foo"))
 
     assert response.status_code == 202, response.text
-    assert "não reconhecido" in stub_client.sent[0][1] or "Comando" in stub_client.sent[0][1]
+    assert stub_client.sent[0][1] == (
+        "Não reconheci esse comando.\n\n"
+        "/usinas — lista as usinas da sua conta\n"
+        "/usina nome — escolhe a usina das próximas faturas\n\n"
+        "Para lançar uma fatura, envie o PDF aqui."
+    )
+
+
+@pytest.mark.parametrize("command", ["/start", "/ajuda", "/help"])
+def test_start_and_help_commands_answer_with_welcome(commands_setup, command) -> None:
+    factory, organization_id, matriz_id, filial_norte_id, stub_client = commands_setup
+    client = TestClient(app)
+
+    response = _post(client, _command_update(command))
+
+    assert response.status_code == 202, response.text
+    assert stub_client.sent[0][1] == (
+        "Olá! Por aqui chegam o resumo diário e os avisos da sua usina.\n\n"
+        "/usinas — lista as usinas da sua conta\n"
+        "/usina nome — escolhe a usina das próximas faturas\n\n"
+        "Para lançar uma fatura, envie o PDF aqui."
+    )
 
 
 def test_bill_text_message_names_the_plant_it_was_filed_under(commands_setup) -> None:
@@ -292,9 +315,12 @@ def test_bill_text_message_names_the_plant_it_was_filed_under(commands_setup) ->
     assert response.json()["status"] == "pending_review"
     assert len(stub_client.sent) == 1
     sent_text = stub_client.sent[0][1]
-    assert "Matriz — Telhado A" in sent_text
-    assert "2026-07" in sent_text
-    assert "/usina <nome>" in sent_text
+    assert sent_text == (
+        "📄 Fatura de julho/2026 recebida\n"
+        "Usina: Matriz — Telhado A\n\n"
+        "Ela passa por uma conferência antes de entrar nos números do painel.\n\n"
+        "Usina errada? Envie /usina e o nome da usina certa, e mande a fatura de novo."
+    )
 
 
 def test_bill_document_message_names_the_plant_it_was_filed_under(commands_setup) -> None:
@@ -307,8 +333,8 @@ def test_bill_document_message_names_the_plant_it_was_filed_under(commands_setup
     assert response.json()["status"] == "pending_review"
     assert len(stub_client.sent) == 1
     sent_text = stub_client.sent[0][1]
-    assert "Matriz — Telhado A" in sent_text
-    assert "2026-07" in sent_text
+    assert "Usina: Matriz — Telhado A" in sent_text
+    assert "Fatura de julho/2026 recebida" in sent_text
 
 
 def test_bill_after_switching_plant_goes_to_the_new_default(commands_setup) -> None:
@@ -323,3 +349,71 @@ def test_bill_after_switching_plant_goes_to_the_new_default(commands_setup) -> N
 
     assert len(stub_client.sent) == 2
     assert "Filial Norte" in stub_client.sent[1][1]
+
+
+def test_text_that_is_not_a_bill_gets_a_reply_instead_of_an_error(
+    commands_setup, monkeypatch
+) -> None:
+    from mplacas.billing.parser import BillParseError
+
+    factory, organization_id, matriz_id, filial_norte_id, stub_client = commands_setup
+
+    def refuse(text: str):
+        raise BillParseError("not a bill")
+
+    monkeypatch.setattr(telegram_router, "parse_equatorial_bill_text", refuse)
+    client = TestClient(app)
+
+    response = _post(client, _text_update("oi, tudo bem?"))
+
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "not_understood"
+    assert stub_client.sent == [
+        (
+            CHAT_ID,
+            "Não entendi esta mensagem.\n\n"
+            "Para lançar uma fatura, envie o PDF aqui. Para ver os comandos, envie /ajuda.",
+        )
+    ]
+
+
+def test_unreadable_pdf_gets_a_reply_instead_of_an_error(commands_setup, monkeypatch) -> None:
+    from mplacas.billing.parser import BillParseError
+
+    factory, organization_id, matriz_id, filial_norte_id, stub_client = commands_setup
+
+    def refuse(content, *, extract_text, max_text_bytes):
+        raise BillParseError("unreadable")
+
+    monkeypatch.setattr(telegram_router, "process_pdf_bill", refuse)
+    client = TestClient(app)
+
+    response = _post(client, _document_update())
+
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "not_processed"
+    assert stub_client.sent == [
+        (
+            CHAT_ID,
+            "Não consegui ler esta fatura.\n\n"
+            "Envie o PDF original baixado do site ou do app da distribuidora, sem foto "
+            "nem print. Se continuar sem funcionar, fale com o suporte do Mplacas.",
+        )
+    ]
+
+
+def test_bill_confirmation_failure_does_not_fail_the_webhook(commands_setup) -> None:
+    from mplacas.telegram.client import TelegramClientError
+
+    factory, organization_id, matriz_id, filial_norte_id, stub_client = commands_setup
+
+    async def broken_send(chat_id: int, text: str) -> None:
+        raise TelegramClientError("telegram down")
+
+    stub_client.send_message = broken_send
+    client = TestClient(app)
+
+    response = _post(client, _document_update())
+
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "pending_review"

@@ -23,11 +23,32 @@ from mplacas.billing.models import UtilityBill
 from mplacas.billing.repository import UtilityBillRepository
 from mplacas.core.tenancy import _infer_single_plant_for_organization_in_session
 from mplacas.db.models import Plant
+from mplacas.messaging.format import format_reference_month
 from mplacas.organizations.db_models import OrganizationRecord
 
-COMMAND_HELP_MESSAGE = (
-    "Comando não reconhecido. Use /usinas para listar as usinas da sua conta "
-    "ou /usina <nome> para trocar a usina ativa."
+_COMMAND_LIST = (
+    "/usinas — lista as usinas da sua conta\n"
+    "/usina nome — escolhe a usina das próximas faturas\n"
+    "\n"
+    "Para lançar uma fatura, envie o PDF aqui."
+)
+
+COMMAND_HELP_MESSAGE = f"Não reconheci esse comando.\n\n{_COMMAND_LIST}"
+
+WELCOME_MESSAGE = (
+    "Olá! Por aqui chegam o resumo diário e os avisos da sua usina.\n\n"
+    f"{_COMMAND_LIST}"
+)
+
+BILL_NOT_READ_MESSAGE = (
+    "Não consegui ler esta fatura.\n\n"
+    "Envie o PDF original baixado do site ou do app da distribuidora, sem foto "
+    "nem print. Se continuar sem funcionar, fale com o suporte do Mplacas."
+)
+
+TEXT_NOT_UNDERSTOOD_MESSAGE = (
+    "Não entendi esta mensagem.\n\n"
+    "Para lançar uma fatura, envie o PDF aqui. Para ver os comandos, envie /ajuda."
 )
 
 
@@ -43,9 +64,10 @@ class PendingBillReceipt:
 
 def pending_bill_message(reference_month: str, plant_name: str) -> str:
     return (
-        f"Fatura {reference_month} recebida e analisada, lançada na usina {plant_name}.\n"
-        "Ela ficou pendente de revisão humana antes da consolidação.\n"
-        "Usina errada? Use /usina <nome> e reenvie."
+        f"📄 Fatura de {format_reference_month(reference_month)} recebida\n"
+        f"Usina: {plant_name}\n\n"
+        "Ela passa por uma conferência antes de entrar nos números do painel.\n\n"
+        "Usina errada? Envie /usina e o nome da usina certa, e mande a fatura de novo."
     )
 
 
@@ -56,9 +78,10 @@ def format_plant_list_message(
         return "Sua conta ainda não tem nenhuma usina cadastrada."
     lines = ["Usinas da sua conta:"]
     for plant_id, name in plants:
-        suffix = " (padrão)" if plant_id == default_plant_id else ""
-        lines.append(f"- {name}{suffix}")
-    lines.append(f"Para trocar: /usina {plants[-1][1]}")
+        suffix = " (ativa)" if plant_id == default_plant_id else ""
+        lines.append(f"• {name}{suffix}")
+    lines.append("")
+    lines.append(f"Para trocar, envie /usina e o nome. Exemplo: /usina {plants[-1][1]}")
     return "\n".join(lines)
 
 
@@ -143,6 +166,9 @@ class TelegramBotService:
         command = parts[0].lower() if parts else ""
         argument = parts[1].strip() if len(parts) > 1 else ""
 
+        if command in ("/start", "/ajuda", "/help"):
+            return WELCOME_MESSAGE
+
         if command in ("/usinas", "/usina") and not argument:
             plants = await self._list_plants(organization_id)
             default_plant_id = await self._default_plant_id(organization_id)
@@ -190,12 +216,12 @@ class TelegramBotService:
     async def _switch_default_plant(self, organization_id: uuid.UUID, name: str) -> str:
         candidates = await self.find_plants_by_name(organization_id, name)
         if not candidates:
-            return "Não encontrei essa usina. Use /usinas para ver a lista."
+            return "Não encontrei essa usina. Envie /usinas para ver a lista."
         if len(candidates) > 1:
             names = ", ".join(candidate_name for _, candidate_name in candidates)
             return (
                 "Encontrei mais de uma usina com esse nome: "
-                f"{names}. Use /usina <nome completo> para escolher."
+                f"{names}. Envie /usina com o nome completo para escolher."
             )
         plant_id, plant_name = candidates[0]
         organization = await self._session.get(OrganizationRecord, organization_id)

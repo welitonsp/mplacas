@@ -22,13 +22,33 @@ def _alert(severity: AlertSeverity = AlertSeverity.WARNING) -> AlertCandidate:
     )
 
 
-def test_format_telegram_alert_is_plain_and_actionable() -> None:
+def test_format_telegram_alert_follows_the_message_standard() -> None:
     text = format_telegram_alert(_alert())
 
-    assert "MPLACAS — WARNING" in text
-    assert "Produção abaixo do esperado" in text
-    assert "Ação recomendada:" in text
-    assert "2026-07-12T12:30+00:00" in text
+    assert text == (
+        "🟡 <b>Produção abaixo do esperado</b>\n"
+        "\n"
+        "A geração ficou abaixo da linha de base do período.\n"
+        "\n"
+        "<b>Próximo passo:</b> Verificar disponibilidade e comunicação do inversor."
+    )
+
+
+def test_format_telegram_alert_names_the_plant_and_uses_severity_icon() -> None:
+    alert = AlertCandidate(
+        fingerprint="plant-1:x",
+        severity=AlertSeverity.CRITICAL,
+        title="Produção abaixo do esperado",
+        message="Em 12/12 a usina gerou 4,0 kWh.",
+        recommended_action="Confira o inversor.",
+        occurred_at=datetime(2026, 12, 12, 9, 7, tzinfo=UTC),
+        plant_name="Usina <Weliton>",
+    )
+
+    text = format_telegram_alert(alert)
+
+    assert text.startswith("🔴 <b>Produção abaixo do esperado</b>\nUsina &lt;Weliton&gt;\n")
+    assert "WARNING" not in text and "CRITICAL" not in text
 
 
 def test_telegram_provider_rejects_blank_credentials() -> None:
@@ -129,7 +149,7 @@ async def test_send_message_includes_parse_mode_and_inline_keyboard() -> None:
 
 
 @pytest.mark.asyncio
-async def test_send_delegates_to_send_message_without_parse_mode() -> None:
+async def test_send_delivers_html_with_dashboard_button() -> None:
     provider = TelegramAlertProvider(bot_token="token", chat_id="123")
     mock_client = AsyncMock()
     mock_client.post.return_value = _FakeResponse({"ok": True})
@@ -140,9 +160,13 @@ async def test_send_delegates_to_send_message_without_parse_mode() -> None:
         await provider.send(_alert())
 
     payload = mock_client.post.call_args.kwargs["json"]
-    assert "MPLACAS — WARNING" in payload["text"]
-    assert "parse_mode" not in payload
-    assert "reply_markup" not in payload
+    assert payload["text"] == format_telegram_alert(_alert())
+    assert payload["parse_mode"] == "HTML"
+    assert payload["reply_markup"] == {
+        "inline_keyboard": [
+            [{"text": "Abrir painel", "url": "https://mplacas-frontend.pages.dev/dashboard"}]
+        ]
+    }
 
 
 @pytest.mark.asyncio

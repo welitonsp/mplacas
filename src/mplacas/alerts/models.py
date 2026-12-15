@@ -32,6 +32,9 @@ class AlertCandidate:
     message: str
     recommended_action: str
     occurred_at: datetime
+    #: Nome da usina para o contexto da mensagem. Opcional: eventos antigos na
+    #: fila (sem o campo) continuam válidos e saem sem o nome.
+    plant_name: str | None = None
 
     def validate(self) -> None:
         values = (

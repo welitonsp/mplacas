@@ -202,8 +202,8 @@ async def test_gather_metrics_full_scenario(session: AsyncSession) -> None:
     assert metrics.credit_balance_kwh == Decimal("8")
 
 
-async def test_render_full_message_matches_expected_format(session: AsyncSession) -> None:
-    metrics = DailyDigestMetrics(
+def _metrics(**overrides) -> DailyDigestMetrics:
+    values: dict = dict(
         plant_id=uuid.uuid4(),
         target_date=date(2026, 7, 31),
         production_kwh=Decimal("21.5"),
@@ -215,95 +215,137 @@ async def test_render_full_message_matches_expected_format(session: AsyncSession
         month_total_kwh=Decimal("577"),
         month_days=31,
         credit_balance_kwh=Decimal("8"),
+        plant_name="Usina Teste",
+        credit_reference_month="2026-07",
     )
+    values.update(overrides)
+    return DailyDigestMetrics(**values)
 
-    content = render_daily_digest(metrics)
 
-    assert "☀️ Ontem, 31 de julho" in content.text
-    assert "<b>21,5 kWh</b>" in content.text
-    assert "115% do esperado ▲" in content.text
-    assert "Sol: 5,24 kWh/m² · dia claro" in content.text
-    assert "Rendimento: 4,10 — acima do normal" in content.text
-    assert "Julho: 577 kWh em 31 dias" in content.text
-    assert "Saldo de créditos: 8 kWh" in content.text
+def test_render_good_day_matches_the_message_standard() -> None:
+    content = render_daily_digest(_metrics())
+
+    assert content.text == (
+        "☀️ <b>Ontem: 21,5 kWh gerados</b>\n"
+        "Usina Teste · sexta, 31/07/2026\n"
+        "\n"
+        "115% do esperado para o dia (18,7 kWh).\n"
+        "Tempo: dia claro.\n"
+        "Aproveitamento do sol: acima do normal.\n"
+        "\n"
+        "Julho até agora: 577 kWh em 31 dias.\n"
+        "Créditos acumulados: 8 kWh (conta de julho/2026)."
+    )
     assert content.reply_markup == {
         "inline_keyboard": [
             [{"text": "Abrir painel", "url": "https://mplacas-frontend.pages.dev/dashboard"}]
         ]
     }
-    assert "Ação recomendada" not in content.text
+
+
+def test_render_cloudy_day_says_the_weather_explains_the_drop() -> None:
+    # Dados reais de 12/12/2026 da usina do Weliton: 15,9 kWh, céu 99% coberto,
+    # esperado 17,3 kWh (4,68 kWp x 7,407 x 0,4985) e aproveitamento normal.
+    content = render_daily_digest(
+        _metrics(
+            target_date=date(2026, 12, 12),
+            production_kwh=Decimal("15.9"),
+            expected_daily_production_kwh=Decimal("17.280"),
+            irradiation_kwh_m2=Decimal("4.392"),
+            cloud_cover_percent=Decimal("99"),
+            rendimento=Decimal("15.9") / Decimal("4.392"),
+            rendimento_median=Decimal("3.50"),
+            month_total_kwh=Decimal("203.7"),
+            month_days=12,
+            credit_balance_kwh=Decimal("84"),
+            plant_name="Usina Weliton",
+            credit_reference_month="2026-11",
+        )
+    )
+
+    assert content.text == (
+        "☀️ <b>Ontem: 15,9 kWh gerados</b>\n"
+        "Usina Weliton · sábado, 12/12/2026\n"
+        "\n"
+        "92% do esperado para o dia (17,3 kWh).\n"
+        "Dia nublado: pouco sol explica a diferença.\n"
+        "Aproveitamento do sol: dentro do normal.\n"
+        "\n"
+        "Dezembro até agora: 204 kWh em 12 dias.\n"
+        "Créditos acumulados: 84 kWh (conta de novembro/2026)."
+    )
+    assert "Próximo passo" not in content.text
+
+
+def test_render_unexplained_drop_is_attention_with_next_step() -> None:
+    content = render_daily_digest(
+        _metrics(
+            production_kwh=Decimal("12.0"),
+            cloud_cover_percent=Decimal("10"),
+            rendimento=Decimal("2.3"),
+            rendimento_median=Decimal("4.0"),
+        )
+    )
+
+    assert content.text == (
+        "🟡 <b>Ontem: 12,0 kWh, abaixo do esperado</b>\n"
+        "Usina Teste · sexta, 31/07/2026\n"
+        "\n"
+        "64% do esperado para o dia (18,7 kWh).\n"
+        "Dia claro, mas o tempo não explica a queda.\n"
+        "Aproveitamento do sol: abaixo do normal.\n"
+        "\n"
+        "Julho até agora: 577 kWh em 31 dias.\n"
+        "Créditos acumulados: 8 kWh (conta de julho/2026).\n"
+        "\n"
+        "<b>Próximo passo:</b> Se a queda se repetir hoje, confira no painel se o "
+        "inversor está ligado e conectado."
+    )
+
+
+def test_render_omits_comparison_when_expected_production_is_unavailable() -> None:
+    content = render_daily_digest(_metrics(expected_daily_production_kwh=None))
+
+    assert "do esperado" not in content.text
+    assert content.text.startswith("☀️ <b>Ontem: 21,5 kWh gerados</b>")
 
 
 async def test_render_omits_sun_and_rendimento_when_irradiation_missing() -> None:
-    metrics = DailyDigestMetrics(
-        plant_id=uuid.uuid4(),
-        target_date=date(2026, 7, 31),
-        production_kwh=Decimal("21.5"),
-        expected_daily_production_kwh=Decimal("18.7"),
-        irradiation_kwh_m2=None,
-        cloud_cover_percent=None,
-        rendimento=None,
-        rendimento_median=None,
-        month_total_kwh=Decimal("577"),
-        month_days=31,
-        credit_balance_kwh=Decimal("8"),
+    content = render_daily_digest(
+        _metrics(
+            irradiation_kwh_m2=None,
+            cloud_cover_percent=None,
+            rendimento=None,
+            rendimento_median=None,
+        )
     )
 
-    content = render_daily_digest(metrics)
-
-    assert "Sol" not in content.text
-    assert "Rendimento" not in content.text
-    assert "<b>21,5 kWh</b>" in content.text
-    assert "Julho: 577 kWh em 31 dias" in content.text
+    assert "Tempo" not in content.text
+    assert "Aproveitamento" not in content.text
+    assert "<b>Ontem: 21,5 kWh gerados</b>" in content.text
+    assert "Julho até agora: 577 kWh em 31 dias." in content.text
 
 
 async def test_render_omits_month_and_credit_lines_when_absent() -> None:
-    metrics = DailyDigestMetrics(
-        plant_id=uuid.uuid4(),
-        target_date=date(2026, 7, 31),
-        production_kwh=Decimal("21.5"),
-        expected_daily_production_kwh=Decimal("18.7"),
-        irradiation_kwh_m2=None,
-        cloud_cover_percent=None,
-        rendimento=None,
-        rendimento_median=None,
-        month_total_kwh=None,
-        month_days=None,
-        credit_balance_kwh=None,
+    content = render_daily_digest(
+        _metrics(month_total_kwh=None, month_days=None, credit_balance_kwh=None)
     )
 
-    content = render_daily_digest(metrics)
-
-    assert "kWh em" not in content.text
-    assert "Saldo de créditos" not in content.text
+    assert "até agora" not in content.text
+    assert "Créditos" not in content.text
 
 
-def test_render_escapes_html_special_characters_in_dynamic_labels() -> None:
-    metrics = DailyDigestMetrics(
-        plant_id=uuid.uuid4(),
-        target_date=date(2026, 7, 31),
-        production_kwh=Decimal("21.5"),
-        expected_daily_production_kwh=Decimal("18.7"),
-        irradiation_kwh_m2=Decimal("5.24"),
-        cloud_cover_percent=Decimal("10"),
-        rendimento=Decimal("4.10"),
-        rendimento_median=Decimal("3.9"),
-        month_total_kwh=Decimal("577"),
-        month_days=31,
-        credit_balance_kwh=Decimal("8"),
-    )
-
+def test_render_escapes_html_special_characters_in_dynamic_text() -> None:
     dangerous = "<script>alert(1)</script> & <b>bold</b>"
     with (
         patch("mplacas.reports.daily_digest._climate_label", return_value=dangerous),
         patch("mplacas.reports.daily_digest._rendimento_label", return_value=dangerous),
     ):
-        content = render_daily_digest(metrics)
+        content = render_daily_digest(_metrics(plant_name=dangerous))
 
     assert "<script>" not in content.text
-    assert dangerous not in content.text
-    escaped = "&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;"
-    assert content.text.count(escaped) == 2
+    assert "<b>bold</b>" not in content.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;" in content.text
 
 
 async def test_send_daily_digest_delivers_html_message_with_url_button(
@@ -330,4 +372,5 @@ async def test_send_daily_digest_delivers_html_message_with_url_button(
     assert call["reply_markup"]["inline_keyboard"][0][0]["url"] == (
         "https://mplacas-frontend.pages.dev/dashboard"
     )
-    assert "<b>21,5 kWh</b>" in call["text"]
+    assert "<b>Ontem: 21,5 kWh gerados</b>" in call["text"]
+    assert "Test Plant · sexta, 31/07/2026" in call["text"]

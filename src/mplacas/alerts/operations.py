@@ -5,6 +5,7 @@ import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.alerts.candidates import build_alert_candidates
@@ -15,6 +16,7 @@ from mplacas.alerts.outbox import (
     enqueue_alert_candidates,
 )
 from mplacas.alerts.telegram import TelegramAlertProvider
+from mplacas.db.models import Plant
 from mplacas.intelligence.anomaly_service import (
     AnomalyDataNotFoundError,
     analyze_recent_persisted_anomalies,
@@ -80,7 +82,12 @@ async def run_operational_alert_pipeline(
     except AnomalyDataNotFoundError:
         logger.info("alert_pipeline_anomaly_unavailable", extra={"plant_id": str(plant_id)})
 
-    candidates = build_alert_candidates(executive=executive, anomalies=anomalies)
+    plant_name = await session.scalar(select(Plant.name).where(Plant.id == plant_id))
+    candidates = build_alert_candidates(
+        executive=executive,
+        anomalies=anomalies,
+        plant_name=(plant_name or "").strip() or None,
+    )
     outbox_batch = await enqueue_alert_candidates(
         session,
         plant_id=plant_id,

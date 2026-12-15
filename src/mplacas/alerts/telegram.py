@@ -6,7 +6,8 @@ from collections.abc import Mapping
 
 import httpx
 
-from mplacas.alerts.models import AlertCandidate
+from mplacas.alerts.models import AlertCandidate, AlertSeverity
+from mplacas.messaging.format import Notification, Tone
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,8 +29,12 @@ class TelegramAlertProvider:
 
     async def send(self, alert: AlertCandidate) -> None:
         alert.validate()
-        text = format_telegram_alert(alert)
-        await self.send_message(text)
+        notification = build_alert_notification(alert)
+        await self.send_message(
+            notification.render(),
+            parse_mode="HTML",
+            reply_markup=notification.reply_markup(),
+        )
 
     async def send_message(
         self,
@@ -40,8 +45,8 @@ class TelegramAlertProvider:
     ) -> None:
         """Deliver an arbitrary message, optionally rich (HTML + inline keyboard).
 
-        ``send`` remains the entry point for the existing operational-alert
-        path (plain text, no formatting). This method is the lower-level
+        ``send`` remains the entry point for the operational-alert path
+        (rendered in the Mplacas message standard, HTML). This method is the lower-level
         primitive shared by alerts and any other message type — e.g. the
         daily digest — that needs ``parse_mode``/``reply_markup`` support.
         """
@@ -72,23 +77,33 @@ class TelegramAlertProvider:
             raise RuntimeError("telegram delivery was not acknowledged")
 
 
-def format_telegram_alert(alert: AlertCandidate) -> str:
-    """Render a concise plain-text message without exposing secrets or raw payloads."""
+DASHBOARD_URL = "https://mplacas-frontend.pages.dev/dashboard"
+
+_TONE_BY_SEVERITY = {
+    AlertSeverity.INFO: Tone.RESUMO,
+    AlertSeverity.WARNING: Tone.ATENCAO,
+    AlertSeverity.CRITICAL: Tone.URGENTE,
+}
+
+
+def build_alert_notification(alert: AlertCandidate) -> Notification:
+    """Monta o alerta no padrão de mensagens do Mplacas (ver `messaging.format`).
+
+    Sem severidade em inglês, sem data/hora ISO e sem identificadores: o
+    título diz o que houve, o texto traz os números e o próximo passo fecha.
+    """
     alert.validate()
-    severity_icon = {
-        "INFO": "ℹ️",
-        "WARNING": "⚠️",
-        "CRITICAL": "🚨",
-    }[alert.severity.value]
-    occurred_at = alert.occurred_at.isoformat(timespec="minutes")
-    return "\n".join(
-        (
-            f"{severity_icon} MPLACAS — {alert.severity.value}",
-            alert.title.strip(),
-            "",
-            alert.message.strip(),
-            "",
-            f"Ação recomendada: {alert.recommended_action.strip()}",
-            f"Ocorrência: {occurred_at}",
-        )
+    return Notification(
+        tone=_TONE_BY_SEVERITY[alert.severity],
+        title=alert.title,
+        context=alert.plant_name,
+        facts=(alert.message,),
+        next_step=alert.recommended_action,
+        button_label="Abrir painel",
+        button_url=DASHBOARD_URL,
     )
+
+
+def format_telegram_alert(alert: AlertCandidate) -> str:
+    """Texto HTML do alerta, sem expor segredos nem payloads brutos."""
+    return build_alert_notification(alert).render()
