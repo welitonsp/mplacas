@@ -256,6 +256,7 @@ def _deserialize_alert(event: OutboxEvent, *, destination_ref: str) -> AlertCand
         raise ValueError("outbox provider mismatch")
     if uuid.UUID(_text(payload, "plant_id")) != event.plant_id:
         raise ValueError("outbox plant mismatch")
+    plant_name = payload.get("plant_name")
     fingerprint = _text(payload, "fingerprint")
     if fingerprint != event.aggregate_id:
         raise ValueError("outbox aggregate mismatch")
@@ -266,7 +267,7 @@ def _deserialize_alert(event: OutboxEvent, *, destination_ref: str) -> AlertCand
         message=_text(payload, "message"),
         recommended_action=_text(payload, "recommended_action"),
         occurred_at=datetime.fromisoformat(_text(payload, "occurred_at")),
-        plant_name=_optional_text(payload, "plant_name"),
+        plant_name=plant_name if isinstance(plant_name, str) and plant_name.strip() else None,
     )
     alert.validate()
     return alert
@@ -277,13 +278,6 @@ def _text(payload: dict[str, object], key: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise TypeError(f"outbox field {key} must be a non-empty string")
     return value
-
-
-def _optional_text(payload: dict[str, object], key: str) -> str | None:
-    value = payload.get(key)
-    if isinstance(value, str) and value.strip():
-        return value
-    return None
 
 
 def _result(

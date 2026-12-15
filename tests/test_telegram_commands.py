@@ -205,10 +205,10 @@ def test_usinas_command_lists_plants_marking_the_default(commands_setup) -> None
     assert sent_chat_id == CHAT_ID
     assert sent_text == (
         "Usinas da sua conta:\n"
-        "• Matriz — Telhado A (ativa)\n"
         "• Filial Norte\n"
+        "• Matriz — Telhado A (ativa)\n"
         "\n"
-        "Para trocar, envie /usina e o nome. Exemplo: /usina Filial Norte"
+        "Para trocar, envie /usina e o nome. Exemplo: /usina Matriz — Telhado A"
     )
 
 

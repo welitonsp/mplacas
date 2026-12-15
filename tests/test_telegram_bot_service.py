@@ -207,8 +207,9 @@ async def test_plant_list_command_only_shows_own_plants(two_tenant_session):
 
     assert reply.splitlines() == [
         "Usinas da sua conta:",
-        "- Matriz",
-        "Para trocar: /usina Matriz",
+        "• Matriz",
+        "",
+        "Para trocar, envie /usina e o nome. Exemplo: /usina Matriz",
     ]
 
 
