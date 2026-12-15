@@ -8,6 +8,7 @@ docs/PLANO_INT_014_PREVISAO.md). Nada é gravado no banco.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -52,6 +53,27 @@ class OpenMeteoForecastProvider(OpenMeteoHistoricalProvider):
         payload = await self._fetch_with_retry(params)
         return parse_forecast_irradiation(payload)
 
+    async def daily_outlook(
+        self,
+        *,
+        latitude: float,
+        longitude: float,
+        forecast_days: int = MAXIMUM_FORECAST_DAYS,
+    ) -> dict[date, DayWeather]:
+        """Sol, nuvens e chuva previstos por dia local da usina, de hoje em diante."""
+        if not 1 <= forecast_days <= MAXIMUM_FORECAST_DAYS:
+            raise ValueError("forecast_days must be between 1 and 16")
+        params: dict[str, str | float] = {
+            "latitude": latitude,
+            "longitude": longitude,
+            "daily": _OUTLOOK_DAILY,
+            "timezone": "auto",
+            "past_days": 0,
+            "forecast_days": forecast_days,
+        }
+        payload = await self._fetch_with_retry(params)
+        return parse_daily_outlook(payload)
+
 
 def parse_forecast_irradiation(payload: Any) -> dict[date, Decimal]:
     if not isinstance(payload, dict):
@@ -83,4 +105,55 @@ def parse_forecast_irradiation(payload: Any) -> dict[date, Decimal]:
         if not value.is_finite() or value < 0:
             raise OpenMeteoProviderError("weather provider returned invalid daily values")
         result[day] = value / _MJ_PER_KWH
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class DayWeather:
+    """Previsão de um dia: sol (kWh/m²), nuvens (%) e chuva (mm)."""
+
+    irradiation_kwh_m2: Decimal
+    cloud_cover_percent: Decimal | None
+    precipitation_mm: Decimal | None
+
+
+_OUTLOOK_DAILY = "shortwave_radiation_sum,cloud_cover_mean,precipitation_sum"
+
+
+def _optional_decimal(raw: Any, *, maximum: Decimal | None = None) -> Decimal | None:
+    if raw is None:
+        return None
+    try:
+        value = Decimal(str(raw))
+    except InvalidOperation as exc:
+        raise OpenMeteoProviderError("weather provider returned invalid daily values") from exc
+    if not value.is_finite() or value < 0 or (maximum is not None and value > maximum):
+        raise OpenMeteoProviderError("weather provider returned invalid daily values")
+    return value
+
+
+def parse_daily_outlook(payload: Any) -> dict[date, DayWeather]:
+    irradiation = parse_forecast_irradiation(payload)
+    daily = payload["daily"]
+    dates = daily["time"]
+    clouds = daily.get("cloud_cover_mean")
+    rain = daily.get("precipitation_sum")
+    if not isinstance(clouds, list) or len(clouds) != len(dates):
+        clouds = [None] * len(dates)
+    if not isinstance(rain, list) or len(rain) != len(dates):
+        rain = [None] * len(dates)
+    result: dict[date, DayWeather] = {}
+    for raw_date, raw_cloud, raw_rain in zip(dates, clouds, rain, strict=True):
+        try:
+            day = date.fromisoformat(str(raw_date))
+        except ValueError as exc:
+            raise OpenMeteoProviderError("weather provider returned invalid daily values") from exc
+        sun = irradiation.get(day)
+        if sun is None:
+            continue
+        result[day] = DayWeather(
+            irradiation_kwh_m2=sun,
+            cloud_cover_percent=_optional_decimal(raw_cloud, maximum=Decimal(100)),
+            precipitation_mm=_optional_decimal(raw_rain),
+        )
     return result
