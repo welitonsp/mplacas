@@ -132,6 +132,16 @@ def test_curve_with_gaps_covering_part_of_the_day_is_still_accepted_in_watts() -
     assert result.reported_as == "POWER_W"
 
 
+def test_long_gap_does_not_count_as_measured_energy() -> None:
+    # 06:00–06:30 e 17:40–18:10 a 1 kW, com 11h10 sem leitura no meio: só a
+    # hora lida conta (1 kWh), não a ponte de 670 min pelo buraco.
+    minutes = [360 + 5 * i for i in range(7)] + [1060 + 5 * i for i in range(7)]
+    labels = [f"{m // 60:02d}:{m % 60:02d}" for m in minutes]
+    result = check_curve(parse_raw_curve(_payload(labels, [1000] * 14)), Decimal("1.2"))
+    assert isinstance(result, CheckedCurve)
+    assert result.curve_kwh == Decimal("1.000")
+
+
 def test_curve_that_does_not_match_the_day_is_rejected_with_ratios() -> None:
     labels, values = _bell()
     result = check_curve(parse_raw_curve(_payload(labels, values)), Decimal("100"))
@@ -383,3 +393,44 @@ def test_api_rejects_bad_date_and_other_organization(api_setup) -> None:
     org, other, plant_id = api_setup
     assert _get(org, plant_id, date="14/12/2026").status_code == 422
     assert _get(other, plant_id).status_code in (403, 404)
+
+
+@pytest.mark.asyncio
+async def test_queued_retry_also_saves_the_curve_inside_the_worker_transaction(session) -> None:
+    from mplacas.collection.drain import _collect_day_curve_in_session
+
+    labels, values = _bell()
+    plant = await _org_plant(session)
+    # Produção do dia só com flush, como no worker antes do commit.
+    devices = await _seed_devices(session, plant, [_bell_kwh(labels, values)])
+    source = _Source({"SN1": _payload(labels, values)})
+
+    await _collect_day_curve_in_session(
+        session, client=source, plant_id=plant.id, day=DAY, provider="NEPVIEWER"
+    )
+    await session.commit()
+
+    rows = (await session.scalars(select(DeviceDayCurve))).all()
+    assert [(row.device_id, row.reported_as) for row in rows] == [(devices[0].id, "POWER_W")]
+
+
+@pytest.mark.asyncio
+async def test_queued_retry_keeps_the_day_when_the_curve_fails(
+    session, monkeypatch, caplog
+) -> None:
+    from mplacas.collection.drain import _collect_day_curve_in_session
+
+    async def _boom(*args, **kwargs):
+        raise RuntimeError("curva fora do ar")
+
+    monkeypatch.setattr("mplacas.daycurve.collect.collect_day_curves", _boom)
+    plant = await _org_plant(session)
+    await _seed_devices(session, plant, [Decimal("3")])
+
+    await _collect_day_curve_in_session(
+        session, client=None, plant_id=plant.id, day=DAY, provider="NEPVIEWER"
+    )
+    await session.commit()
+
+    assert (await session.scalars(select(DailyEnergy))).all()
+    assert "day_curve_collection_failed" in [record.getMessage() for record in caplog.records]

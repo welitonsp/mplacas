@@ -106,9 +106,16 @@ def parse_raw_curve(data: Any) -> list[RawPoint]:
 
 
 def _integral_kwh(points: list[tuple[int, Decimal]]) -> Decimal:
-    """Energia em kWh de pontos ``(minuto, watts)`` pela regra do trapézio."""
+    """Energia em kWh de pontos ``(minuto, watts)`` pela regra do trapézio.
+
+    Intervalos sem leitura maiores que ``MAX_INTERPOLATION_GAP_MINUTES`` não
+    contam: energia de um buraco seria inventada, não medida. Assim a energia
+    da curva (e a cobertura mostrada no painel) fica só no que foi lido.
+    """
     total = Decimal(0)
     for (m0, w0), (m1, w1) in zip(points, points[1:], strict=False):
+        if m1 - m0 > MAX_INTERPOLATION_GAP_MINUTES:
+            continue
         total += (w0 + w1) / 2 * Decimal(m1 - m0) / 60
     return total / 1000
 
