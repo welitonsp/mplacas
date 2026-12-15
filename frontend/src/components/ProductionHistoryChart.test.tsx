@@ -269,9 +269,20 @@ describe('ProductionHistoryChart — eixo Y e linha do esperado de cada dia', ()
     // interrompe a linha em vez de ligar 20 a 50 por cima dele.
     const d = path?.getAttribute('d') ?? ''
     expect(d.match(/M/g)).toHaveLength(2)
-    expect(d.startsWith('M0.5 ')).toBe(true)
+    // O dia 1 está isolado (o dia 2 não tem esperado): vira um traço curto
+    // dentro da coluna dele, não um `M` solto que não pinta nada.
+    expect(d.startsWith('M0.2 ')).toBe(true)
+    expect(d).toMatch(/^M0\.2 \S+ L0\.8 /)
 
     expect(screen.getByText('Esperado para o sol de cada dia')).toBeInTheDocument()
+  })
+
+  it('mostra o esperado mesmo com um único dia no histórico, como traço curto na coluna do dia', () => {
+    const daily = [buildDaily('2026-07-01', 10, { expected_production_kwh: 20 })]
+    const { container } = render(<ProductionHistoryChart daily={daily} currentStreakDays={0} />)
+
+    const d = container.querySelector('path[stroke="var(--color-chart-reference)"]')?.getAttribute('d') ?? ''
+    expect(d).toMatch(/^M0\.2 (\S+) L0\.8 \1$/)
   })
 
   it('desenha uma linha de média da janela exibida, rotulada no próprio gráfico — sem repetir o valor no painel do dia', () => {
