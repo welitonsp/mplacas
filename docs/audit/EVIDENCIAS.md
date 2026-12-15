@@ -238,3 +238,9 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Dono aplicou o rótulo `visual-change-approved` no #426 e confirmou por escrito ("PRONTO"). #426 (esperado de cada dia pelo sol do dia e rendimento recente) mesclado como `ae6028f`, com CI verde, incluindo `visual-regression`. Sem DDL.
 - Deploy no Render `dep-dcgj9k8u01pc73e0c6u0` no ar às 12h39 UTC; "Application startup complete" às 12h39min30s UTC, sem erros nos logs. Frontend publicado pelo `Deploy Frontend` (execução 49541799931), com sucesso.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `0e1df63` para `ae6028f`.
+
+## Deploy após #431 (15/12/2026, 10h53)
+
+- Dono aprovou as 8 melhorias em 15/12/2026 ("Aprovado registra essas melhorias em check list e pode começar pelo 1") e deixou branch, PR, merge e deploy sem pedir. #431 (comparação entre os dois inversores em dias de sol parecido, ADR-106) mesclado como `4885871`, com CI verde, incluindo `visual-regression` (sem mudança de tela). Sem DDL.
+- Deploy no Render `dep-dcgkc3vavr4c73c5iqb0` no ar às 13h53 UTC; "Application startup complete" às 13h53min07s UTC, sem erros nos logs. Leva também o #430, que era só de frontend.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `ae6028f` para `4885871`.
