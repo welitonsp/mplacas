@@ -265,6 +265,13 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
 
+## Deploy após #452 (15/12/2026, 16h31)
+
+- Item 7 das melhorias: segunda opinião do PVGIS (ADR-110). `PVcalc` do PVGIS (gratuito, sem chave) com localização, potência, inclinação, orientação e relevo, 14% de perdas; comando `/pvgis`, linha no `/mes` e `GET /pvgis/comparison`. Host `re.jrc.ec.europa.eu` entra na allowlist de saída. Mesclado como `14696d9`, com CI verde; a revisão automática não rodou por limite de uso.
+- Sem DDL e sem job novo: o esperado do PVGIS fica em memória por uma semana.
+- Deploy no Render `dep-dcgpap0n74is73fhrikg` no ar às 19h31 UTC; "Application startup complete" às 19h31min52s UTC, sem erros nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `5299089` para `14696d9`.
+
 ## Deploy após #450 (15/12/2026, 16h12)
 
 - Item 6 das melhorias: previsão de produção (ADR-109). Sol previsto pela Open-Meteo × aproveitamento mediano dos últimos 30 dias completos, com faixa pelos decis; linha "Previsão para hoje" no resumo das 6h07 e comandos `/hoje` (leitura ao vivo da NEPViewer e previsão do dia), `/amanha` e `/mes`. Mesclado como `5299089`, com CI verde; a revisão automática não rodou por limite de uso.
