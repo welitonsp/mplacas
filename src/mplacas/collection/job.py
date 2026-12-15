@@ -54,6 +54,9 @@ async def run_solar_collection(
                 end=target_date,
                 consolidate_through=target_date,
             )
+        await _collect_day_curves_best_effort(
+            client=client, plant_id=plant_id, target_date=target_date, provider=provider
+        )
         logger.info(
             "solar_collection_job_completed",
             extra={
@@ -111,6 +114,34 @@ async def run_solar_collection(
         return None
     finally:
         await client.aclose()
+
+
+async def _collect_day_curves_best_effort(
+    *, client, plant_id, target_date: date, provider: str
+) -> None:
+    """Curva do dia de cada inversor (item 3). Nunca derruba a coleta diária."""
+    from mplacas.daycurve.collect import collect_day_curves
+
+    try:
+        async with SessionFactory() as session:
+            await set_platform_context(session)
+            await collect_day_curves(
+                session,
+                source_client=client,
+                plant_id=plant_id,
+                day=target_date,
+                source=ENERGY_SOURCES[provider],
+            )
+            await session.commit()
+    except Exception as exc:  # noqa: BLE001 — curva é bônus; a produção já foi gravada
+        logger.warning(
+            "day_curve_collection_failed",
+            extra={
+                "plant_id": str(plant_id),
+                "target_date": target_date.isoformat(),
+                "error_code": type(exc).__name__,
+            },
+        )
 
 
 async def _enqueue_retry(
