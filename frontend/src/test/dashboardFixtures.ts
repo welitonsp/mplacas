@@ -121,6 +121,29 @@ export const deviceDailyStatusPayload = {
       yield_unavailable_reason: 'NOT_REPORTED',
     },
   ],
+  // ADR-106: o inversor que reporta gerou 66% do outro nos últimos 7 dias,
+  // perto do normal em dias de sol parecido (68%).
+  inverter_comparison: {
+    end_date: '2026-08-11',
+    unavailable_reason: null,
+    reference_device_id: '22222222-2222-2222-2222-222222222222',
+    reference_serial_number: 'SN-0987654321',
+    recent_days: 7,
+    baseline_days: 60,
+    change_threshold_points: '12',
+    comparisons: [
+      {
+        device_id: '11111111-1111-1111-1111-111111111111',
+        serial_number: 'SN-1234567890',
+        recent_ratio_percent: '65.9',
+        usual_ratio_percent: '67.5',
+        change_points: '-1.6',
+        change_status: 'STABLE',
+        recent_days_used: 7,
+        unavailable_reason: null,
+      },
+    ],
+  },
 }
 
 // Resposta de exemplo para `GET /energy/executive/latest` — usada pelo módulo

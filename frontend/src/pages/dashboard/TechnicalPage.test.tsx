@@ -88,9 +88,12 @@ describe('TechnicalPage — módulo Técnico (ADR-072, Etapa 2)', () => {
     expect(inverterHeading).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(within(region).getByText('SN-1234567890')).toBeInTheDocument()
-      expect(within(region).getByText('SN-0987654321')).toBeInTheDocument()
+      // Cada número de série aparece no cartão do inversor e de novo na
+      // comparação entre eles (ADR-106).
+      expect(within(region).getAllByText('SN-1234567890').length).toBeGreaterThan(0)
+      expect(within(region).getAllByText(/SN-0987654321/).length).toBeGreaterThan(0)
     })
+    expect(within(region).getByText('Um inversor em relação ao outro')).toBeInTheDocument()
     // O inversor silencioso nunca vira "0" nem some — aparece nomeado.
     expect(within(region).getByText('Não reportou')).toBeInTheDocument()
 
