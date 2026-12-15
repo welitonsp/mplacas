@@ -198,6 +198,13 @@ export async function fetchDeviceDailyStatus(plantId: string): Promise<Response>
   return apiFetch(`/devices/daily-status?plant_id=${encodeURIComponent(plantId)}`)
 }
 
+// Diário de manutenção da usina (`GET /maintenance/events`, ADR-107):
+// limpezas e visitas técnicas registradas pelo Telegram, cada uma com o
+// resultado já calculado no backend (ver `maintenance-contracts.ts`).
+export async function fetchMaintenanceEvents(plantId: string): Promise<Response> {
+  return apiFetch(`/maintenance/events?plant_id=${encodeURIComponent(plantId)}`)
+}
+
 // Explicação em linguagem natural do estado executivo do ciclo atual
 // (`GET /energy/explanations/latest`, `explanations/router.py:27`, T4 do
 // plano de auditoria 2026-08-12) — camada interpretativa OPCIONAL sobre os

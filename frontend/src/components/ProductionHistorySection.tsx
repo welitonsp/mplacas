@@ -8,6 +8,7 @@ import {
   productionAlertSignal,
   type ProductionPeriodDays,
 } from '../lib/dashboard/production-alerts'
+import type { MaintenanceEventsResponse } from '../lib/dashboard/maintenance-contracts'
 import type { ExpectedDailyProduction } from '../lib/dashboard/photovoltaic-contracts'
 import { baselineUnavailableMessage } from '../lib/dashboard/photovoltaic-contracts'
 import { toNumber } from '../lib/format'
@@ -94,6 +95,7 @@ export function ProductionHistorySection({
   periodDays,
   onPeriodChange,
   detailsHeading,
+  maintenance = null,
 }: {
   anomalyState: AnomalyFetchState
   // `null` = baseline sazonal ainda carregando.
@@ -108,6 +110,9 @@ export function ProductionHistorySection({
   // Título da seção em `details` — só aparece quando há conteúdo, para não
   // sobrar um título solto enquanto o gráfico mostra carregando/erro.
   detailsHeading?: string
+  // Diário de manutenção (ADR-107): marcadores no gráfico. `null` enquanto
+  // carrega ou se a leitura falhar — o gráfico não depende dele.
+  maintenance?: MaintenanceEventsResponse | null
 }) {
   const [ownPeriodDays, setOwnPeriodDays] = useProductionPeriodPreference()
   const selectedPeriodDays = periodDays ?? ownPeriodDays
@@ -263,6 +268,7 @@ export function ProductionHistorySection({
       expectedAvailable={expectedAvailable}
       headerAction={layout === 'chart' ? periodSelector : undefined}
       tall={layout === 'chart'}
+      maintenance={maintenance}
     />
   )
 

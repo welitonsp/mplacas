@@ -6,12 +6,13 @@ import {
   ANOMALY_LEGEND,
   SEVERITY_BAR,
   SEVERITY_TEXT,
-  levelLabel,
   levelSeverity,
   performanceSeverity,
 } from '../lib/dashboard/visuals'
+import type { MaintenanceEventsResponse } from '../lib/dashboard/maintenance-contracts'
+import { MaintenanceDayMarker, MaintenanceLegendItem, maintenanceAriaText, maintenanceByDay } from './ProductionHistoryMaintenance'
 import { Card } from './Card'
-import { ProductionHistoryDayDetail } from './ProductionHistoryDayDetail'
+import { ProductionHistoryDayDetail, buildDayValueText } from './ProductionHistoryDayDetail'
 
 // Dia sem produção esperada para comparar (`level === null`). Antes era cinza
 // (`SEVERITY_BAR.neutral`), e numa usina ainda sem baseline sazonal o gráfico
@@ -34,6 +35,7 @@ export function ProductionHistoryChart({
   expectedAvailable = true,
   headerAction,
   tall = false,
+  maintenance = null,
 }: {
   daily: AnomalyDailyPoint[]
   currentStreakDays: number
@@ -48,6 +50,8 @@ export function ProductionHistoryChart({
   // referência esperada (baseline sazonal) some, sem impedir o card inteiro de
   // montar (ver `ProductionHistorySection`).
   expectedAvailable?: boolean
+  // Diário de manutenção (ADR-107); `null` = sem marcadores.
+  maintenance?: MaintenanceEventsResponse | null
 }) {
   const chartHeight = tall ? '280px' : '220px'
   // Dia selecionado. `null` = último dia (padrão inicial). Uma vez que o
@@ -170,8 +174,12 @@ export function ProductionHistoryChart({
   const hasUnassessedDay = daily.some((d) => d.level === null)
   const allUnassessed = daily.every((d) => d.level === null)
 
+  const maintenanceByDate = maintenanceByDay(daily, maintenance)
+  const hasMaintenance = maintenanceByDate.size > 0
+
   const activeIndex = selectedIndex ?? daily.length - 1
   const activeDay = daily[activeIndex]
+  const activeMaintenance = maintenanceByDate.get(activeDay.date) ?? []
   const activeSeverity = levelSeverity(activeDay.level)
   const activeActual = toNumber(activeDay.actual_production_kwh)
   const activeAverageDeltaPercent =
@@ -186,20 +194,6 @@ export function ProductionHistoryChart({
         : activeAverageDeltaPercent < 0
           ? SEVERITY_TEXT.warning
           : SEVERITY_TEXT.success
-
-  // Texto acessível do dia ativo: quando `expected_production_kwh` é `null`
-  // (sem expectativa disponível pra esse dia), a frase NÃO pode dizer "0 kWh
-  // esperados" nem citar um nível — isso fabricaria um valor e uma severidade
-  // que o backend explicitamente não calculou (ver `AnomalyDailyPoint.level`).
-  // Quando o valor existe, é o esperado para o sol daquele dia.
-  function buildDayValueText(day: AnomalyDailyPoint): string {
-    const actualText = `${formatNumber(toNumber(day.actual_production_kwh) ?? 0)} kWh produzidos`
-    const expected = toNumber(day.expected_production_kwh)
-    if (expected == null || day.level === null) return `${formatShortDate(day.date)}: ${actualText}.`
-    return `${formatShortDate(day.date)}: ${actualText}. Esperado para o sol do dia: ${formatNumber(
-      expected
-    )} kWh. Nível: ${levelLabel(day.level)}.`
-  }
 
   function moveSelection(delta: number) {
     const next = Math.min(daily.length - 1, Math.max(0, activeIndex + delta))
@@ -338,6 +332,7 @@ export function ProductionHistoryChart({
             Irradiância solar — eixo à direita, kWh/m²
           </li>
         )}
+        {hasMaintenance && <MaintenanceLegendItem />}
       </ul>
 
       {productionReadout != null && (
@@ -497,7 +492,7 @@ export function ProductionHistoryChart({
                 aria-valuemin={0}
                 aria-valuemax={daily.length - 1}
                 aria-valuenow={activeIndex}
-                aria-valuetext={buildDayValueText(activeDay)}
+                aria-valuetext={buildDayValueText(activeDay) + maintenanceAriaText(activeMaintenance)}
                 onKeyDown={handleChartKeyDown}
               >
                 {daily.map((d, i) => {
@@ -531,6 +526,7 @@ export function ProductionHistoryChart({
                         } ${isActive ? '' : 'hover:brightness-110'}`}
                         style={{ height: `${Math.max(barHeightPercent, 2)}%` }}
                       />
+                      {maintenanceByDate.has(d.date) && <MaintenanceDayMarker />}
                       {isActive && (
                         <span
                           data-testid="production-history-active-marker"
@@ -601,6 +597,8 @@ export function ProductionHistoryChart({
         activeYieldValue={activeYieldValue}
         activeYieldDeviationPercent={activeYieldDeviationPercent}
         activeTemperature={activeTemperature}
+        activeMaintenance={activeMaintenance}
+        normalVariationPercent={maintenance?.normal_variation_percent ?? null}
       />
     </Card>
   )

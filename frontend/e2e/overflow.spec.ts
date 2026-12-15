@@ -18,6 +18,7 @@ import { expect, test } from '@playwright/test'
 import {
   anomalyPayload,
   deviceDailyStatusPayload,
+  maintenanceEventsPayload,
   executivePayload,
   financialReturnUnavailablePayload,
   monthlyHistoryPayload,
@@ -52,6 +53,7 @@ test.describe('layout não rola de lado', () => {
       ['**/photovoltaic/summary*', photovoltaicSummaryPayload],
       ['**/energy/financial-return/latest*', financialReturnUnavailablePayload],
       ['**/devices/daily-status*', deviceDailyStatusPayload],
+      ['**/maintenance/events*', maintenanceEventsPayload],
       ['**/reports/monthly/history*', monthlyHistoryPayload],
       ['**/plants/*/provider-account', {
         status: 'CONECTADA',
