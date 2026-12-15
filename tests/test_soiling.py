@@ -293,6 +293,41 @@ def test_current_spell_with_unknown_rain_is_not_estimated() -> None:
     assert digest_line(status) is None
 
 
+def test_capacity_change_near_a_rain_is_not_measured() -> None:
+    yields, production, rain = _sawtooth([0, 40, 100, 150], end=200)
+    status = estimate_soiling(
+        day_yields=yields,
+        daily_production_kwh=production,
+        rain_mm=rain,
+        manual_cleanings=[],
+        last_complete_day=START + timedelta(days=200),
+        tariff_brl_kwh=None,
+        capacity_change_days=[START + timedelta(days=103)],
+    )
+    assert [event.day for event in status.events] == [
+        START + timedelta(days=150),
+        START + timedelta(days=40),
+    ]
+    assert status.status == STATUS_NOT_ENOUGH_HISTORY
+
+
+def test_missing_production_day_withholds_the_loss_since_cleaning() -> None:
+    yields, production, rain = _sawtooth([0, 40, 100, 150], end=200)
+    del production[START + timedelta(days=170)]
+    status = estimate_soiling(
+        day_yields=yields,
+        daily_production_kwh=production,
+        rain_mm=rain,
+        manual_cleanings=[],
+        last_complete_day=START + timedelta(days=200),
+        tariff_brl_kwh=Decimal("1.20"),
+    )
+    assert status.status == STATUS_ESTIMATED
+    assert (status.lost_since_cleaning_kwh, status.lost_since_cleaning_brl) == (None, None)
+    assert status.loss_percent is not None
+    assert "Desde a última lavagem" not in status_message(status)
+
+
 def test_recent_rain_means_the_rain_is_cleaning() -> None:
     yields, production, rain = _sawtooth([0, 40, 100, 150, 195], end=200)
     status = estimate_soiling(

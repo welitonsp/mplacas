@@ -18,8 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.data_quality import is_nonnegative_finite
-from mplacas.db.models import MaintenanceEvent
-from mplacas.maintenance.service import KIND_CLEANING, load_complete_days
+from mplacas.db.models import Device, DeviceDcCapacityChange, MaintenanceEvent
+from mplacas.maintenance.service import (
+    KIND_CLEANING,
+    load_complete_days,
+    load_complete_production,
+)
 from mplacas.reports.snapshot import MonthlyReportSnapshotRepository
 from mplacas.soiling.estimate import SoilingStatus, estimate_soiling
 
@@ -69,6 +73,27 @@ async def _manual_cleanings(
     )
 
 
+async def _capacity_change_days(session: AsyncSession, *, plant_id: uuid.UUID) -> set[date]:
+    """Dias em que entrou ou saiu inversor, ou mudou a potência DC de algum."""
+    days: set[date] = set()
+    for active_from, retired_on in (
+        await session.execute(
+            select(Device.active_from, Device.retired_on).where(Device.plant_id == plant_id)
+        )
+    ).all():
+        days.update(day for day in (active_from, retired_on) if day is not None)
+    days.update(
+        (
+            await session.scalars(
+                select(DeviceDcCapacityChange.changed_on)
+                .join(Device, Device.id == DeviceDcCapacityChange.device_id)
+                .where(Device.plant_id == plant_id)
+            )
+        ).all()
+    )
+    return days
+
+
 async def latest_kwh_value(session: AsyncSession, *, plant_id: uuid.UUID) -> Decimal | None:
     """Valor de 1 kWh na conta: a tarifa da economia do relatório mais recente."""
     snapshot = await MonthlyReportSnapshotRepository(session).latest(plant_id=plant_id)
@@ -100,7 +125,9 @@ async def assess_plant_soiling(
     )
     return estimate_soiling(
         day_yields={day: production / sun for day, (production, sun) in complete.items()},
-        daily_production_kwh={day: production for day, (production, _sun) in complete.items()},
+        daily_production_kwh=await load_complete_production(
+            session, plant_id=plant_id, start=start, end=last_complete_day
+        ),
         rain_mm=await _rain_by_day(session, plant_id=plant_id, start=start, end=last_complete_day),
         manual_cleanings=await _manual_cleanings(
             session, plant_id=plant_id, start=start, end=cleanings_until
@@ -108,4 +135,5 @@ async def assess_plant_soiling(
         last_complete_day=last_complete_day,
         tariff_brl_kwh=await latest_kwh_value(session, plant_id=plant_id),
         cleanings_until=cleanings_until,
+        capacity_change_days=await _capacity_change_days(session, plant_id=plant_id),
     )

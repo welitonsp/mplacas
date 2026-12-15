@@ -234,16 +234,22 @@ def estimate_soiling(
     last_complete_day: date,
     tariff_brl_kwh: Decimal | None,
     cleanings_until: date | None = None,
+    capacity_change_days: Iterable[date] = (),
 ) -> SoilingStatus:
     """Perda por sujeira hoje e o valor de uma limpeza agora.
 
     ``day_yields`` traz só os dias completos (todos os inversores e sol
     medido). ``daily_production_kwh`` é a produção da usina nos mesmos dias.
     ``tariff_brl_kwh`` é o valor de 1 kWh na conta (a tarifa da economia);
-    sem ela, só saem os kWh. ``cleanings_until`` (hoje) deixa entrar uma
+    sem ela, só saem os kWh. ``daily_production_kwh`` pode ter dias sem sol
+    medido; se faltar algum dia desde a última lavagem, a perda acumulada
+    fica de fora. ``capacity_change_days`` são os dias em que entrou ou saiu
+    inversor ou mudou a potência DC: uma lavagem perto deles não é medida,
+    porque o degrau seria da potência nova. ``cleanings_until`` (hoje) deixa entrar uma
     limpeza registrada depois do último dia completo: quem acabou de limpar
     não deve ouvir que precisa limpar.
     """
+    changes = sorted(set(capacity_change_days))
     manual_until = max(last_complete_day, cleanings_until or last_complete_day)
     cleanings = find_cleanings(
         rain_mm={day: amount for day, amount in rain_mm.items() if day <= last_complete_day},
@@ -258,6 +264,13 @@ def estimate_soiling(
         previous_day = cleaning.day - timedelta(days=cleaning.dry_days_before)
         if not _rain_known(rain_mm, previous_day, cleaning.day - timedelta(days=1)):
             continue  # sem chuva medida em algum dia, a seca não está provada
+        if any(
+            cleaning.day - timedelta(days=WINDOW_DAYS)
+            <= change
+            <= cleaning.day + timedelta(days=WINDOW_DAYS)
+            for change in changes
+        ):
+            continue  # a usina mudou de tamanho entre as duas semanas
         gain = measure_gain(
             cleaning,
             day_yields=day_yields,
@@ -347,12 +360,16 @@ def estimate_soiling(
     rate = rate_percent / 100
     loss = _loss_fraction(rate, dry_days)
 
-    lost_since = Decimal(0)
-    for day, production in daily_production_kwh.items():
-        if not (last_cleaning.day < day <= last_complete_day) or production < 0:
-            continue
+    lost_since: Decimal | None = Decimal(0)
+    day = last_cleaning.day + timedelta(days=1)
+    while day <= last_complete_day and lost_since is not None:
+        production = daily_production_kwh.get(day)
+        if production is None or production < 0:
+            lost_since = None  # falta a produção de algum dia: a soma sairia menor
+            break
         day_loss = _loss_fraction(rate, (day - last_cleaning.day).days)
         lost_since += production * day_loss / (1 - day_loss)
+        day += timedelta(days=1)
 
     recent = [
         daily_production_kwh[day]
@@ -387,8 +404,14 @@ def estimate_soiling(
             else None
         ),
         lost_brl_per_day=_money(lost_per_day, tariff_brl_kwh) if lost_per_day is not None else None,
-        lost_since_cleaning_kwh=lost_since.quantize(_KWH_STEP, rounding=ROUND_HALF_UP),
-        lost_since_cleaning_brl=_money(lost_since, tariff_brl_kwh),
+        lost_since_cleaning_kwh=(
+            lost_since.quantize(_KWH_STEP, rounding=ROUND_HALF_UP)
+            if lost_since is not None
+            else None
+        ),
+        lost_since_cleaning_brl=(
+            _money(lost_since, tariff_brl_kwh) if lost_since is not None else None
+        ),
         cleaning_value_kwh=(
             value_kwh.quantize(_KWH_STEP, rounding=ROUND_HALF_UP) if value_kwh is not None else None
         ),

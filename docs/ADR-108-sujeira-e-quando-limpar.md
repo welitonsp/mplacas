@@ -48,6 +48,11 @@ cada degrau sozinho é ruidoso. Só a média de vários degraus dá uma ordem de
 - Dia sem chuva medida não conta como seco: fica fora das janelas, uma seca com algum dia sem
   chuva medida não entra na taxa, e se faltar chuva em algum dia desde a última lavagem a
   situação é "chuva desconhecida" em vez de uma perda inventada.
+- Uma lavagem não é medida se num intervalo de 7 dias antes ou depois dela entrou ou saiu
+  inversor ou mudou a potência DC de algum (`device_dc_capacity_changes`): o degrau seria da
+  potência nova, não da sujeira.
+- A perda acumulada desde a última lavagem usa a produção completa de cada dia, mesmo sem sol
+  medido; se faltar a produção de algum dia, ela não é mostrada, para não parecer menor.
 - Uma limpeza registrada hoje já conta como a última lavagem no `/sujeira` e na API, embora a
   produção e a chuva só usem os dias completos (até ontem).
 - Situações: sem histórico suficiente, sujeira não detectada, chuva recente (até 14 dias secos:
