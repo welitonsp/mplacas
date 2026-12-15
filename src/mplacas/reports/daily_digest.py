@@ -43,6 +43,9 @@ from mplacas.devices.comparison import (
 from mplacas.maintenance.effect import AFTER_DAYS as MAINTENANCE_AFTER_DAYS
 from mplacas.maintenance.messages import effect_sentence, entry_heading
 from mplacas.maintenance.service import MaintenanceEntry, list_maintenance
+from mplacas.soiling.estimate import SoilingStatus
+from mplacas.soiling.messages import digest_line as soiling_digest_line
+from mplacas.soiling.service import assess_plant_soiling
 from mplacas.messaging.format import (
     Notification,
     Tone,
@@ -99,6 +102,9 @@ class DailyDigestMetrics:
     #: Manutenções cuja semana depois terminou neste dia (ADR-107): o resumo
     #: conta o antes e depois uma vez, no dia em que o resultado fica pronto.
     maintenance_results: tuple[MaintenanceEntry, ...] = ()
+    #: Estimativa de sujeira (ADR-108). A linha só aparece nos marcos de
+    #: dias sem chuva forte (30, 60, 90…), para não repetir todo dia.
+    soiling: SoilingStatus | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +183,9 @@ async def gather_daily_digest_metrics(
         last_complete_day=target_date,
         occurred_on=target_date - timedelta(days=MAINTENANCE_AFTER_DAYS),
     )
+    soiling = await assess_plant_soiling(
+        session, plant_id=plant_id, last_complete_day=target_date
+    )
 
     return DailyDigestMetrics(
         plant_id=plant_id,
@@ -195,6 +204,7 @@ async def gather_daily_digest_metrics(
         inverter_comparison=inverter_comparison,
         inverter_comparison_week_before=week_before,
         maintenance_results=tuple(maintenance_results),
+        soiling=soiling,
     )
 
 
@@ -352,7 +362,9 @@ def render_daily_digest(metrics: DailyDigestMetrics) -> DailyDigestContent:
         f"{entry_heading(entry)}: {effect_sentence(entry.effect)}"
         for entry in metrics.maintenance_results
     )
-    extra_blocks = tuple(block for block in (maintenance, tuple(totals)) if block)
+    soiling_line = soiling_digest_line(metrics.soiling) if metrics.soiling is not None else None
+    soiling = (soiling_line,) if soiling_line else ()
+    extra_blocks = tuple(block for block in (maintenance, soiling, tuple(totals)) if block)
 
     notification = Notification(
         tone=tone,

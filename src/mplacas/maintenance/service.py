@@ -214,6 +214,14 @@ async def load_day_yields(
     consolidada e há irradiação medida maior que zero. Dia parcial ficaria
     com produção baixa demais e pareceria efeito da manutenção.
     """
+    days = await load_complete_days(session, plant_id=plant_id, start=start, end=end)
+    return {day: production / irradiation for day, (production, irradiation) in days.items()}
+
+
+async def load_complete_production(
+    session: AsyncSession, *, plant_id: uuid.UUID, start: date, end: date
+) -> dict[date, Decimal]:
+    """Produção da usina (kWh) nos dias em que todo inversor ativo tem leitura consolidada."""
     if end < start:
         return {}
     devices = (
@@ -248,6 +256,29 @@ async def load_day_yields(
         production[production_date] = production.get(production_date, Decimal(0)) + energy
         reported.setdefault(production_date, set()).add(device_id)
 
+    complete: dict[date, Decimal] = {}
+    for day, total in production.items():
+        expected_devices = {
+            device_id
+            for device_id, active_from, retired_on in devices
+            if (active_from is None or active_from <= day)
+            and (retired_on is None or retired_on > day)
+        }
+        if not expected_devices or not expected_devices <= reported.get(day, set()):
+            continue
+        complete[day] = total
+    return complete
+
+
+async def load_complete_days(
+    session: AsyncSession, *, plant_id: uuid.UUID, start: date, end: date
+) -> dict[date, tuple[Decimal, Decimal]]:
+    """Produção da usina (kWh) e sol do dia (kWh/m²) nos dias completos."""
+    production = await load_complete_production(
+        session, plant_id=plant_id, start=start, end=end
+    )
+    if not production:
+        return {}
     climate = (
         await session.execute(
             select(
@@ -261,19 +292,11 @@ async def load_day_yields(
         )
     ).all()
 
-    yields: dict[date, Decimal] = {}
+    complete: dict[date, tuple[Decimal, Decimal]] = {}
     for day, irradiation in climate:
         if day not in production:
             continue
         if irradiation is None or not is_nonnegative_finite(irradiation) or irradiation <= 0:
             continue
-        expected_devices = {
-            device_id
-            for device_id, active_from, retired_on in devices
-            if (active_from is None or active_from <= day)
-            and (retired_on is None or retired_on > day)
-        }
-        if not expected_devices or not expected_devices <= reported.get(day, set()):
-            continue
-        yields[day] = production[day] / irradiation
-    return yields
+        complete[day] = (production[day], irradiation)
+    return complete
