@@ -659,3 +659,93 @@ def test_api_does_not_show_another_organization_plant(api_setup) -> None:
     )
 
     assert response.status_code in (403, 404)
+
+
+def _auth(org: uuid.UUID, role: OperationsRole = OperationsRole.ADMIN) -> dict[str, str]:
+    return {"Authorization": f"Bearer {encode_access_token(uuid.uuid4(), org, role.value)}"}
+
+
+def test_api_records_and_deletes_from_the_panel(api_setup) -> None:
+    org_a, _org_b, plant_id = api_setup
+    client = TestClient(app)
+    params = {"plant_id": str(plant_id)}
+
+    created = client.post(
+        "/maintenance/events",
+        headers=_auth(org_a),
+        params=params,
+        json={
+            "occurred_on": "2026-12-10",
+            "kind": "TECHNICIAN_VISIT",
+            "note": "  troca   de cabo ",
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert (body["occurred_on"], body["kind"], body["note"], body["source"]) == (
+        "2026-12-10",
+        "TECHNICIAN_VISIT",
+        "troca de cabo",
+        "API",
+    )
+
+    listed = client.get("/maintenance/events", headers=_auth(org_a), params=params).json()
+    assert [event["occurred_on"] for event in listed["events"]] == ["2026-12-10", "2026-12-01"]
+    assert listed["events"][0]["effect"]["status"] == "WAITING"
+
+    deleted = client.delete(
+        f"/maintenance/events/{body['id']}", headers=_auth(org_a), params=params
+    )
+    assert deleted.status_code == 204
+    listed = client.get("/maintenance/events", headers=_auth(org_a), params=params).json()
+    assert [event["occurred_on"] for event in listed["events"]] == ["2026-12-01"]
+    again = client.delete(
+        f"/maintenance/events/{body['id']}", headers=_auth(org_a), params=params
+    )
+    assert again.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("payload", "detail"),
+    [
+        ({"occurred_on": "2026-12-16", "kind": "CLEANING"}, "maintenance_date_in_future"),
+        ({"occurred_on": "2020-01-01", "kind": "CLEANING"}, "maintenance_date_too_old"),
+        ({"occurred_on": "2026-12-10", "kind": "PAINTING"}, None),
+        ({"occurred_on": "2026-12-10", "kind": "CLEANING", "note": "x" * 281}, None),
+    ],
+)
+def test_api_rejects_bad_maintenance(api_setup, payload, detail) -> None:
+    org_a, _org_b, plant_id = api_setup
+    response = TestClient(app).post(
+        "/maintenance/events",
+        headers=_auth(org_a),
+        params={"plant_id": str(plant_id)},
+        json=payload,
+    )
+    assert response.status_code == 422
+    if detail is not None:
+        assert response.json()["detail"] == detail
+
+
+def test_api_write_needs_admin_of_the_plant(api_setup) -> None:
+    org_a, org_b, plant_id = api_setup
+    client = TestClient(app)
+    payload = {"occurred_on": "2026-12-10", "kind": "CLEANING"}
+    params = {"plant_id": str(plant_id)}
+    reader = client.post(
+        "/maintenance/events",
+        headers=_auth(org_a, OperationsRole.READ),
+        params=params,
+        json=payload,
+    )
+    assert reader.status_code == 403
+    outsider = client.post(
+        "/maintenance/events", headers=_auth(org_b), params=params, json=payload
+    )
+    assert outsider.status_code in (403, 404)
+    event_id = client.get(
+        "/maintenance/events", headers=_auth(org_a), params=params
+    ).json()["events"][0]["id"]
+    assert client.delete(
+        f"/maintenance/events/{event_id}", headers=_auth(org_b), params=params
+    ).status_code in (403, 404)

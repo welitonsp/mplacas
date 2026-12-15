@@ -50,6 +50,11 @@ const ExpectedComparisonSection = lazy(() =>
 
 // Curva do dia em chunk próprio (item 3 das melhorias): o gráfico levaria o
 // módulo Energia acima do teto de 15 kB do orçamento de bundle.
+// Diário de manutenção (ADR-112): formulário e lista, carregados à parte para
+// não pesar no primeiro desenho da página.
+const MaintenanceLogSection = lazy(() =>
+  import('./MaintenanceLogSection').then((module) => ({ default: module.MaintenanceLogSection })),
+)
 const DayCurveSection = lazy(() =>
   import('../../components/DayCurveSection').then((module) => ({ default: module.DayCurveSection })),
 )
@@ -152,8 +157,9 @@ export function ProductionPage() {
     parse: parseMonthlyProductionHistory,
     errorMessage: 'Erro ao buscar histórico de produção.',
   })
-  // Diário de manutenção (ADR-107): só marca as limpezas e visitas no gráfico.
-  // Falha aqui não aparece na tela — o gráfico segue sem os marcadores.
+  // Diário de manutenção (ADR-107/112): marca as limpezas e visitas no gráfico
+  // e alimenta a seção "Diário de manutenção". No gráfico, uma falha não
+  // aparece (ele segue sem os marcadores); a seção mostra o erro com retry.
   const maintenance = usePlantResource({
     plantId,
     fetcher: fetchMaintenanceEvents,
@@ -361,6 +367,22 @@ export function ProductionPage() {
               setCurveChoice({ plant: plantId, day: date })
               dayCurve.refetch()
             }}
+          />
+        </Suspense>
+      </section>
+
+      <section id="diario-manutencao" aria-labelledby="diario-manutencao-heading" className="mb-6 scroll-mt-24">
+        <SectionTitle as="h2" id="diario-manutencao-heading">
+          Diário de manutenção
+        </SectionTitle>
+        <Suspense fallback={<div className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]" aria-hidden="true" />}>
+          <MaintenanceLogSection
+            plantId={plantId}
+            data={maintenance.data}
+            loading={maintenance.status === 'loading'}
+            error={maintenance.error}
+            onRetry={maintenance.refetch}
+            onChanged={maintenance.refetch}
           />
         </Suspense>
       </section>

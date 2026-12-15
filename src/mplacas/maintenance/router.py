@@ -1,19 +1,23 @@
-"""Leitura do diário de manutenção para o painel (ADR-107).
+"""Diário de manutenção no painel (ADR-107, ADR-112).
 
-Só leitura: quem registra é o dono, pelo Telegram (``/limpeza``,
-``/visita``, ``/manutencao``). O cálculo do antes e depois fica em
+O dono registra pelo Telegram (``/limpeza``, ``/visita``, ``/manutencao``)
+ou pelo painel (``POST /maintenance/events``), e apaga um engano pelo painel
+(``DELETE /maintenance/events/{id}``). O cálculo do antes e depois fica em
 ``maintenance.effect``; aqui só se abre a sessão e se formata a resposta.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
+import uuid
+from datetime import date, timedelta
 from decimal import Decimal
+from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 
 from mplacas.core.plant_time import plant_local_today
-from mplacas.core.tenancy import ReadPlant
+from mplacas.core.tenancy import AdminPlant, ReadPlant
 from mplacas.db.models import Plant
 from mplacas.db.session import SessionFactory
 from mplacas.db.tenant_context import set_principal_context
@@ -23,12 +27,22 @@ from mplacas.maintenance.effect import (
     NORMAL_VARIATION_PERCENT,
     MaintenanceEffect,
 )
-from mplacas.maintenance.service import MaintenanceEntry, list_maintenance
+from mplacas.maintenance.service import (
+    NOTE_MAX_LENGTH,
+    SOURCE_API,
+    MaintenanceEntry,
+    delete_maintenance,
+    list_maintenance,
+    record_maintenance,
+)
+from mplacas.audit.repository import AuditEventRepository
 
 router = APIRouter(prefix="/maintenance", tags=["maintenance"])
 
 #: Quantas manutenções o painel recebe (as mais recentes).
 LIST_LIMIT = 50
+#: Data mais antiga aceita no registro pelo painel (cerca de 5 anos).
+OLDEST_DAYS = 5 * 366
 
 
 def _decimal(value: Decimal | None) -> str | None:
@@ -78,3 +92,86 @@ async def maintenance_events(scoped: ReadPlant) -> dict[str, object]:
         "normal_variation_percent": str(NORMAL_VARIATION_PERCENT),
         "events": [serialize_entry(entry) for entry in entries],
     }
+
+
+class MaintenanceCreate(BaseModel):
+    occurred_on: date
+    kind: Literal["CLEANING", "TECHNICIAN_VISIT", "OTHER"]
+    note: str | None = Field(default=None, max_length=NOTE_MAX_LENGTH)
+
+
+@router.post("/events", status_code=201)
+async def create_maintenance_event(
+    request: Request, scoped: AdminPlant, payload: MaintenanceCreate
+) -> dict[str, object]:
+    """Registra uma limpeza, visita técnica ou outra manutenção pelo painel."""
+    async with SessionFactory() as session:
+        await set_principal_context(session, scoped.principal)
+        plant = await session.get(Plant, scoped.plant_id)
+        if plant is None:
+            raise HTTPException(status_code=404, detail="plant not found")
+        today = plant_local_today(plant.timezone)
+        # Mesmas regras do Telegram: nada no futuro, e até alguns anos atrás.
+        if payload.occurred_on > today:
+            raise HTTPException(status_code=422, detail="maintenance_date_in_future")
+        if payload.occurred_on < today - timedelta(days=OLDEST_DAYS):
+            raise HTTPException(status_code=422, detail="maintenance_date_too_old")
+        event = await record_maintenance(
+            session,
+            plant_id=plant.id,
+            occurred_on=payload.occurred_on,
+            kind=payload.kind,
+            note=payload.note,
+            source=SOURCE_API,
+        )
+        await AuditEventRepository(session).record(
+            request,
+            action="maintenance.recorded",
+            resource_type="maintenance_event",
+            resource_id=str(event.id),
+            outcome="SUCCEEDED",
+            details={
+                "plant_id": str(plant.id),
+                "kind": event.kind,
+                "occurred_on": event.occurred_on.isoformat(),
+            },
+            organization_id=plant.organization_id,
+        )
+        await session.commit()
+    return {
+        "id": str(event.id),
+        "occurred_on": event.occurred_on.isoformat(),
+        "kind": event.kind,
+        "note": event.note,
+        "source": event.source,
+    }
+
+
+@router.delete("/events/{event_id}", status_code=204)
+async def delete_maintenance_event(
+    request: Request, scoped: AdminPlant, event_id: uuid.UUID
+) -> Response:
+    """Apaga uma manutenção registrada por engano (de qualquer origem)."""
+    async with SessionFactory() as session:
+        await set_principal_context(session, scoped.principal)
+        plant = await session.get(Plant, scoped.plant_id)
+        if plant is None:
+            raise HTTPException(status_code=404, detail="plant not found")
+        event = await delete_maintenance(session, plant_id=plant.id, event_id=event_id)
+        if event is None:
+            raise HTTPException(status_code=404, detail="maintenance event not found")
+        await AuditEventRepository(session).record(
+            request,
+            action="maintenance.deleted",
+            resource_type="maintenance_event",
+            resource_id=str(event_id),
+            outcome="SUCCEEDED",
+            details={
+                "plant_id": str(plant.id),
+                "kind": event.kind,
+                "occurred_on": event.occurred_on.isoformat(),
+            },
+            organization_id=plant.organization_id,
+        )
+        await session.commit()
+    return Response(status_code=204)
