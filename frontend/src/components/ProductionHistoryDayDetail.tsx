@@ -1,8 +1,22 @@
 import type { AnomalyDailyPoint } from '../lib/dashboard/contracts'
-import { formatNumber, formatShortDate } from '../lib/format'
+import { formatNumber, formatShortDate, toNumber } from '../lib/format'
 import type { MaintenanceEvent } from '../lib/dashboard/maintenance-contracts'
 import { maintenanceEffectSentence, maintenanceHeading } from '../lib/dashboard/maintenance-contracts'
 import { SEVERITY_DOT, SEVERITY_TEXT, levelLabel, levelSeverity } from '../lib/dashboard/visuals'
+
+// Texto acessível do dia ativo: quando `expected_production_kwh` é `null`
+// (sem expectativa disponível pra esse dia), a frase NÃO pode dizer "0 kWh
+// esperados" nem citar um nível — isso fabricaria um valor e uma severidade
+// que o backend explicitamente não calculou (ver `AnomalyDailyPoint.level`).
+// Quando o valor existe, é o esperado para o sol daquele dia.
+export function buildDayValueText(day: AnomalyDailyPoint): string {
+  const actualText = `${formatNumber(toNumber(day.actual_production_kwh) ?? 0)} kWh produzidos`
+  const expected = toNumber(day.expected_production_kwh)
+  if (expected == null || day.level === null) return `${formatShortDate(day.date)}: ${actualText}.`
+  return `${formatShortDate(day.date)}: ${actualText}. Esperado para o sol do dia: ${formatNumber(
+    expected
+  )} kWh. Nível: ${levelLabel(day.level)}.`
+}
 
 export function ProductionHistoryDayDetail({
   activeDay,
