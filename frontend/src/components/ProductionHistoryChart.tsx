@@ -109,21 +109,31 @@ export function ProductionHistoryChart({
   const belowAverageDays =
     averageProduction == null ? null : actualProductionValues.filter((value) => value < averageProduction).length
 
-  // `expected_production_kwh` é o MESMO valor escalar replicado pelo backend
-  // em todos os dias do período (baseline sazonal do período; não uma
-  // expectativa calculada por dia — ver `anomaly_service.py:145-171`, onde
-  // `expected_daily_production_kwh` é um parâmetro único atribuído sem
-  // variação dentro do laço `for current_day in ...`). Por isso a referência
-  // visual é UMA linha horizontal única (mesmo padrão de `averageLineY`
-  // abaixo), não mais uma polilinha ponto a ponto: desenhar ponto a ponto
-  // sugeria uma variação diária que não existe no dado. Qualquer dia com
-  // valor não-nulo serve pra achar a altura da linha — é sempre o mesmo
-  // número, não uma escolha entre valores diferentes.
-  const expectedDailyValue = expectedAvailable
-    ? (daily.map((d) => toNumber(d.expected_production_kwh)).find((v): v is number => v != null) ?? null)
-    : null
-  const hasExpected = expectedDailyValue != null
-  const expectedLineY = hasExpected ? 100 - clampPercent((expectedDailyValue / maxValue) * 100) : null
+  // `expected_production_kwh` é o esperado DE CADA DIA: o sol do dia vezes o
+  // rendimento mediano dos 30 dias anteriores (ver
+  // `intelligence/anomaly_service.py::expected_for_day`, revisão de
+  // 14/12/2026). Antes era o mesmo escalar sazonal em todos os dias e o
+  // gráfico desenhava uma linha horizontal; agora o valor muda com o sol, então
+  // a referência é uma polilinha tracejada ponto a ponto, interrompida nos dias
+  // sem esperado (mesmo desenho da irradiância, ver `buildIrradiationPath`).
+  const expectedValues = daily.map((d) => (expectedAvailable ? toNumber(d.expected_production_kwh) : null))
+  const hasExpected = expectedValues.some((v) => v != null)
+
+  function buildExpectedPath(): string {
+    let d = ''
+    let drawing = false
+    expectedValues.forEach((v, i) => {
+      if (v == null) {
+        drawing = false
+        return
+      }
+      const x = i + 0.5
+      const y = 100 - clampPercent((v / maxValue) * 100)
+      d += `${drawing ? 'L' : 'M'}${x} ${y} `
+      drawing = true
+    })
+    return d.trim()
+  }
 
   // % de desempenho do período: soma do real dividido pela soma do esperado no
   // conjunto de dias exibido — derivado do array `daily` já em mãos, sem cálculo
@@ -170,17 +180,14 @@ export function ProductionHistoryChart({
   // (sem expectativa disponível pra esse dia), a frase NÃO pode dizer "0 kWh
   // esperados" nem citar um nível — isso fabricaria um valor e uma severidade
   // que o backend explicitamente não calculou (ver `AnomalyDailyPoint.level`).
-  // Quando o valor existe, a frase diz "baseline esperado do período", nunca
-  // "esperado hoje": é o mesmo escalar replicado em todos os dias do recorte
-  // (ver comentário de `expectedDailyValue` acima), não uma previsão deste
-  // dia específico.
+  // Quando o valor existe, é o esperado para o sol daquele dia.
   function buildDayValueText(day: AnomalyDailyPoint): string {
     const actualText = `${formatNumber(toNumber(day.actual_production_kwh) ?? 0)} kWh produzidos`
     const expected = toNumber(day.expected_production_kwh)
     if (expected == null || day.level === null) return `${formatShortDate(day.date)}: ${actualText}.`
-    return `${formatShortDate(day.date)}: ${actualText}. Baseline esperado do período: ${formatNumber(
+    return `${formatShortDate(day.date)}: ${actualText}. Esperado para o sol do dia: ${formatNumber(
       expected
-    )} kWh/dia. Nível: ${levelLabel(day.level)}.`
+    )} kWh. Nível: ${levelLabel(day.level)}.`
   }
 
   function moveSelection(delta: number) {
@@ -305,7 +312,7 @@ export function ProductionHistoryChart({
         {hasExpected && (
           <li className="inline-flex items-center gap-2">
             <span className="w-4 border-t-2 border-dashed border-[var(--color-chart-reference)]" />
-            Média diária esperada (baseline sazonal)
+            Esperado para o sol de cada dia
           </li>
         )}
         {averageProduction != null && (
@@ -420,18 +427,16 @@ export function ProductionHistoryChart({
                 </svg>
               )}
 
-              {hasExpected && expectedLineY != null && (
+              {hasExpected && (
                 <svg
                   className="pointer-events-none absolute inset-0 z-20 h-full w-full"
                   viewBox={`0 0 ${daily.length} 100`}
                   preserveAspectRatio="none"
                   aria-hidden="true"
                 >
-                  <line
-                    x1="0"
-                    x2={daily.length}
-                    y1={expectedLineY}
-                    y2={expectedLineY}
+                  <path
+                    d={buildExpectedPath()}
+                    fill="none"
                     stroke="var(--color-chart-reference)"
                     strokeWidth="2"
                     strokeDasharray="6 4"
@@ -440,17 +445,9 @@ export function ProductionHistoryChart({
                 </svg>
               )}
 
-              {/* Rótulo direto na ponta das linhas de referência: lê-se o
-                  valor sem procurar na legenda. */}
-              {hasExpected && expectedLineY != null && (
-                <span
-                  className="pointer-events-none absolute right-1 z-30 -translate-y-full rounded bg-[var(--color-surface)] px-1 text-xs font-semibold tabular-nums text-[var(--color-chart-reference)]"
-                  style={{ top: `${expectedLineY}%` }}
-                  aria-hidden="true"
-                >
-                  Esperado {formatNumber(expectedDailyValue, 0)}
-                </span>
-              )}
+              {/* Rótulo direto na ponta da linha de média: lê-se o valor sem
+                  procurar na legenda. O esperado muda a cada dia e aparece no
+                  painel do dia selecionado. */}
               {averageLineY != null && averageProduction != null && (
                 <span
                   className="pointer-events-none absolute left-1 z-30 -translate-y-full rounded bg-[var(--color-surface)] px-1 text-xs font-semibold tabular-nums text-[var(--color-brand-primary)]"

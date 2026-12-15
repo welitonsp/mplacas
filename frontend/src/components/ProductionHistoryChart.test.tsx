@@ -242,7 +242,7 @@ describe('ProductionHistoryChart — dia sem expectativa (level: null)', () => {
   })
 })
 
-describe('ProductionHistoryChart — eixo Y e linha de referência esperada (baseline sazonal)', () => {
+describe('ProductionHistoryChart — eixo Y e linha do esperado de cada dia', () => {
   it('mostra o eixo Y com rótulos numéricos de 0, metade e máximo, baseados no maxValue real', () => {
     // maxValue = max(actual, expected) do conjunto (expected=50 em todo dia) * 1.1 = 55.
     render(<ProductionHistoryChart daily={DAILY} currentStreakDays={0} />)
@@ -252,23 +252,26 @@ describe('ProductionHistoryChart — eixo Y e linha de referência esperada (bas
     expect(screen.getByText('0 kWh')).toBeInTheDocument()
   })
 
-  it('desenha a linha de referência esperada como uma única linha horizontal, não um traço por barra (o valor é o mesmo escalar em todos os dias)', () => {
-    const { container } = render(<ProductionHistoryChart daily={DAILY} currentStreakDays={0} />)
+  it('desenha o esperado como uma polilinha tracejada ponto a ponto, porque o esperado muda com o sol de cada dia', () => {
+    const daily = [
+      buildDaily('2026-07-01', 10, { expected_production_kwh: 20 }),
+      buildDaily('2026-07-02', 20, { expected_production_kwh: null, level: null }),
+      buildDaily('2026-07-03', 30, { expected_production_kwh: 50 }),
+      buildDaily('2026-07-04', 30, { expected_production_kwh: 40 }),
+    ]
+    const { container } = render(<ProductionHistoryChart daily={daily} currentStreakDays={0} />)
 
-    // Um único elemento `<line>` de referência, não um `<path>`/traço por dia.
-    const referenceLines = container.querySelectorAll('line[stroke="var(--color-chart-reference)"]')
-    expect(referenceLines).toHaveLength(1)
-    // A linha cobre a largura inteira do gráfico (0 até o total de dias), não
-    // um segmento por barra — mesmo padrão da linha "Média da janela exibida".
-    expect(referenceLines[0]).toHaveAttribute('x1', '0')
-    expect(referenceLines[0]).toHaveAttribute('x2', String(DAILY.length))
-    expect(referenceLines[0].getAttribute('y1')).toBe(referenceLines[0].getAttribute('y2'))
-    expect(container.querySelectorAll('path[stroke-dasharray]')).toHaveLength(0)
+    expect(container.querySelectorAll('line[stroke="var(--color-chart-reference)"]')).toHaveLength(0)
+    const path = container.querySelector('path[stroke="var(--color-chart-reference)"]')
+    expect(path).toBeInTheDocument()
+    expect(path).toHaveAttribute('stroke-dasharray', '6 4')
+    // Um trecho por sequência de dias com esperado: o dia sem esperado
+    // interrompe a linha em vez de ligar 20 a 50 por cima dele.
+    const d = path?.getAttribute('d') ?? ''
+    expect(d.match(/M/g)).toHaveLength(2)
+    expect(d.startsWith('M0.5 ')).toBe(true)
 
-    // Rótulo não afirma expectativa por dia — deixa explícito que é a média
-    // diária do período (baseline sazonal), não uma previsão diária.
-    expect(screen.getByText('Média diária esperada (baseline sazonal)')).toBeInTheDocument()
-    expect(screen.queryByText('Esperado')).not.toBeInTheDocument()
+    expect(screen.getByText('Esperado para o sol de cada dia')).toBeInTheDocument()
   })
 
   it('desenha uma linha de média da janela exibida, rotulada no próprio gráfico — sem repetir o valor no painel do dia', () => {
@@ -291,32 +294,29 @@ describe('ProductionHistoryChart — eixo Y e linha de referência esperada (bas
 
     expect(container.querySelectorAll('path[stroke-dasharray]')).toHaveLength(0)
     expect(container.querySelectorAll('line[stroke="var(--color-chart-reference)"]')).toHaveLength(0)
-    expect(screen.queryByText('Média diária esperada (baseline sazonal)')).not.toBeInTheDocument()
-    expect(screen.queryByText('Esperado')).not.toBeInTheDocument()
+    expect(screen.queryByText('Esperado para o sol de cada dia')).not.toBeInTheDocument()
     // As barras de produção real continuam presentes.
     expect(screen.getByRole('slider')).toBeInTheDocument()
   })
 
-  it('o painel do dia mostra só o que é do dia: o baseline do período fica no rótulo da linha "Esperado N"', () => {
+  it('o painel do dia mostra o esperado do próprio dia, junto da produção real e do desvio do backend', () => {
     render(<ProductionHistoryChart daily={DAILY} currentStreakDays={0} />)
 
-    // O baseline é um escalar do recorte inteiro: aparece uma vez, na linha.
-    expect(screen.getByText('Esperado 50')).toBeInTheDocument()
     const liveRegion = document.querySelector('[aria-live="polite"]') as HTMLElement
-    expect(within(liveRegion).queryByText(/Baseline esperado/)).not.toBeInTheDocument()
-    expect(within(liveRegion).queryByText('Esperado:')).not.toBeInTheDocument()
-    // O que é do dia continua: produção real e desvio do backend.
+    expect(within(liveRegion).getByText(/Esperado:/)).toBeInTheDocument()
+    expect(within(liveRegion).getByText('50 kWh')).toBeInTheDocument()
     expect(within(liveRegion).getByText(/Real:/)).toBeInTheDocument()
     expect(within(liveRegion).getByText(/Desvio:/)).toBeInTheDocument()
+    expect(screen.queryByText('Esperado 50')).not.toBeInTheDocument()
   })
 
-  it('o texto acessível (aria-valuetext) do dia ativo descreve o valor esperado como baseline do período, não como expectativa do dia', () => {
+  it('o texto acessível (aria-valuetext) do dia ativo descreve o esperado para o sol daquele dia', () => {
     render(<ProductionHistoryChart daily={DAILY} currentStreakDays={0} />)
 
     const slider = screen.getByRole('slider')
     expect(slider).toHaveAttribute(
       'aria-valuetext',
-      '03/07: 30 kWh produzidos. Baseline esperado do período: 50 kWh/dia. Nível: Normal.'
+      '03/07: 30 kWh produzidos. Esperado para o sol do dia: 50 kWh. Nível: Normal.'
     )
   })
 })

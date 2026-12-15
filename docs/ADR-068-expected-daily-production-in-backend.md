@@ -442,3 +442,31 @@ era usado nos primeiros dias do mês, traria o céu claro de outra época do ano
 sirva, a expectativa fica indisponível com o quinto motivo, `STALE_BASELINE`, só em
 `expected_daily_production_unavailable_reason` (o bloco de baseline continua mostrando o snapshot
 mais recente). Sem data explícita, o "hoje" é o do fuso da usina.
+
+## Adendo (esperado de cada dia, 14/12/2026)
+
+**Proposta, aguardando aprovação do Weliton antes do merge.** A classificação dos dias
+(`analyze_recent_persisted_anomalies`, que alimenta a tela de produção e os alertas) deixa de
+comparar todo dia com o mesmo escalar. O esperado de cada dia passa a ser
+`irradiação do dia × mediana do rendimento (kWh por kWh/m²) dos 30 dias anteriores`, a mesma
+mediana rolante que a tela já mostra como rendimento (`_trailing_rendimento_medians`). O escalar
+desta ADR continua sendo o portão: sem ele o dia não é avaliado, e ele é o esperado do dia quando
+falta irradiação ou há menos de 5 dias de histórico. `/photovoltaic/summary` e o cartão de produção
+esperada não mudam.
+
+Causa, com os dados reais da Usina Weliton (revisão de 14/12/2026, só leitura no Neon): o PR do
+ano de referência congelado (ago/2024 a jul/2025) vai de 0,50 (dezembro) a 0,98 (julho), contra
+0,72 a 0,86 medidos nos 12 meses seguintes. O de julho veio logo depois de um salto de ~25% na
+produção dos dois inversores em 25/06/2025. Um envelope de céu limpo também não sabe se o dia teve
+sol. Testado nos mesmos 12 meses (dez/2025 a dez/2026, 335 dias com esperado):
+
+| Referência | Dias marcados | Anomalias | Julho (marcados) | Desvio absoluto médio |
+|---|---|---|---|---|
+| Escalar atual (P90 × PR do ano de referência) | 94 | 16 | 28 | 19,4% |
+| Escalar com PR dos 30 dias anteriores | 143 | 45 | 7 | 17,8% |
+| Sol do dia × rendimento dos 30 dias anteriores | 52 | 13 | 0 | 11,4% |
+
+Trocar só o PR do escalar piora, porque o envelope de céu limpo continua cobrando sol de dias
+nublados. As 13 anomalias que sobram são dias em que o Open-Meteo marcou sol e os dois inversores
+caíram juntos, o que parece nuvem local que o dado de clima não viu. Uma perda lenta (sujeira
+acumulando) acompanha a mediana de 30 dias e não vira anomalia diária, nem antes nem agora.

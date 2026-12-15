@@ -5,7 +5,7 @@ from bisect import bisect_left
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
 
 from sqlalchemy import select
@@ -56,6 +56,11 @@ IRRADIATION_MEDIAN_LOOKBACK_DAYS = 30
 #: layer with the calculation it gates, same reasoning as
 #: `mplacas.devices.metrics.DEVICE_NORMAL_THRESHOLD`.
 YIELD_ATYPICAL_THRESHOLD_PERCENT = Decimal("20")
+
+
+#: Casas do esperado de cada dia, as mesmas de
+#: `mplacas.photovoltaic.expected_production` (kWh com três casas).
+_EXPECTED_QUANTUM = Decimal("0.001")
 
 
 class AnomalyDataNotFoundError(LookupError):
@@ -239,6 +244,44 @@ def _yield_deviation_percent(
     if day_yield is None or reference is None or reference <= 0:
         return None
     return (day_yield - reference) / reference * Decimal("100")
+
+
+def expected_for_day(
+    seasonal_expected_kwh: Decimal | None,
+    irradiation_kwh_m2: Decimal | None,
+    reference_yield: Decimal | None,
+) -> Decimal | None:
+    """Produção esperada de UM dia: o sol do dia vezes o rendimento recente.
+
+    Antes, todo dia era comparado ao mesmo escalar do ADR-068 (céu limpo P90 ×
+    PR mediano do mês no ano de referência). Com os dados reais da Usina
+    Weliton (dez/2025 a dez/2026, revisão de 14/12/2026) isso falhou de dois
+    jeitos: o PR do ano de referência variou de 0,50 a 0,98 conforme o mês,
+    contra 0,72 a 0,86 medidos, e julho/2026 teve 28 dias marcados só porque o
+    PR de julho veio de logo depois de um salto de ~25% na produção; e um
+    escalar de céu limpo não sabe se o dia teve sol. Aqui o esperado é
+    `irradiação do dia × mediana do rendimento dos 30 dias anteriores` (a
+    mesma mediana rolante de `_trailing_rendimento_medians`, uma definição só
+    no projeto). Nos mesmos 12 meses: dias marcados 94 → 52, julho 28 → 0,
+    anomalias 16 → 13, desvio absoluto médio 19,4% → 11,4%.
+
+    O escalar sazonal continua sendo o portão: sem ele o dia não é avaliado
+    (mesma regra de antes), e ele é o esperado do dia quando falta irradiação
+    ou histórico para a mediana. Nunca inventa um número.
+    """
+    if seasonal_expected_kwh is None:
+        return None
+    if (
+        irradiation_kwh_m2 is None
+        or irradiation_kwh_m2 <= 0
+        or reference_yield is None
+        or reference_yield <= 0
+    ):
+        return seasonal_expected_kwh
+    expected = (irradiation_kwh_m2 * reference_yield).quantize(
+        _EXPECTED_QUANTUM, rounding=ROUND_HALF_UP
+    )
+    return expected if expected > 0 else seasonal_expected_kwh
 
 
 def _trailing_rendimento_medians(
@@ -454,10 +497,13 @@ async def analyze_recent_persisted_anomalies(
             )
             continue
 
+        day_expected = expected_for_day(
+            expected_daily_production_kwh, irradiation, rendimento_medians.get(current_day)
+        )
         assessment = assess_daily_performance(
             DailyPerformanceInput(
                 actual_production_kwh=actual,
-                expected_production_kwh=expected_daily_production_kwh,
+                expected_production_kwh=day_expected,
                 irradiation_kwh_m2=irradiation,
                 data_complete=complete,
                 irradiation_median_kwh_m2=irradiation_median,
@@ -468,7 +514,7 @@ async def analyze_recent_persisted_anomalies(
             DailyPersistedAnomaly(
                 observation_date=current_day,
                 actual_production_kwh=actual,
-                expected_production_kwh=expected_daily_production_kwh,
+                expected_production_kwh=day_expected,
                 irradiation_kwh_m2=irradiation,
                 assessment=assessment,
                 yield_kwh_per_kwh_m2=day_yield,
