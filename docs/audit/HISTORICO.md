@@ -97,3 +97,5 @@
 15/12/2026 (16h12): previsão de produção (item 6). #450 mesclado (`5299089`) e publicado no Render (`dep-dcgp1pgn74is73fh3mr0`), sem erros nos logs. Sem DDL. Pins avançados para `5299089`.
 
 15/12/2026 (16h31): segunda opinião do PVGIS (item 7). #452 mesclado (`14696d9`) e publicado no Render (`dep-dcgpap0n74is73fhrikg`), sem erros nos logs. Sem DDL. Pins avançados para `14696d9`.
+
+15/12/2026 (17h47): resumo semanal e mensal com recordes (item 8). #454 mesclado (`2d82002`) e publicado no Render (`dep-dcgqealbedkc73c77od0`), sem erros nos logs. Sem DDL. Pins avançados para `2d82002`.
