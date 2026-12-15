@@ -124,6 +124,14 @@ def test_cumulative_energy_becomes_power() -> None:
     assert result.curve_kwh == Decimal("3.600")
 
 
+def test_curve_with_gaps_covering_part_of_the_day_is_still_accepted_in_watts() -> None:
+    labels, values = _bell()
+    daily = _bell_kwh(labels, values) / Decimal("0.7")
+    result = check_curve(parse_raw_curve(_payload(labels, values)), daily)
+    assert isinstance(result, CheckedCurve)
+    assert result.reported_as == "POWER_W"
+
+
 def test_curve_that_does_not_match_the_day_is_rejected_with_ratios() -> None:
     labels, values = _bell()
     result = check_curve(parse_raw_curve(_payload(labels, values)), Decimal("100"))
@@ -298,8 +306,15 @@ async def _seed_api(factory) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
     daily = _bell_kwh(labels, values)
     async with factory() as db:
         plant = await _org_plant(db)
-        await _seed_devices(db, plant, [daily, daily])
-        source = _Source({"SN1": _payload(labels, values), "SN2": _payload(labels, values)})
+        await _seed_devices(db, plant, [daily, daily, Decimal("50"), None])
+        source = _Source(
+            {
+                "SN1": _payload(labels, values),
+                "SN2": _payload(labels, values),
+                "SN3": _payload(labels, values),  # não fecha com 50 kWh
+                "SN4": _payload(labels, values),  # sem produção no dia
+            }
+        )
         await collect_day_curves(
             db, source_client=source, plant_id=plant.id, day=DAY, source="NEPVIEWER_V2"
         )
@@ -348,6 +363,8 @@ def test_api_returns_latest_day_with_devices_and_total(api_setup) -> None:
     first = body["devices"][0]
     assert (first["peak_w"], first["first_at"], first["last_at"]) == (600, "05:30", "18:45")
     assert first["points"][0] == ["05:30", 0]
+    assert (first["coverage_percent"], first["day_energy_kwh"] is not None) == ("100", True)
+    assert body["missing_devices"] == ["SN3"]
     assert body["total"]["peak_w"] == 1200
     assert body["total"]["points"][0] == ["05:30", 0]
 
@@ -357,6 +374,7 @@ def test_api_day_without_curve_is_empty(api_setup) -> None:
     body = _get(org, plant_id, date="2026-12-01").json()
     assert body["date"] == "2026-12-01"
     assert body["devices"] == []
+    assert body["missing_devices"] == []
     assert body["total"] == {"peak_w": None, "peak_at": None, "points": []}
     assert body["available_dates"] == ["2026-12-14"]
 

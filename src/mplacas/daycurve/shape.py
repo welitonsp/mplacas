@@ -16,9 +16,16 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-#: Faixa aceita para (energia somada pela curva) / (produção do dia).
-MIN_RATIO = Decimal("0.75")
-MAX_RATIO = Decimal("1.33")
+#: Faixa aceita para (energia somada pela curva) / (produção do dia). Serve
+#: para decidir a unidade, e as leituras candidatas diferem por fator 1000
+#: (W × kW, kWh × Wh), então a faixa pode ser larga sem ambiguidade. Larga de
+#: propósito: no backfill de 15/11 a 14/12/2026 um dos inversores teve 9 dias
+#: com a curva somando 66% a 75% da produção do dia (a curva vem com buracos
+#: em dias de comunicação ruim), e recusar esses dias escondia o inversor
+#: justamente quando ele mais merece atenção. Quanto a curva cobre da
+#: produção do dia vai para o painel (ver ``router.py``).
+MIN_RATIO = Decimal("0.5")
+MAX_RATIO = Decimal("2")
 
 #: Lacuna acima disto não é ligada por linha reta na soma da usina.
 MAX_INTERPOLATION_GAP_MINUTES = 30
