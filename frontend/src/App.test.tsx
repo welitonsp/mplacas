@@ -88,6 +88,9 @@ vi.mock('./lib/api', () => ({
   fetchMaintenanceEvents: vi.fn(async () => {
     throw new Error('mock: sem rede em App.test.tsx')
   }),
+  fetchDayCurve: vi.fn(async () => {
+    throw new Error('mock: sem rede em App.test.tsx')
+  }),
   fetchInvestorPanel: vi.fn(async () => {
     throw new Error('mock: sem rede em App.test.tsx')
   }),

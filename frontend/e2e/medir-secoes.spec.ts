@@ -12,6 +12,7 @@ import {
   anomalyPayload,
   deviceDailyStatusPayload,
   maintenanceEventsPayload,
+  dayCurvePayload,
   executivePayload,
   financialReturnUnavailablePayload,
   monthlyHistoryPayload,
@@ -45,6 +46,7 @@ test('medir seções por módulo', async ({ page }) => {
     ['**/energy/financial-return/latest*', financialReturnUnavailablePayload],
     ['**/devices/daily-status*', deviceDailyStatusPayload],
     ['**/maintenance/events*', maintenanceEventsPayload],
+    ['**/day-curve*', dayCurvePayload],
     ['**/reports/monthly/history*', monthlyHistoryPayload],
   ]
   // ADR-102: sem cookie de sessão, o refresh do carregamento responde 401.

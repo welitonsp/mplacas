@@ -14,6 +14,7 @@ import {
   anomalyPayload,
   deviceDailyStatusPayload,
   maintenanceEventsPayload,
+  dayCurvePayload,
   executivePayload,
   financialReturnUnavailablePayload,
   monthlyHistoryPayload,
@@ -109,6 +110,7 @@ async function interceptarApi(page: import('@playwright/test').Page) {
     ['**/energy/financial-return/latest*', financialReturnUnavailablePayload],
     ['**/devices/daily-status*', deviceDailyStatusPayload],
     ['**/maintenance/events*', maintenanceEventsPayload],
+    ['**/day-curve*', dayCurvePayload],
     ['**/reports/monthly/history*', monthlyHistoryPayload],
     ['**/plants/*/provider-account', {
       status: 'CONECTADA',
