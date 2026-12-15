@@ -157,8 +157,15 @@ async def test_migrated_schema_serves_real_readiness_contract(
                 col["name"]: col for col in inspect(conn).get_columns("daily_energy_versions")
             }
         )
+        climate_columns = await connection.run_sync(
+            lambda conn: {
+                col["name"]: col
+                for col in inspect(conn).get_columns("daily_climate_observations")
+            }
+        )
 
-    assert revision == "20261215_0062"
+    assert revision == "20261215_0063"
+    assert climate_columns["irradiation_source"]["nullable"] is True
     assert columns["active_from"]["nullable"] is True
     assert columns["retired_on"]["nullable"] is True
     assert "ck_devices_operating_period" in checks

@@ -20,8 +20,9 @@ def test_production_configuration_accepts_postgresql_and_operational_key() -> No
     assert "user:secret" not in repr(settings)
     assert settings.safe_summary()["database_backend"] == "postgresql"
     assert settings.safe_summary()["operational_auth_configured"] is True
-    # NEPViewer, Open-Meteo e Banco Central (CDI/IPCA, ADR-079).
-    assert settings.safe_summary()["external_http_allowed_host_count"] == 4
+    # NEPViewer, Open-Meteo (arquivo, previsão e satélite) e Banco Central.
+    assert settings.safe_summary()["external_http_allowed_host_count"] == 5
+    assert settings.climate_satellite_url == "https://satellite-api.open-meteo.com/v1/archive"
 
 
 def test_production_rejects_sqlite() -> None:
@@ -52,6 +53,22 @@ def test_production_rejects_external_host_outside_allowlist() -> None:
             operations_api_key="synthetic-key",
             climate_archive_base_url="https://unexpected.example/archive",
         )
+
+
+def test_satellite_outside_allowlist_is_switched_off_not_fatal() -> None:
+    settings = Settings(
+        _env_file=None,
+        env="production",
+        database_url="postgresql+asyncpg://user@db.example/mplacas",
+        operations_api_key="synthetic-key",
+        external_http_allowed_hosts="api.nepviewer.net,archive-api.open-meteo.com",
+    )
+    assert settings.climate_satellite_url is None
+
+
+def test_satellite_can_be_switched_off() -> None:
+    settings = Settings(_env_file=None, climate_satellite_base_url=None)
+    assert settings.climate_satellite_url is None
 
 
 def test_production_rejects_non_https_external_url() -> None:

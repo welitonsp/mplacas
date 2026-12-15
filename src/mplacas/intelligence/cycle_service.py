@@ -118,6 +118,7 @@ async def _irradiation_evidence_by_day(
                 DailyClimateObservationRecord.observation_date,
                 DailyClimateObservationRecord.irradiation_kwh_m2,
                 DailyClimateObservationRecord.source,
+                DailyClimateObservationRecord.irradiation_source,
             ).where(
                 DailyClimateObservationRecord.plant_id == plant_id,
                 DailyClimateObservationRecord.observation_date >= start,
@@ -137,11 +138,14 @@ async def _irradiation_evidence_by_day(
             day = record.observation_date
             current = result.get(day)
             value = Decimal(record.irradiation_kwh_m2)
+            # A linhagem nomeia a fonte do NÚMERO do sol (satélite ou
+            # arquivo, item 4), não só o canal que gravou a linha.
+            origin = record.irradiation_source or record.source
             if current is None or value > current:
                 result[day] = value
-                sources[day] = {record.source}
+                sources[day] = {origin}
             elif value == current:
-                sources[day].add(record.source)
+                sources[day].add(origin)
     return result, {day: tuple(sorted(names)) for day, names in sources.items()}
 
 

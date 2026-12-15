@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from mplacas.data_quality import require_decimal
+from mplacas.data_quality import require_decimal, require_source
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,8 +15,14 @@ class DailyClimateObservation:
     precipitation_mm: Decimal | None = None
     temperature_mean_c: Decimal | None = None
     source: str = "UNSPECIFIED"
+    #: De onde veio o número do sol (item 4 das melhorias): o satélite do
+    #: Open-Meteo quando ele cobre o dia, senão a reanálise do arquivo.
+    #: ``None`` em linhas antigas e em fontes que não dizem.
+    irradiation_source: str | None = None
 
     def validate(self) -> None:
+        if self.irradiation_source is not None:
+            require_source(self.irradiation_source)
         for field, value in (
             ("irradiation", self.irradiation_kwh_m2),
             ("cloud cover", self.cloud_cover_percent),

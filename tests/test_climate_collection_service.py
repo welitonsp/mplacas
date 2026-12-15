@@ -267,3 +267,67 @@ async def test_climate_source_identity_is_shared_by_persistence_and_projection()
             ) == 2
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_records_where_the_sun_came_from_and_updates_it() -> None:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with factory() as session:
+        plant = Plant(
+            name="Synthetic plant",
+            latitude=Decimal("-17.744000"),
+            longitude=Decimal("-48.625000"),
+            array_tilt_degrees=Decimal("20"),
+            array_azimuth_degrees=Decimal("0"),
+            module_technology="MONOCRYSTALLINE_SILICON",
+        )
+        session.add(plant)
+        await session.commit()
+
+        archive = tuple(
+            replace(item, irradiation_source="ARCHIVE") for item in _observations()
+        )
+        await collect_and_persist_daily_climate(
+            session,
+            plant_id=plant.id,
+            provider=FakeClimateProvider(archive),
+            start_date=date(2026, 7, 12),
+            end_date=date(2026, 7, 13),
+        )
+        await session.commit()
+
+        # A nova coleta traz o mesmo número do sol, mas agora do satélite:
+        # a linha muda só a origem, sem duplicar o dia.
+        satellite = (replace(archive[0], irradiation_source="SATELLITE"), archive[1])
+        result = await collect_and_persist_daily_climate(
+            session,
+            plant_id=plant.id,
+            provider=FakeClimateProvider(satellite),
+            start_date=date(2026, 7, 12),
+            end_date=date(2026, 7, 13),
+        )
+        await session.commit()
+        assert result.persistence.updated == 1
+        assert result.persistence.unchanged == 1
+
+        rows = (
+            await session.scalars(
+                select(DailyClimateObservationRecord).order_by(
+                    DailyClimateObservationRecord.observation_date
+                )
+            )
+        ).all()
+        assert [row.irradiation_source for row in rows] == ["SATELLITE", "ARCHIVE"]
+        assert len(rows) == 2
+
+    await engine.dispose()
+
+
+def test_blank_sun_origin_is_rejected() -> None:
+    observation = replace(_observations()[0], irradiation_source="  ")
+    with pytest.raises(DataQualityError):
+        observation.validate()

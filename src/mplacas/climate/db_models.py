@@ -29,6 +29,7 @@ class DailyClimateObservationRecord(Base):
     precipitation_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     temperature_mean_c: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     source: Mapped[str] = mapped_column(String(40), default="MANUAL")
+    irradiation_source: Mapped[str | None] = mapped_column(String(40), nullable=True)
     collected_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

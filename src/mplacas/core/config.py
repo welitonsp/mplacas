@@ -41,8 +41,14 @@ class Settings(BaseSettings):
     # ``core.secret_box``; sem ele, nada é cifrado nem decifrado.
     provider_secret_keys: SecretStr | None = Field(default=None, repr=False)
     climate_archive_base_url: HttpUrl = HttpUrl("https://archive-api.open-meteo.com/v1/archive")
+    # Sol do dia medido por satélite (item 4 das melhorias, gratuito). Fora da
+    # lista de hosts abaixo ou ``None``, o sol volta a vir só do arquivo.
+    climate_satellite_base_url: HttpUrl | None = HttpUrl(
+        "https://satellite-api.open-meteo.com/v1/archive"
+    )
     external_http_allowed_hosts: str = (
-        "api.nepviewer.net,archive-api.open-meteo.com,api.bcb.gov.br,api.open-meteo.com"
+        "api.nepviewer.net,archive-api.open-meteo.com,api.bcb.gov.br,api.open-meteo.com,"
+        "satellite-api.open-meteo.com"
     )
     # Previsão do tempo de 16 dias do Open-Meteo para a previsão da próxima
     # fatura (INT-014, ADR-104). Conferida contra a lista acima em tempo de
@@ -182,6 +188,21 @@ class Settings(BaseSettings):
     @property
     def explanation_provider_configured(self) -> bool:
         return self.explanation_api_url is not None
+
+    @property
+    def climate_satellite_url(self) -> str | None:
+        """URL do satélite para o provedor; ``None`` se desligado ou não liberado.
+
+        O satélite é um extra: se o host não estiver em
+        ``MPLACAS_EXTERNAL_HTTP_ALLOWED_HOSTS`` (ou não for https), o sol volta a
+        vir só do arquivo, sem derrubar a subida da API, como o Banco Central.
+        """
+        url = self.climate_satellite_base_url
+        if url is None or url.scheme != "https":
+            return None
+        if (url.host or "").lower() not in self.external_http_allowed_host_set:
+            return None
+        return str(url)
 
     @property
     def external_http_allowed_host_set(self) -> frozenset[str]:
