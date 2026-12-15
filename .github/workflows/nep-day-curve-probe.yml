@@ -39,7 +39,7 @@ jobs:
       # Runtime de produção: SHA promovido, independente de mudanças futuras na main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 14696d909e11c127c9f3df66d0b8bc602bad3825
+          ref: 2d8200284f10733bc57d56025c2880556b6ddd37
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
