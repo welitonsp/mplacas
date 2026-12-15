@@ -89,3 +89,5 @@
 15/12/2026 (12h50): curva do dia com buracos (continuação do item 3). #442 mesclado (`7971c69`) e publicado no Render (`dep-dcgm2p6gekts73ff36l0`), sem erros nos logs. Sem DDL. Pins avançados para `7971c69`, então a coleta passa a gravar também as curvas que cobrem só parte da produção do dia, e o painel diz quanto cada uma cobre.
 
 15/12/2026 (13h10): ajustes da curva do dia (item 3). #444 mesclado (`c6bdd10`) e publicado no Render (`dep-dcgmc1vavr4c73cb80h0`), sem erros nos logs. Sem DDL. Pins avançados para `c6bdd10`, então os dias recuperados pela fila também gravam a curva, e buracos longos na curva não contam mais como energia medida.
+
+15/12/2026 (14h55): sol do dia por satélite (item 4). Migração `20261215_0063` aplicada; #446 mesclado (`517505e`) e publicado no Render (`dep-dcgnsf0m7kps739ct1b0`), sem erros nos logs. Pins avançados para `517505e`, para o histórico do sol ser coletado de novo com o satélite.
