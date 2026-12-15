@@ -42,10 +42,14 @@ from mplacas.maintenance.service import (
 )
 from mplacas.messaging.format import format_date, format_reference_month
 from mplacas.organizations.db_models import OrganizationRecord
+from mplacas.soiling.messages import COMMAND_HELP as SOILING_COMMAND_HELP
+from mplacas.soiling.messages import status_message as soiling_status_message
+from mplacas.soiling.service import assess_plant_soiling
 
 _COMMAND_LIST = (
     "/usinas — lista as usinas da sua conta\n"
     "/usina nome — escolhe a usina das próximas faturas\n"
+    f"{SOILING_COMMAND_HELP}\n"
     f"{MAINTENANCE_COMMANDS_HELP}\n"
     "\n"
     "Para lançar uma fatura, envie o PDF aqui."
@@ -218,6 +222,9 @@ class TelegramBotService:
         if command == "/desfazer":
             return await self._undo_maintenance(organization_id)
 
+        if command == "/sujeira":
+            return await self._soiling(organization_id)
+
         return COMMAND_HELP_MESSAGE
 
     async def _maintenance_plant(self, organization_id: uuid.UUID) -> tuple[uuid.UUID, date] | None:
@@ -286,6 +293,19 @@ class TelegramBotService:
             return "Não há manutenção registrada para apagar."
         label = KIND_LABELS.get(removed.kind, "Manutenção").lower()
         return f"Apaguei a {label} de {format_date(removed.occurred_on)}."
+
+    async def _soiling(self, organization_id: uuid.UUID) -> str:
+        resolved = await self._maintenance_plant(organization_id)
+        if resolved is None:
+            return (
+                "Não sei de qual usina você quer saber. Envie /usina e o nome da usina, "
+                "e depois mande /sujeira de novo."
+            )
+        plant_id, today = resolved
+        status = await assess_plant_soiling(
+            self._session, plant_id=plant_id, last_complete_day=today - timedelta(days=1)
+        )
+        return soiling_status_message(status)
 
     async def find_plants_by_name(
         self, organization_id: uuid.UUID, name: str

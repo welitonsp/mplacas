@@ -214,6 +214,14 @@ async def load_day_yields(
     consolidada e há irradiação medida maior que zero. Dia parcial ficaria
     com produção baixa demais e pareceria efeito da manutenção.
     """
+    days = await load_complete_days(session, plant_id=plant_id, start=start, end=end)
+    return {day: production / irradiation for day, (production, irradiation) in days.items()}
+
+
+async def load_complete_days(
+    session: AsyncSession, *, plant_id: uuid.UUID, start: date, end: date
+) -> dict[date, tuple[Decimal, Decimal]]:
+    """Produção da usina (kWh) e sol do dia (kWh/m²) nos dias completos."""
     if end < start:
         return {}
     devices = (
@@ -261,7 +269,7 @@ async def load_day_yields(
         )
     ).all()
 
-    yields: dict[date, Decimal] = {}
+    complete: dict[date, tuple[Decimal, Decimal]] = {}
     for day, irradiation in climate:
         if day not in production:
             continue
@@ -275,5 +283,5 @@ async def load_day_yields(
         }
         if not expected_devices or not expected_devices <= reported.get(day, set()):
             continue
-        yields[day] = production[day] / irradiation
-    return yields
+        complete[day] = (production[day], irradiation)
+    return complete
