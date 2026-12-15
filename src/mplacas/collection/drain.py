@@ -70,10 +70,44 @@ def build_collection_handler():
                 consolidate_through=target,
                 expect_complete=True,
             )
+            await _collect_day_curve_in_session(
+                session, client=client, plant_id=task.plant_id, day=target, provider=record.provider
+            )
         finally:
             await client.aclose()
 
     return handler
+
+
+async def _collect_day_curve_in_session(
+    session: AsyncSession, *, client, plant_id, day: date, provider: str
+) -> None:
+    """Curva do dia (item 3) também quando a coleta só deu certo na fila.
+
+    Roda dentro da transação do worker, num savepoint: a curva precisa ver a
+    produção do dia recém-gravada (ainda sem commit) e, se falhar, só o
+    savepoint volta; a produção segue para o commit do worker.
+    """
+    from mplacas.daycurve.collect import collect_day_curves
+
+    try:
+        async with session.begin_nested():
+            await collect_day_curves(
+                session,
+                source_client=client,
+                plant_id=plant_id,
+                day=day,
+                source=ENERGY_SOURCES[provider],
+            )
+    except Exception as exc:  # noqa: BLE001 — curva é bônus; a produção já foi gravada
+        logger.warning(
+            "day_curve_collection_failed",
+            extra={
+                "plant_id": str(plant_id),
+                "target_date": day.isoformat(),
+                "error_code": type(exc).__name__,
+            },
+        )
 
 
 @asynccontextmanager
