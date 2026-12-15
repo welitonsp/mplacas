@@ -251,6 +251,36 @@ class MaintenanceEvent(Base):
     )
 
 
+class DeviceDayCurve(Base):
+    """Curva de potência de um inversor num dia, a cada ~5 minutos (item 3).
+
+    ``points`` guarda ``[minuto_do_dia, watts]`` no horário local da usina, já
+    convertidos para potência em watts. ``reported_as`` diz como a marca mandou
+    (potência em W ou kW, ou energia acumulada) e ``curve_kwh`` é a energia que
+    a curva soma, conferida contra a produção do dia antes de gravar.
+    """
+
+    __tablename__ = "device_day_curves"
+    __table_args__ = (
+        UniqueConstraint("device_id", "curve_date", name="uq_device_day_curves_device_date"),
+        CheckConstraint(
+            "reported_as IN ('POWER_W', 'POWER_KW', 'CUMULATIVE_KWH', 'CUMULATIVE_WH')",
+            name="ck_device_day_curves_reported_as",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    curve_date: Mapped[date] = mapped_column(Date)
+    points: Mapped[list[list[int]]] = mapped_column(JSON)
+    reported_as: Mapped[str] = mapped_column(String(20))
+    curve_kwh: Mapped[Decimal] = mapped_column(Numeric(10, 3))
+    source: Mapped[str] = mapped_column(String(40))
+    collected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class DailyEnergy(Base):
     __tablename__ = "daily_energy"
     __table_args__ = (

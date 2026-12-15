@@ -38,6 +38,7 @@ from mplacas.db.models import (
     DailyEnergyVersion,
     Device,
     DeviceCapacityEvidence,
+    DeviceDayCurve,
     DeviceDcCapacityChange,
     MaintenanceEvent,
     MeterReading,
@@ -121,6 +122,13 @@ CATEGORIES: tuple[_Category, ...] = (
         "device_dc_capacity_changes",
         _table(DeviceDcCapacityChange),
         lambda ids: DeviceDcCapacityChange.device_id.in_(
+            select(Device.id).where(Device.plant_id.in_(ids))
+        ),
+    ),
+    _Category(
+        "device_day_curves",
+        _table(DeviceDayCurve),
+        lambda ids: DeviceDayCurve.device_id.in_(
             select(Device.id).where(Device.plant_id.in_(ids))
         ),
     ),
