@@ -244,3 +244,11 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Dono aprovou as 8 melhorias em 15/12/2026 ("Aprovado registra essas melhorias em check list e pode começar pelo 1") e deixou branch, PR, merge e deploy sem pedir. #431 (comparação entre os dois inversores em dias de sol parecido, ADR-106) mesclado como `4885871`, com CI verde, incluindo `visual-regression` (sem mudança de tela). Sem DDL.
 - Deploy no Render `dep-dcgkc3vavr4c73c5iqb0` no ar às 13h53 UTC; "Application startup complete" às 13h53min07s UTC, sem erros nos logs. Leva também o #430, que era só de frontend.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `ae6028f` para `4885871`.
+
+## Deploy após #434 (15/12/2026, 11h21)
+
+- Item 2 das melhorias aprovadas pelo dono em 15/12/2026, com branch, PR, merge e deploy liberados sem pedir. #434 (diário de manutenção com antes e depois, ADR-107) mesclado como `12b3593`, com CI verde, incluindo `visual-regression` (sem mudança de tela).
+- DDL: migração `20261215_0061` (tabela `maintenance_events`, RLS ligado e forçado, 1 política) aplicada pelo workflow `migrate` (execução 49561477614) antes do deploy. Conferido no Neon: `alembic_version` = `20261215_0061`, `relrowsecurity` e `relforcerowsecurity` verdadeiros.
+- Deploy no Render `dep-dcgkpfa9lscs73d5lnl0` no ar às 14h21 UTC; "Application startup complete" às 14h21min42s UTC, sem erros nos logs. Leva também o #433, que era só de frontend (publicado pelo `Deploy Frontend`).
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `4885871` para `12b3593`.
+

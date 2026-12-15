@@ -79,3 +79,6 @@
 15/12/2026 (09h40): dono aprovou o #426 (rótulo `visual-change-approved` e "PRONTO"). Mesclado (`ae6028f`) e publicado no Render (`dep-dcgj9k8u01pc73e0c6u0`) e no Cloudflare Pages, sem erros nos logs. Sem DDL. Pins avançados para `ae6028f`, então os alertas do ciclo diário passam a usar o esperado de cada dia.
 
 15/12/2026 (10h55): comparação entre os dois inversores (item 1 das melhorias aprovadas pelo dono). #431 mesclado (`4885871`) e publicado no Render (`dep-dcgkc3vavr4c73c5iqb0`), sem erros nos logs. Sem DDL. Pins avançados para `4885871`, então o resumo do ciclo diário passa a mostrar a razão entre os inversores.
+
+15/12/2026 (11h25): diário de manutenção (item 2 das melhorias aprovadas pelo dono). #434 mesclado (`12b3593`), migração `20261215_0061` aplicada pelo workflow `migrate` e API publicada no Render (`dep-dcgkpfa9lscs73d5lnl0`), sem erros nos logs. Pins avançados para `12b3593`, então o resumo do ciclo diário passa a trazer o resultado de cada manutenção uma semana depois.
+
