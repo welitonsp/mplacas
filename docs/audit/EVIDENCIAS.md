@@ -265,6 +265,13 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
 
+## Deploy após #450 (15/12/2026, 16h12)
+
+- Item 6 das melhorias: previsão de produção (ADR-109). Sol previsto pela Open-Meteo × aproveitamento mediano dos últimos 30 dias completos, com faixa pelos decis; linha "Previsão para hoje" no resumo das 6h07 e comandos `/hoje` (leitura ao vivo da NEPViewer e previsão do dia), `/amanha` e `/mes`. Mesclado como `5299089`, com CI verde; a revisão automática não rodou por limite de uso.
+- Sem DDL: lê tabelas que já existem.
+- Deploy no Render `dep-dcgp1pgn74is73fh3mr0` no ar às 19h12 UTC; "Application startup complete" às 19h12min26s UTC, sem erros nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `fba46cc` para `5299089`, para o resumo das 6h07 trazer a previsão.
+
 ## Deploy após #448 (15/12/2026, 15h50)
 
 - Item 5 das melhorias: estimativa de quanto a sujeira tira da produção e de quanto vale uma limpeza (ADR-108). Taxa medida pelo degrau no aproveitamento do sol depois de cada chuva forte após 14 dias secos ou mais; comando `/sujeira`, linha no resumo diário aos 30, 60, 90… dias secos e `GET /soiling/status`. Mesclado como `fba46cc`, com CI verde; os quatro achados da revisão automática corrigidos antes do merge (limpeza de hoje, chuva desconhecida, troca de potência perto da lavagem, produção sem sol medido). A última rodada da revisão automática não rodou por limite de uso.
