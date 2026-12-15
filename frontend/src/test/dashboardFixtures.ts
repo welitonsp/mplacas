@@ -522,10 +522,13 @@ export const dayCurvePayload = {
   date: '2026-12-14',
   available_dates: ['2026-12-14', '2026-12-13'],
   devices: [
-    { serial_number: 'NEP-A1', model_name: 'BDM-2000', energy_kwh: '10.512', peak_w: 1500, peak_at: '12:05',
+    { serial_number: 'NEP-A1', model_name: 'BDM-2000', energy_kwh: '10.512', day_energy_kwh: '10.4',
+      coverage_percent: '101', peak_w: 1500, peak_at: '12:05',
       first_at: '05:30', last_at: '18:45', points: bellCurve(1500) },
-    { serial_number: 'NEP-B2', model_name: 'BDM-2000', energy_kwh: '9.842', peak_w: 1400, peak_at: '12:05',
+    { serial_number: 'NEP-B2', model_name: 'BDM-2000', energy_kwh: '9.842', day_energy_kwh: '9.9',
+      coverage_percent: '99', peak_w: 1400, peak_at: '12:05',
       first_at: '05:30', last_at: '18:45', points: bellCurve(1400) },
   ],
+  missing_devices: [] as string[],
   total: { peak_w: 2900, peak_at: '12:05', points: bellCurve(2900) },
 }

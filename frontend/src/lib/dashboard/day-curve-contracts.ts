@@ -14,6 +14,10 @@ export interface DayCurveDevice {
   model_name: string | null
   // Energia somada pela própria curva, em kWh, como texto decimal.
   energy_kwh: string
+  // Produção do dia registrada para o inversor e quanto a curva cobre dela
+  // (em %, sem casas), ambos calculados no backend; `null` sem produção.
+  day_energy_kwh: string | null
+  coverage_percent: string | null
   peak_w: number | null
   peak_at: string | null
   first_at: string | null
@@ -28,6 +32,9 @@ export interface DayCurveResponse {
   // Dias com curva, do mais recente para o mais antigo.
   available_dates: string[]
   devices: DayCurveDevice[]
+  // Inversores que produziram no dia mas ficaram sem curva: a soma da usina
+  // está sem eles.
+  missing_devices: string[]
   total: { peak_w: number | null; peak_at: string | null; points: DayCurveTotalPoint[] }
 }
 
@@ -49,6 +56,12 @@ function watts(value: unknown, key: string): number {
 
 function nullableWatts(value: unknown, key: string): number | null {
   return value === null ? null : watts(value, key)
+}
+
+function nullableDecimal(value: unknown, key: string): string | null {
+  if (value === null || value === undefined) return null
+  if (typeof value !== 'string' || !Number.isFinite(Number(value))) invalid(key)
+  return value
 }
 
 function nullableTime(value: unknown, key: string): string | null {
@@ -83,6 +96,8 @@ function parseDevice(raw: unknown): DayCurveDevice {
     serial_number: serial,
     model_name: typeof model === 'string' && model.trim() !== '' ? model : null,
     energy_kwh: energy,
+    day_energy_kwh: nullableDecimal(raw.day_energy_kwh, 'devices.day_energy_kwh'),
+    coverage_percent: nullableDecimal(raw.coverage_percent, 'devices.coverage_percent'),
     peak_w: nullableWatts(raw.peak_w, 'devices.peak_w'),
     peak_at: nullableTime(raw.peak_at, 'devices.peak_at'),
     first_at: nullableTime(raw.first_at, 'devices.first_at'),
@@ -102,6 +117,8 @@ export function parseDayCurve(payload: unknown): DayCurveResponse {
     invalid('available_dates')
   }
   if (!Array.isArray(payload.devices)) invalid('devices')
+  const missing = payload.missing_devices ?? []
+  if (!Array.isArray(missing) || missing.some((serial) => typeof serial !== 'string')) invalid('missing_devices')
   const total = payload.total
   if (!isRecord(total)) invalid('total')
   return {
@@ -109,6 +126,7 @@ export function parseDayCurve(payload: unknown): DayCurveResponse {
     date,
     available_dates: available as string[],
     devices: payload.devices.map(parseDevice),
+    missing_devices: missing as string[],
     total: {
       peak_w: nullableWatts(total.peak_w, 'total.peak_w'),
       peak_at: nullableTime(total.peak_at, 'total.peak_at'),

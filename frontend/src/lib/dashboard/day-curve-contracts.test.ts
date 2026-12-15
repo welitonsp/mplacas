@@ -9,6 +9,8 @@ describe('parseDayCurve', () => {
     expect(curve.devices.map((d) => d.serial_number)).toEqual(['NEP-A1', 'NEP-B2'])
     expect(curve.devices[0].points[0]).toEqual(['05:30', 0])
     expect(curve.total.peak_w).toBe(2900)
+    expect(curve.devices[0].coverage_percent).toBe('101')
+    expect(curve.missing_devices).toEqual([])
   })
 
   it('aceita usina ainda sem curva e lacunas na soma', () => {
@@ -24,6 +26,8 @@ describe('parseDayCurve', () => {
     ['potência negativa', { total: { peak_w: -1, peak_at: null, points: [] } }],
     ['inversor sem número de série', { devices: [{ ...dayCurvePayload.devices[0], serial_number: '' }] }],
     ['energia não numérica', { devices: [{ ...dayCurvePayload.devices[0], energy_kwh: 'muito' }] }],
+    ['cobertura não numérica', { devices: [{ ...dayCurvePayload.devices[0], coverage_percent: 'x' }] }],
+    ['inversor faltante sem nome', { missing_devices: [3] }],
   ])('recusa %s', (_name, patch) => {
     expect(() => parseDayCurve({ ...dayCurvePayload, ...patch })).toThrow(/Resposta inválida/)
   })

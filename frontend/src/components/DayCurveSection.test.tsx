@@ -19,8 +19,19 @@ describe('DayCurveSection', () => {
     expect(screen.getByTestId('day-curve-total-line')).toBeInTheDocument()
     expect(screen.getAllByTestId('day-curve-device-line')).toHaveLength(2)
     const devices = screen.getAllByTestId('day-curve-device')
-    expect(devices[0]).toHaveTextContent('NEP-A1 (BDM-2000): pico de 1,5 kW às 12:05, 10,5 kWh, gerando das 05:30 às 18:45.')
+    expect(devices[0].textContent).toBe('NEP-A1 (BDM-2000): pico de 1,5 kW às 12:05, 10,5 kWh, gerando das 05:30 às 18:45.')
     expect(screen.getByRole('img', { name: 'Potência da usina ao longo de 14/12/2026' })).toBeInTheDocument()
+  })
+
+  it('avisa a curva com buracos e o inversor sem curva no dia', () => {
+    const partial = { ...curve.devices[0], coverage_percent: '69', day_energy_kwh: '15.2' }
+    renderSection({ curve: { ...curve, devices: [partial], missing_devices: ['NEP-B2'] } })
+    expect(screen.getByTestId('day-curve-device')).toHaveTextContent(
+      'A curva soma 69% dos 15,2 kWh registrados no dia, então tem trechos sem leitura.',
+    )
+    expect(screen.getByTestId('day-curve-missing')).toHaveTextContent(
+      'Sem curva de NEP-B2 neste dia, então a linha da usina soma só o outro inversor.',
+    )
   })
 
   it('com um inversor só, desenha só a linha da usina', () => {
@@ -38,7 +49,7 @@ describe('DayCurveSection', () => {
   })
 
   it('usina sem nenhuma curva ainda explica quando aparece', () => {
-    renderSection({ curve: { ...curve, date: null, available_dates: [], devices: [], total: { peak_w: null, peak_at: null, points: [] } } })
+    renderSection({ curve: { ...curve, date: null, available_dates: [], devices: [], missing_devices: [], total: { peak_w: null, peak_at: null, points: [] } } })
     expect(screen.getByText('A curva do dia aparece depois da próxima coleta das 6h07.')).toBeInTheDocument()
   })
 

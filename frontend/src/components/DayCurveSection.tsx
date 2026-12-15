@@ -49,6 +49,14 @@ function deviceLabel(device: DayCurveDevice): string {
   return device.model_name ? `${device.serial_number} (${device.model_name})` : device.serial_number
 }
 
+// A curva pode vir com buracos (comunicação ruim): quando ela não cobre a
+// produção registrada do dia, o painel diz quanto cobriu, com o % do backend.
+function coverageNote(device: DayCurveDevice): string {
+  const coverage = Number(device.coverage_percent)
+  if (device.coverage_percent == null || (coverage >= 90 && coverage <= 110)) return ''
+  return ` A curva soma ${device.coverage_percent}% dos ${formatNumber(device.day_energy_kwh, 1)} kWh registrados no dia, então tem trechos sem leitura.`
+}
+
 function DayCurveChart({ curve, ariaLabel }: { curve: DayCurveResponse; ariaLabel: string }) {
   const { ref, width: WIDTH } = useMeasuredWidth()
   const total = curve.total.points
@@ -215,6 +223,11 @@ export function DayCurveSection({
           </select>
         </div>
       </div>
+      {curve.missing_devices.length > 0 && curve.devices.length > 0 && (
+        <p className="mb-3 text-sm leading-6 text-[var(--color-text-secondary)]" data-testid="day-curve-missing">
+          {`Sem curva de ${curve.missing_devices.join(' e ')} neste dia, então a linha da usina soma só ${curve.devices.length === 1 ? 'o outro inversor' : 'os outros inversores'}.`}
+        </p>
+      )}
       {curve.devices.length > 0 && <DayCurveChart curve={curve} ariaLabel={ariaLabel} />}
       {curve.devices.length > 0 && (
         <ul className="mt-4 space-y-2 text-sm leading-6 text-[var(--color-text-secondary)]">
@@ -246,6 +259,7 @@ export function DayCurveSection({
               {`: pico de ${formatPower(device.peak_w)}${device.peak_at ? ` às ${device.peak_at}` : ''}, `}
               {`${formatNumber(device.energy_kwh, 1)} kWh`}
               {device.first_at && device.last_at ? `, gerando das ${device.first_at} às ${device.last_at}.` : '.'}
+              {coverageNote(device)}
             </li>
           ))}
         </ul>
