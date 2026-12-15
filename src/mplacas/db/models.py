@@ -223,6 +223,34 @@ class DeviceDcCapacityChange(Base):
     )
 
 
+class MaintenanceEvent(Base):
+    """Uma limpeza, visita técnica ou outra manutenção da usina (ADR-107).
+
+    Registrada pelo dono (Telegram ou API). ``occurred_on`` é a data local da
+    usina em que a manutenção aconteceu; o efeito na produção é calculado na
+    leitura (``mplacas.maintenance.effect``), nunca guardado.
+    """
+
+    __tablename__ = "maintenance_events"
+    __table_args__ = (
+        Index("ix_maintenance_events_plant_day", "plant_id", "occurred_on"),
+        CheckConstraint(
+            "kind IN ('CLEANING', 'TECHNICIAN_VISIT', 'OTHER')",
+            name="ck_maintenance_events_kind",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    plant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plants.id", ondelete="CASCADE"))
+    occurred_on: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    source: Mapped[str] = mapped_column(String(20))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class DailyEnergy(Base):
     __tablename__ = "daily_energy"
     __table_args__ = (

@@ -39,6 +39,7 @@ from mplacas.db.models import (
     Device,
     DeviceCapacityEvidence,
     DeviceDcCapacityChange,
+    MaintenanceEvent,
     MeterReading,
     NextBillForecastSnapshot,
     Plant,
@@ -124,6 +125,9 @@ CATEGORIES: tuple[_Category, ...] = (
         ),
     ),
     _Category("meter_readings", _table(MeterReading), _by_plant(MeterReading)),
+    _Category(
+        "maintenance_events", _table(MaintenanceEvent), _by_plant(MaintenanceEvent)
+    ),
     _Category(
         "next_bill_forecast_snapshots",
         _table(NextBillForecastSnapshot),
