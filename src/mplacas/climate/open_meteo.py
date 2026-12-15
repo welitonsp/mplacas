@@ -4,6 +4,7 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -26,12 +27,30 @@ class OpenMeteoProviderError(RuntimeError):
 
 
 class OpenMeteoHistoricalProvider:
+    """Clima diário do Open-Meteo: arquivo (reanálise) e, se ligado, o sol do satélite.
+
+    Item 4 das melhorias (15/12/2026): o arquivo é a reanálise ERA5, uma grade
+    de ~25 km que erra a nuvem de chuva de verão do cerrado, e o sol do dia é
+    o que multiplica o rendimento no esperado do dia
+    (``intelligence/anomaly_service.expected_for_day``). Com
+    ``satellite_base_url`` ligado, o provedor pede também a API gratuita de
+    radiação por satélite do Open-Meteo (GOES nas Américas, ~2 km, atraso de
+    minutos; SARAH3 antes de abril/2025) e troca só a irradiação dos dias que o
+    satélite cobre. Nuvem, chuva e temperatura continuam do arquivo. Se o
+    satélite falhar ou não tiver o dia, fica o número do arquivo, nunca um
+    buraco: o satélite só melhora, não derruba a coleta. Cada observação diz
+    de onde veio o sol em ``irradiation_source``.
+    """
+
     SOURCE = "OPEN_METEO_ARCHIVE"
+    SATELLITE_SOURCE = "OPEN_METEO_SATELLITE"
+    SATELLITE_MODEL = "satellite_radiation_seamless"
 
     def __init__(
         self,
         *,
         base_url: str = "https://archive-api.open-meteo.com/v1/archive",
+        satellite_base_url: str | None = None,
         timeout_seconds: float = 20.0,
         client: httpx.AsyncClient | None = None,
         max_attempts: int = 3,
@@ -43,6 +62,9 @@ class OpenMeteoHistoricalProvider:
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
         self._base_url = base_url.rstrip("/")
+        self._satellite_base_url = (
+            satellite_base_url.rstrip("/") if satellite_base_url else None
+        )
         self._timeout_seconds = timeout_seconds
         self._client = client
         self._max_attempts = max_attempts
@@ -69,9 +91,117 @@ class OpenMeteoHistoricalProvider:
             "timezone": "auto",
         }
         payload = await self._fetch_with_retry(params)
-        return self._parse_payload(payload)
+        observations = self._parse_payload(payload)
+        if self._satellite_base_url is None:
+            return observations
+        satellite = await self._satellite_irradiation(
+            latitude=latitude,
+            longitude=longitude,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        if not satellite:
+            return observations
+        merged: list[DailyClimateObservation] = []
+        known_days = set()
+        for observation in observations:
+            known_days.add(observation.observation_date)
+            value = satellite.get(observation.observation_date)
+            if value is None:
+                merged.append(observation)
+                continue
+            merged.append(
+                replace(
+                    observation,
+                    irradiation_kwh_m2=value,
+                    irradiation_source=self.SATELLITE_SOURCE,
+                )
+            )
+        # Dia que o arquivo ainda não publicou (ele atrasa alguns dias) mas o
+        # satélite já tem: entra só com o sol, o resto fica vazio.
+        for day in sorted(satellite):
+            if day not in known_days and start_date <= day <= end_date:
+                merged.append(
+                    DailyClimateObservation(
+                        observation_date=day,
+                        irradiation_kwh_m2=satellite[day],
+                        source=self.SOURCE,
+                        irradiation_source=self.SATELLITE_SOURCE,
+                    )
+                )
+        return tuple(merged)
 
-    async def _fetch_with_retry(self, params: dict[str, str | float]) -> Any:
+    async def _satellite_irradiation(
+        self,
+        *,
+        latitude: float,
+        longitude: float,
+        start_date: date,
+        end_date: date,
+    ) -> dict[date, Decimal]:
+        """Sol diário do satélite em kWh/m²; vazio se o satélite falhar.
+
+        Nunca levanta: a coleta segue com o arquivo e o motivo vai para o log
+        (sem coordenadas, o log do job é público).
+        """
+        params: dict[str, str | float] = {
+            "latitude": latitude,
+            "longitude": longitude,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+            "daily": "shortwave_radiation_sum",
+            "models": self.SATELLITE_MODEL,
+            "timezone": "auto",
+        }
+        try:
+            payload = await self._fetch_with_retry(params, url=self._satellite_base_url)
+            return self._parse_satellite_payload(payload)
+        except OpenMeteoProviderError as exc:
+            logger.warning(
+                "open_meteo_satellite_unavailable",
+                extra={"reason": str(exc)},
+            )
+            return {}
+
+    @staticmethod
+    def _parse_satellite_payload(payload: Any) -> dict[date, Decimal]:
+        if not isinstance(payload, dict) or payload.get("error"):
+            raise OpenMeteoProviderError("satellite provider rejected the request")
+        daily = payload.get("daily")
+        units = payload.get("daily_units")
+        if not isinstance(daily, dict) or not isinstance(units, dict):
+            raise OpenMeteoProviderError("satellite provider omitted daily data")
+        if units.get("shortwave_radiation_sum") != "MJ/m²":
+            raise OpenMeteoProviderError("unexpected satellite radiation unit")
+        dates = daily.get("time")
+        radiation = daily.get("shortwave_radiation_sum")
+        if (
+            not isinstance(dates, list)
+            or not isinstance(radiation, list)
+            or len(dates) != len(radiation)
+        ):
+            raise OpenMeteoProviderError("satellite provider returned misaligned arrays")
+        result: dict[date, Decimal] = {}
+        for raw_date, raw_radiation in zip(dates, radiation, strict=True):
+            if raw_radiation is None:
+                continue
+            try:
+                day = date.fromisoformat(str(raw_date))
+                value = Decimal(str(raw_radiation)) / Decimal("3.6")
+            except (ValueError, ArithmeticError) as exc:
+                raise OpenMeteoProviderError(
+                    "satellite provider returned invalid daily values"
+                ) from exc
+            # Um valor negativo ou absurdo descarta só aquele dia, que fica
+            # com o arquivo; o teto é o do sol no topo da atmosfera (~12 kWh/m²).
+            if not value.is_finite() or value < 0 or value > Decimal("15"):
+                continue
+            result[day] = value
+        return result
+
+    async def _fetch_with_retry(
+        self, params: dict[str, str | float], *, url: str | None = None
+    ) -> Any:
         """Busca o payload retentando apenas falhas transitórias.
 
         Retentável: timeout, erro de rede/transporte, HTTP 429 e 5xx — nesses
@@ -81,7 +211,7 @@ class OpenMeteoHistoricalProvider:
         """
         for attempt in range(1, self._max_attempts + 1):
             try:
-                response = await self._request(params)
+                response = await self._request(params, url=url or self._base_url)
                 response.raise_for_status()
                 payload = response.json()
             except httpx.HTTPStatusError as exc:
@@ -110,15 +240,15 @@ class OpenMeteoHistoricalProvider:
         # produz um resultado ou uma exceção.
         raise OpenMeteoProviderError("weather provider request failed")
 
-    async def _request(self, params: dict[str, str | float]) -> httpx.Response:
+    async def _request(self, params: dict[str, str | float], *, url: str) -> httpx.Response:
         if self._client is not None:
             return await self._client.get(
-                self._base_url,
+                url,
                 params=params,
                 timeout=self._timeout_seconds,
             )
         async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
-            return await client.get(self._base_url, params=params)
+            return await client.get(url, params=params)
 
     @staticmethod
     def _is_retryable_status(status_code: int) -> bool:
@@ -219,6 +349,7 @@ class OpenMeteoHistoricalProvider:
                         else None
                     ),
                     source=self.SOURCE,
+                    irradiation_source=self.SOURCE if raw_radiation is not None else None,
                 )
                 observation.validate()
             except (ValueError, ArithmeticError) as exc:

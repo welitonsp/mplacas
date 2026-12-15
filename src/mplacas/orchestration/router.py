@@ -126,6 +126,7 @@ async def run_pipeline(
 
     climate_provider = OpenMeteoHistoricalProvider(
         base_url=str(settings.climate_archive_base_url),
+        satellite_base_url=settings.climate_satellite_url,
         timeout_seconds=settings.request_timeout_seconds,
     )
     alert_provider = TelegramAlertProvider(

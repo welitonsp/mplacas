@@ -424,3 +424,14 @@ async def test_selected_climate_sources_invalidate_cache_without_numeric_change(
         assert model.misses == 3
         inputs = await load_cycle_inputs(session, confirmed_bill=bill)
         assert dict(inputs.irradiation_sources) == {day: ("SOURCE_A", "SOURCE_C")}
+        # Item 4: a linhagem nomeia a origem do número do sol quando a linha diz.
+        await session.execute(
+            update(DailyClimateObservationRecord)
+            .where(DailyClimateObservationRecord.source == "SOURCE_C")
+            .values(irradiation_source="OPEN_METEO_SATELLITE")
+        )
+        await session.commit()
+        inputs = await load_cycle_inputs(session, confirmed_bill=bill)
+        assert dict(inputs.irradiation_sources) == {
+            day: ("OPEN_METEO_SATELLITE", "SOURCE_A")
+        }

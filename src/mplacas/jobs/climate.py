@@ -31,6 +31,7 @@ def _handle_collect_climate(
     async def _run() -> list[str]:
         provider = OpenMeteoHistoricalProvider(
             base_url=str(settings.climate_archive_base_url),
+            satellite_base_url=settings.climate_satellite_url,
             timeout_seconds=settings.request_timeout_seconds,
         )
         plants = await _list_organization_plants(DEFAULT_ORGANIZATION_ID)

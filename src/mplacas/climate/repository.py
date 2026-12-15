@@ -75,6 +75,7 @@ class ClimateObservationRepository:
                 observation.cloud_cover_percent,
                 observation.precipitation_mm,
                 observation.temperature_mean_c,
+                observation.irradiation_source,
             )
             existing = existing_map.get((observation.observation_date, source))
             if existing is None:
@@ -86,6 +87,7 @@ class ClimateObservationRepository:
                         cloud_cover_percent=new_values[1],
                         precipitation_mm=new_values[2],
                         temperature_mean_c=new_values[3],
+                        irradiation_source=new_values[4],
                         source=source,
                     )
                 )
@@ -97,6 +99,7 @@ class ClimateObservationRepository:
                 existing.cloud_cover_percent,
                 existing.precipitation_mm,
                 existing.temperature_mean_c,
+                existing.irradiation_source,
             )
             if current_values == new_values:
                 unchanged += 1
@@ -105,6 +108,7 @@ class ClimateObservationRepository:
             existing.cloud_cover_percent = new_values[1]
             existing.precipitation_mm = new_values[2]
             existing.temperature_mean_c = new_values[3]
+            existing.irradiation_source = new_values[4]
             updated += 1
 
         await self._session.flush()

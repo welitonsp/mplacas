@@ -376,3 +376,158 @@ async def test_429_retry_after_is_capped_at_thirty_seconds() -> None:
             )
 
     assert sleep.calls == [30.0]
+
+
+# --- Item 4 das melhorias: sol do dia medido por satélite -------------------
+
+_ARCHIVE_URL = "https://weather.example/v1/archive"
+_SATELLITE_URL = "https://satellite.example/v1/archive"
+
+
+def _archive_payload(radiation: list[float | None]) -> dict:
+    days = [f"2026-12-{10 + index:02d}" for index in range(len(radiation))]
+    return {
+        "daily_units": _SUCCESS_PAYLOAD["daily_units"],
+        "daily": {
+            "time": days,
+            "shortwave_radiation_sum": radiation,
+            "cloud_cover_mean": [50] * len(days),
+            "precipitation_sum": [2.0] * len(days),
+            "temperature_2m_mean": [25.0] * len(days),
+        },
+    }
+
+
+def _satellite_payload(days: list[str], radiation: list[float | None], unit: str = "MJ/m²"):
+    return {
+        "daily_units": {"shortwave_radiation_sum": unit},
+        "daily": {"time": days, "shortwave_radiation_sum": radiation},
+    }
+
+
+async def _collect(handler, *, satellite: bool = True, sleep=None, days: int = 2):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = OpenMeteoHistoricalProvider(
+            base_url=_ARCHIVE_URL,
+            satellite_base_url=_SATELLITE_URL if satellite else None,
+            client=client,
+            sleep=sleep or _SleepSpy(),
+        )
+        return await provider.daily_observations(
+            latitude=-17.7,
+            longitude=-48.6,
+            start_date=date(2026, 12, 10),
+            end_date=date(2026, 12, 9 + days),
+        )
+
+
+@pytest.mark.asyncio
+async def test_satellite_replaces_only_the_sun_and_says_where_it_came_from() -> None:
+    seen: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.url.params))
+        if request.url.host == "satellite.example":
+            return httpx.Response(
+                200, json=_satellite_payload(["2026-12-10", "2026-12-11"], [25.2, None])
+            )
+        return httpx.Response(200, json=_archive_payload([18.0, 21.6]))
+
+    observations = await _collect(handler)
+
+    satellite_request = seen[1]
+    assert satellite_request["daily"] == "shortwave_radiation_sum"
+    assert satellite_request["models"] == "satellite_radiation_seamless"
+    assert satellite_request["start_date"] == "2026-12-10"
+    # 25,2 MJ/m² = 7 kWh/m², do satélite; nuvem e chuva seguem do arquivo.
+    assert observations[0].irradiation_kwh_m2 == Decimal("7")
+    assert observations[0].irradiation_source == "OPEN_METEO_SATELLITE"
+    assert observations[0].cloud_cover_percent == Decimal("50")
+    assert observations[0].source == "OPEN_METEO_ARCHIVE"
+    # Dia sem valor do satélite fica com o arquivo e diz isso.
+    assert observations[1].irradiation_kwh_m2 == Decimal("6")
+    assert observations[1].irradiation_source == "OPEN_METEO_ARCHIVE"
+
+
+@pytest.mark.asyncio
+async def test_satellite_failure_keeps_the_archive_sun() -> None:
+    sleep = _SleepSpy()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "satellite.example":
+            return httpx.Response(503)
+        return httpx.Response(200, json=_archive_payload([18.0, 21.6]))
+
+    observations = await _collect(handler, sleep=sleep)
+
+    assert [item.irradiation_kwh_m2 for item in observations] == [Decimal("5"), Decimal("6")]
+    assert {item.irradiation_source for item in observations} == {"OPEN_METEO_ARCHIVE"}
+    assert len(sleep.calls) == 2  # retentou o satélite antes de desistir
+
+
+@pytest.mark.asyncio
+async def test_satellite_with_an_unexpected_unit_is_ignored() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "satellite.example":
+            return httpx.Response(
+                200, json=_satellite_payload(["2026-12-10"], [7.0], unit="kWh/m²")
+            )
+        return httpx.Response(200, json=_archive_payload([18.0]))
+
+    observations = await _collect(handler, days=1)
+
+    assert observations[0].irradiation_kwh_m2 == Decimal("5")
+    assert observations[0].irradiation_source == "OPEN_METEO_ARCHIVE"
+
+
+@pytest.mark.asyncio
+async def test_satellite_fills_a_day_the_archive_has_not_published_yet() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "satellite.example":
+            return httpx.Response(
+                200,
+                json=_satellite_payload(
+                    ["2026-12-10", "2026-12-11", "2026-12-12"], [18.0, 21.6, 14.4]
+                ),
+            )
+        # O arquivo atrasa: o dia 11 vem sem sol e o dia 12 nem aparece.
+        return httpx.Response(200, json=_archive_payload([18.0, None]))
+
+    observations = await _collect(handler, days=3)
+
+    by_day = {item.observation_date: item for item in observations}
+    assert by_day[date(2026, 12, 11)].irradiation_kwh_m2 == Decimal("6")
+    assert by_day[date(2026, 12, 11)].irradiation_source == "OPEN_METEO_SATELLITE"
+    assert by_day[date(2026, 12, 11)].cloud_cover_percent == Decimal("50")
+    assert by_day[date(2026, 12, 12)].irradiation_kwh_m2 == Decimal("4")
+    assert by_day[date(2026, 12, 12)].cloud_cover_percent is None
+    assert by_day[date(2026, 12, 12)].source == "OPEN_METEO_ARCHIVE"
+
+
+@pytest.mark.asyncio
+async def test_implausible_satellite_day_falls_back_to_the_archive() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "satellite.example":
+            return httpx.Response(
+                200, json=_satellite_payload(["2026-12-10", "2026-12-11"], [-3.0, 90.0])
+            )
+        return httpx.Response(200, json=_archive_payload([18.0, 21.6]))
+
+    observations = await _collect(handler)
+
+    assert [item.irradiation_kwh_m2 for item in observations] == [Decimal("5"), Decimal("6")]
+    assert {item.irradiation_source for item in observations} == {"OPEN_METEO_ARCHIVE"}
+
+
+@pytest.mark.asyncio
+async def test_satellite_is_not_called_when_disabled() -> None:
+    hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(200, json=_archive_payload([18.0]))
+
+    observations = await _collect(handler, satellite=False, days=1)
+
+    assert hosts == ["weather.example"]
+    assert observations[0].irradiation_source == "OPEN_METEO_ARCHIVE"
