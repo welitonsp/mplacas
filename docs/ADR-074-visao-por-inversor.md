@@ -65,6 +65,10 @@ e é uma lacuna estreita, não um módulo inteiro a inventar.
    (`src/mplacas/alerts/production_alert.py:136-138`: *"never another device's, since inverters
    have different chronic baselines"*). Nenhum ranking entre inversores, nenhuma ordenação por
    desempenho, nenhum "melhor/pior" — nem no payload, nem na tela.
+   *Atualização (15/12/2026, ADR-106):* o dono pediu também a comparação entre os inversores.
+   O rendimento de cada um continua avaliado contra a própria mediana; à parte, o payload
+   ganhou `inverter_comparison` com a razão de produção entre eles em dias de sol parecido.
+   Continua sem ordenação por desempenho: a lista segue pelo número de série.
 3. **"Sem dados" nunca vira zero.**
 4. **Escala real: ~2 inversores por usina.** Sem paginação, virtualização, busca ou filtro.
 5. **Convenção de leitura do projeto:** 200 sempre dentro do escopo, indisponibilidade como campo

@@ -40,6 +40,7 @@ from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.data_quality import is_nonnegative_finite
 from mplacas.db.models import DailyEnergy, Device
 from mplacas.db.quality import usable_energy_predicates
+from mplacas.devices.comparison import InverterComparison, gather_inverter_comparison
 from mplacas.devices.metrics import (
     DEVICE_NORMAL_THRESHOLD,
     DeviceProductionMetrics,
@@ -97,6 +98,9 @@ class DailyStatusResult:
     reporting_device_count: int
     device_normal_threshold: Decimal
     devices: tuple[DeviceDailyStatus, ...]
+    #: Razão de produção entre os inversores e se ela mudou (ADR-106). Sempre
+    #: presente; quando não dá para comparar, `unavailable_reason` diz por quê.
+    inverter_comparison: InverterComparison
 
 
 async def _resolve_observation_date(session: AsyncSession, *, plant_id: uuid.UUID) -> date | None:
@@ -239,6 +243,10 @@ async def get_daily_status(
         1 for status in statuses if status.reporting_status == REPORTING_STATUS_REPORTED
     )
 
+    inverter_comparison = await gather_inverter_comparison(
+        session, plant_id=plant_id, end_date=target_date
+    )
+
     return DailyStatusResult(
         plant_id=plant_id,
         observation_date=observation_date,
@@ -249,4 +257,5 @@ async def get_daily_status(
         reporting_device_count=reporting_device_count,
         device_normal_threshold=device_normal_threshold,
         devices=tuple(statuses),
+        inverter_comparison=inverter_comparison,
     )

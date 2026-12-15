@@ -611,6 +611,17 @@ def test_daily_status_endpoint_returns_full_envelope(router_setup) -> None:
     # is exactly the median here ("1"), so the deviation is "0".
     assert device["relative_to_own_median"] == "1"
     assert device["relative_to_own_median_deviation_percent"] == "0"
+    # ADR-106: com um inversor só não há o que comparar, e o bloco diz por quê.
+    assert body["inverter_comparison"] == {
+        "end_date": "2026-08-11",
+        "unavailable_reason": "SINGLE_DEVICE",
+        "reference_device_id": None,
+        "reference_serial_number": None,
+        "recent_days": 7,
+        "baseline_days": 60,
+        "change_threshold_points": "12",
+        "comparisons": [],
+    }
 
 
 def test_cross_tenant_principal_cannot_see_other_organizations_devices(router_setup) -> None:
