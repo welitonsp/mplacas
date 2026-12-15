@@ -119,20 +119,31 @@ export function ProductionHistoryChart({
   const expectedValues = daily.map((d) => (expectedAvailable ? toNumber(d.expected_production_kwh) : null))
   const hasExpected = expectedValues.some((v) => v != null)
 
+  // Um trecho por sequência de dias com esperado. Um dia isolado (histórico de
+  // um dia só, ou cercado de dias sem esperado) viraria só um `M`, que não
+  // pinta nada; nesse caso desenha um traço curto dentro da coluna do dia,
+  // para a referência continuar visível ao lado da legenda.
   function buildExpectedPath(): string {
-    let d = ''
-    let drawing = false
+    const segments: string[] = []
+    let run: Array<{ x: number; y: number }> = []
+    const flush = () => {
+      if (run.length === 1) {
+        const { x, y } = run[0]
+        segments.push(`M${x - 0.3} ${y} L${x + 0.3} ${y}`)
+      } else if (run.length > 1) {
+        segments.push(run.map((p, k) => `${k === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' '))
+      }
+      run = []
+    }
     expectedValues.forEach((v, i) => {
       if (v == null) {
-        drawing = false
+        flush()
         return
       }
-      const x = i + 0.5
-      const y = 100 - clampPercent((v / maxValue) * 100)
-      d += `${drawing ? 'L' : 'M'}${x} ${y} `
-      drawing = true
+      run.push({ x: i + 0.5, y: 100 - clampPercent((v / maxValue) * 100) })
     })
-    return d.trim()
+    flush()
+    return segments.join(' ')
   }
 
   // % de desempenho do período: soma do real dividido pela soma do esperado no
