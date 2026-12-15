@@ -23,7 +23,7 @@ async def run_daily_digest(
     now: datetime | None = None,
     get_settings: Callable[[], Settings],
     _resolve_plant_id: Callable[[str], Awaitable[uuid.UUID]],
-    _required_decimal: Callable[[Decimal | None, str], Decimal],
+    resolve_expected_daily_production: Callable[..., Awaitable[Any]],
     _resolve_target_date: Callable[..., date],
     TelegramAlertProvider: type[TelegramProvider],
     SessionFactory: async_sessionmaker[AsyncSession],
@@ -36,10 +36,6 @@ async def run_daily_digest(
     if plant_name is None or not plant_name.strip():
         raise OperatorError("MPLACAS_CLOUD_JOB_PLANT_NAME is required")
     plant_id = await _resolve_plant_id(plant_name)
-    expected_daily = _required_decimal(
-        settings.cloud_job_expected_daily_production_kwh,
-        "MPLACAS_CLOUD_JOB_EXPECTED_DAILY_PRODUCTION_KWH",
-    )
     token = settings.telegram_bot_token
     chat_id = settings.telegram_alert_chat_id
     if token is None or not chat_id:
@@ -62,6 +58,17 @@ async def run_daily_digest(
     )
     async with SessionFactory() as session:
         await set_platform_context(session)
+        # A mesma produção esperada que as telas e os alertas usam (ADR-068),
+        # calculada por usina. Sem expectativa defensável, o resumo sai sem a
+        # comparação em vez de usar um número fixo que divergiria do painel.
+        resolution = await resolve_expected_daily_production(
+            session, plant_id=plant_id, today=resolved_date
+        )
+        expected_daily: Decimal | None = (
+            resolution.expected.expected_daily_production_kwh
+            if resolution.expected is not None
+            else None
+        )
         sent = await send_daily_digest(
             session,
             plant_id=plant_id,

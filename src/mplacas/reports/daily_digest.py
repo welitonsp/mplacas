@@ -14,12 +14,11 @@ production data, which is what the rest of the `reports` package is about.
 
 from __future__ import annotations
 
-import html
 import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from statistics import median
 from typing import Any
 
@@ -30,8 +29,17 @@ from mplacas.alerts.telegram import TelegramAlertProvider
 from mplacas.billing.read_repository import ConfirmedBillReadRepository
 from mplacas.climate.db_models import DailyClimateObservationRecord
 from mplacas.data_quality import is_nonnegative_finite
-from mplacas.db.models import DailyEnergy, Device
+from mplacas.db.models import DailyEnergy, Device, Plant
 from mplacas.db.quality import usable_energy_predicates
+from mplacas.messaging.format import (
+    Notification,
+    Tone,
+    format_kwh,
+    format_percent,
+    format_reference_month,
+    format_weekday_date,
+    month_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,20 +49,9 @@ DASHBOARD_URL = "https://mplacas-frontend.pages.dev/dashboard"
 #: rendimento (production per unit of irradiation) baseline.
 RENDIMENTO_LOOKBACK_DAYS = 30
 
-_MONTH_NAMES_PT = (
-    "janeiro",
-    "fevereiro",
-    "março",
-    "abril",
-    "maio",
-    "junho",
-    "julho",
-    "agosto",
-    "setembro",
-    "outubro",
-    "novembro",
-    "dezembro",
-)
+#: Abaixo deste percentual do esperado o resumo passa a explicar a diferença
+#: (pouco sol) ou a pedir atenção (desempenho caiu sem o tempo explicar).
+_BELOW_EXPECTED_PERCENT = Decimal(95)
 
 
 class DailyDigestDataNotFoundError(LookupError):
@@ -68,7 +65,9 @@ class DailyDigestMetrics:
     plant_id: uuid.UUID
     target_date: date
     production_kwh: Decimal
-    expected_daily_production_kwh: Decimal
+    #: Mesma produção esperada que as telas mostram (ADR-068); `None` quando a
+    #: usina ainda não tem uma expectativa defensável — aí a linha some.
+    expected_daily_production_kwh: Decimal | None
     irradiation_kwh_m2: Decimal | None
     cloud_cover_percent: Decimal | None
     rendimento: Decimal | None
@@ -76,6 +75,8 @@ class DailyDigestMetrics:
     month_total_kwh: Decimal | None
     month_days: int | None
     credit_balance_kwh: Decimal | None
+    plant_name: str = "Sua usina"
+    credit_reference_month: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +92,7 @@ async def gather_daily_digest_metrics(
     *,
     plant_id: uuid.UUID,
     target_date: date,
-    expected_daily_production_kwh: Decimal,
+    expected_daily_production_kwh: Decimal | None,
 ) -> DailyDigestMetrics:
     """Load everything needed to render the digest for `target_date`.
 
@@ -134,6 +135,12 @@ async def gather_daily_digest_metrics(
 
     latest_bill = await ConfirmedBillReadRepository(session).latest(plant_id=plant_id)
     credit_balance = latest_bill.bill.credit_balance_kwh if latest_bill is not None else None
+    credit_reference_month = (
+        latest_bill.bill.reference_month
+        if latest_bill is not None and credit_balance is not None
+        else None
+    )
+    plant_name = await session.scalar(select(Plant.name).where(Plant.id == plant_id))
 
     return DailyDigestMetrics(
         plant_id=plant_id,
@@ -147,6 +154,8 @@ async def gather_daily_digest_metrics(
         month_total_kwh=month_total,
         month_days=month_days,
         credit_balance_kwh=credit_balance,
+        plant_name=(plant_name or "").strip() or "Sua usina",
+        credit_reference_month=credit_reference_month,
     )
 
 
@@ -223,54 +232,92 @@ async def _rendimento_median(
 
 
 def render_daily_digest(metrics: DailyDigestMetrics) -> DailyDigestContent:
-    """Render `metrics` into the HTML message and inline keyboard, pure of I/O."""
-    lines: list[str] = [
-        f"☀️ Ontem, {html.escape(_format_date_pt(metrics.target_date))}",
-        "",
-        f"     <b>{_format_number(metrics.production_kwh, 1)} kWh</b>",
-    ]
+    """Render `metrics` no padrão de mensagens do Mplacas, sem I/O.
 
-    if metrics.expected_daily_production_kwh > 0:
-        percent = (
-            metrics.production_kwh / metrics.expected_daily_production_kwh * Decimal(100)
+    Forma (ver `mplacas.messaging.format`): título com o número do dia,
+    usina e data, fatos em frases curtas, próximo passo só quando a produção
+    ficou abaixo do normal sem o tempo explicar.
+    """
+    percent: Decimal | None = None
+    expected = metrics.expected_daily_production_kwh
+    if expected is not None and expected > 0:
+        percent = metrics.production_kwh / expected * Decimal(100)
+
+    rendimento_label = (
+        _rendimento_label(metrics.rendimento, metrics.rendimento_median)
+        if metrics.rendimento is not None
+        else None
+    )
+    below_expected = percent is not None and percent < _BELOW_EXPECTED_PERCENT
+    # Atenção só quando o desempenho caiu E a produção ficou abaixo do
+    # esperado: um dia de pouco sol com desempenho normal é tempo, não defeito.
+    attention = below_expected and rendimento_label == "abaixo do normal"
+    weather_explains = below_expected and rendimento_label in (
+        "dentro do normal",
+        "acima do normal",
+    )
+
+    production = format_kwh(metrics.production_kwh)
+    if attention:
+        tone = Tone.ATENCAO
+        title = f"Ontem: {production}, abaixo do esperado"
+    else:
+        tone = Tone.RESUMO
+        title = f"Ontem: {production} gerados"
+    context = f"{metrics.plant_name} · {format_weekday_date(metrics.target_date)}"
+
+    facts: list[str] = []
+    if percent is not None and expected is not None:
+        facts.append(
+            f"{format_percent(percent)} do esperado para o dia ({format_kwh(expected)})."
         )
-        arrow = "▲" if percent >= 100 else "▼"
-        lines.append(f"     {_format_number(percent, 0)}% do esperado {arrow}")
 
-    lines.append("")
+    climate_label = _climate_label(metrics.cloud_cover_percent)
+    if weather_explains:
+        sky = f"{climate_label.capitalize()}: " if climate_label else ""
+        facts.append(f"{sky}pouco sol explica a diferença.")
+    elif attention:
+        if climate_label:
+            facts.append(f"{climate_label.capitalize()}, mas o tempo não explica a queda.")
+        else:
+            facts.append("O tempo não explica a queda.")
+    elif climate_label:
+        facts.append(f"Tempo: {climate_label}.")
 
-    if metrics.irradiation_kwh_m2 is not None and metrics.rendimento is not None:
-        sun_line = f"Sol: {_format_number(metrics.irradiation_kwh_m2, 2)} kWh/m²"
-        climate_label = _climate_label(metrics.cloud_cover_percent)
-        if climate_label is not None:
-            sun_line += f" · {html.escape(climate_label)}"
-        lines.append(sun_line)
+    if rendimento_label is not None:
+        facts.append(f"Aproveitamento do sol: {rendimento_label}.")
 
-        rendimento_label = _rendimento_label(metrics.rendimento, metrics.rendimento_median)
-        rendimento_line = f"Rendimento: {_format_number(metrics.rendimento, 2)}"
-        if rendimento_label is not None:
-            rendimento_line += f" — {html.escape(rendimento_label)}"
-        lines.append(rendimento_line)
-        lines.append("")
-
+    totals: list[str] = []
     if metrics.month_total_kwh is not None and metrics.month_days is not None:
-        month_name = html.escape(_MONTH_NAMES_PT[metrics.target_date.month - 1].capitalize())
-        lines.append(
-            f"{month_name}: {_format_number(metrics.month_total_kwh, 0)} kWh"
-            f" em {metrics.month_days} dias"
+        month = month_name(metrics.target_date.month).capitalize()
+        days = "1 dia" if metrics.month_days == 1 else f"{metrics.month_days} dias"
+        totals.append(
+            f"{month} até agora: {format_kwh(metrics.month_total_kwh, 0)} em {days}."
         )
-
     if metrics.credit_balance_kwh is not None:
-        lines.append(f"Saldo de créditos: {_format_number(metrics.credit_balance_kwh, 0)} kWh")
+        line = f"Créditos acumulados: {format_kwh(metrics.credit_balance_kwh, 0)}"
+        if metrics.credit_reference_month:
+            line += f" (conta de {format_reference_month(metrics.credit_reference_month)})"
+        totals.append(line + ".")
 
-    while lines and lines[-1] == "":
-        lines.pop()
-
-    text = "\n".join(lines)
-    reply_markup = {
-        "inline_keyboard": [[{"text": "Abrir painel", "url": DASHBOARD_URL}]]
-    }
-    return DailyDigestContent(text=text, reply_markup=reply_markup)
+    notification = Notification(
+        tone=tone,
+        title=title,
+        context=context,
+        facts=tuple(facts),
+        extra_blocks=(tuple(totals),) if totals else (),
+        next_step=(
+            "Se a queda se repetir hoje, confira no painel se o inversor está "
+            "ligado e conectado."
+            if attention
+            else None
+        ),
+        button_label="Abrir painel",
+        button_url=DASHBOARD_URL,
+    )
+    reply_markup = notification.reply_markup()
+    assert reply_markup is not None
+    return DailyDigestContent(text=notification.render(), reply_markup=reply_markup)
 
 
 async def send_daily_digest(
@@ -278,7 +325,7 @@ async def send_daily_digest(
     *,
     plant_id: uuid.UUID,
     target_date: date,
-    expected_daily_production_kwh: Decimal,
+    expected_daily_production_kwh: Decimal | None,
     provider: TelegramAlertProvider,
 ) -> bool:
     """Build and send the daily digest. Returns False (no-op) when there is no data yet."""
@@ -307,20 +354,6 @@ async def send_daily_digest(
         extra={"plant_id": str(plant_id), "target_date": target_date.isoformat()},
     )
     return True
-
-
-def _format_date_pt(value: date) -> str:
-    return f"{value.day} de {_MONTH_NAMES_PT[value.month - 1]}"
-
-
-def _format_number(value: Decimal, decimals: int) -> str:
-    quantum = Decimal(1).scaleb(-decimals)
-    rounded = value.quantize(quantum, rounding=ROUND_HALF_UP)
-    text = f"{rounded:,.{decimals}f}"
-    # Swap separators from the default en-US grouping to Brazilian-Portuguese
-    # (comma decimal, dot thousands) using a placeholder to avoid clashes.
-    text = text.replace(",", "\0").replace(".", ",").replace("\0", ".")
-    return text
 
 
 def _climate_label(cloud_cover_percent: Decimal | None) -> str | None:

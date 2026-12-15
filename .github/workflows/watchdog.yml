@@ -106,30 +106,74 @@ jobs:
           fi
           idade_h=$(( ( $(date -u +%s) - $(date -u -d "$ultimo" +%s) ) / 3600 ))
           echo "última execução bem-sucedida: ${ultimo} (${idade_h} h atrás)"
+          echo "idade_h=${idade_h}" >> "$GITHUB_OUTPUT"
           if [ "$idade_h" -gt "$MAX_CYCLE_AGE_HOURS" ]; then
             echo "problema=Ciclo operacional sem sucesso há ${idade_h} h (limite ${MAX_CYCLE_AGE_HOURS} h)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Alertar no Telegram
-        if: ${{ !cancelled() && (steps.api.outputs.problema != '' || steps.ciclo.outputs.problema != '') }}
+      # Padrão de mensagens do Mplacas (src/mplacas/messaging/format.py):
+      # título com um ícone de severidade, fatos em frases curtas, próximo
+      # passo. E sem repetir: o vigia roda a cada 6 h, então o aviso sai na
+      # PRIMEIRA rodada com problema, um lembrete a cada 24 h se continuar, e
+      # um "voltou ao normal" quando a rodada anterior tinha falhado. A rodada
+      # com problema termina em falha (passo abaixo), então a conclusão das
+      # rodadas anteriores conta há quantas verificações o problema persiste.
+      - name: Situação das verificações anteriores
+        id: antes
+        if: ${{ !cancelled() && steps.gate.outputs.ativo == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          seguidas=$(gh run list --workflow watchdog.yml --status completed --limit 8 \
+                       --json conclusion --repo "${{ github.repository }}" \
+                       --jq '[.[].conclusion] | (map(. == "failure") | index(false)) // length' \
+                     || echo "0")
+          echo "falhas_seguidas=${seguidas:-0}" >> "$GITHUB_OUTPUT"
+
+      - name: Avisar no Telegram
+        if: ${{ !cancelled() && steps.gate.outputs.ativo == 'true' }}
         env:
           BOT_TOKEN: ${{ secrets.MPLACAS_TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ vars.MPLACAS_TELEGRAM_ALERT_CHAT_ID }}
           PROBLEMA_API: ${{ steps.api.outputs.problema }}
           PROBLEMA_CICLO: ${{ steps.ciclo.outputs.problema }}
+          IDADE_CICLO_H: ${{ steps.ciclo.outputs.idade_h }}
+          FALHAS_SEGUIDAS: ${{ steps.antes.outputs.falhas_seguidas }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
             echo "Telegram não configurado; alerta fica só na falha do workflow." >&2
             exit 0
           fi
-          texto="Mplacas — vigia detectou problema:"
-          [ -n "$PROBLEMA_API" ] && texto="${texto}"$'\n'"• ${PROBLEMA_API}"
-          [ -n "$PROBLEMA_CICLO" ] && texto="${texto}"$'\n'"• ${PROBLEMA_CICLO}"
-          texto="${texto}"$'\n'"${RUN_URL}"
+          seguidas="${FALHAS_SEGUIDAS:-0}"
+          if [ -z "$PROBLEMA_API" ] && [ -z "$PROBLEMA_CICLO" ]; then
+            # Tudo certo agora. Só avisa se a rodada anterior tinha problema.
+            [ "$seguidas" -ge 1 ] || exit 0
+            texto="✅ <b>Mplacas voltou ao normal</b>"$'\n'"O site responde e o ciclo diário está em dia."
+          else
+            # Problema agora. Avisa na 1ª rodada e a cada 4 seguidas (24 h).
+            if [ "$seguidas" -ge 1 ] && [ $(( seguidas % 4 )) -ne 0 ]; then
+              echo "Problema já avisado há ${seguidas} verificação(ões); sem repetir." >&2
+              exit 0
+            fi
+            if [ -n "$PROBLEMA_API" ]; then
+              texto="🔴 <b>Mplacas fora do ar</b>"$'\n'"O site não respondeu na verificação automática."
+              [ -n "$PROBLEMA_CICLO" ] && texto="${texto}"$'\n'"O ciclo diário também está atrasado: a última rodada completa foi há ${IDADE_CICLO_H} horas."
+              passo="Abra os detalhes da verificação e confira o serviço no Render."
+            else
+              texto="🟡 <b>O ciclo diário do Mplacas está atrasado</b>"$'\n'"A última rodada completa foi há ${IDADE_CICLO_H} horas. O resumo da manhã e os números do painel podem estar desatualizados."
+              passo="Abra os detalhes da verificação e rode o ciclo diário manualmente."
+            fi
+            [ "$seguidas" -ge 4 ] && texto="${texto}"$'\n'"O problema continua há cerca de $(( seguidas * 6 )) horas."
+            texto="${texto}"$'\n\n'"<b>Próximo passo:</b> ${passo}"
+          fi
+          teclado=$(printf '{"inline_keyboard":[[{"text":"Ver detalhes","url":"%s"}]]}' "$RUN_URL")
           curl -sS -o /dev/null --max-time 30 \
             --data-urlencode "chat_id=${CHAT_ID}" \
             --data-urlencode "text=${texto}" \
+            --data-urlencode "parse_mode=HTML" \
+            --data-urlencode "disable_web_page_preview=true" \
+            --data-urlencode "reply_markup=${teclado}" \
             "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
             || echo "Falha ao enviar o alerta no Telegram." >&2
 

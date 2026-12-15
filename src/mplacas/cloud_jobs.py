@@ -418,7 +418,7 @@ async def run_daily_digest(
         now=now,
         get_settings=get_settings,
         _resolve_plant_id=_resolve_plant_id,
-        _required_decimal=_required_decimal,
+        resolve_expected_daily_production=resolve_expected_daily_production,
         _resolve_target_date=_resolve_target_date,
         TelegramAlertProvider=TelegramAlertProvider,
         SessionFactory=SessionFactory,

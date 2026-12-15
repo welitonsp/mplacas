@@ -132,9 +132,10 @@ def test_format_plant_list_message_marks_default_and_suggests_switch() -> None:
 
     assert message.splitlines() == [
         "Usinas da sua conta:",
-        "- Filial",
-        "- Matriz (padrão)",
-        "Para trocar: /usina Matriz",
+        "• Filial",
+        "• Matriz (ativa)",
+        "",
+        "Para trocar, envie /usina e o nome. Exemplo: /usina Matriz",
     ]
 
 
@@ -206,8 +207,9 @@ async def test_plant_list_command_only_shows_own_plants(two_tenant_session):
 
     assert reply.splitlines() == [
         "Usinas da sua conta:",
-        "- Matriz",
-        "Para trocar: /usina Matriz",
+        "• Matriz",
+        "",
+        "Para trocar, envie /usina e o nome. Exemplo: /usina Matriz",
     ]
 
 

@@ -85,6 +85,7 @@ async def enqueue_alert_candidates(
                 "message": alert.message,
                 "recommended_action": alert.recommended_action,
                 "occurred_at": alert.occurred_at.isoformat(),
+                **({"plant_name": alert.plant_name} if alert.plant_name else {}),
                 "provider": provider_name,
                 "destination_ref": destination_ref.strip(),
             },
@@ -255,6 +256,7 @@ def _deserialize_alert(event: OutboxEvent, *, destination_ref: str) -> AlertCand
         raise ValueError("outbox provider mismatch")
     if uuid.UUID(_text(payload, "plant_id")) != event.plant_id:
         raise ValueError("outbox plant mismatch")
+    plant_name = payload.get("plant_name")
     fingerprint = _text(payload, "fingerprint")
     if fingerprint != event.aggregate_id:
         raise ValueError("outbox aggregate mismatch")
@@ -265,6 +267,7 @@ def _deserialize_alert(event: OutboxEvent, *, destination_ref: str) -> AlertCand
         message=_text(payload, "message"),
         recommended_action=_text(payload, "recommended_action"),
         occurred_at=datetime.fromisoformat(_text(payload, "occurred_at")),
+        plant_name=plant_name if isinstance(plant_name, str) and plant_name.strip() else None,
     )
     alert.validate()
     return alert
