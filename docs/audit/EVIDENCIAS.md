@@ -257,3 +257,10 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Item 3 das melhorias aprovadas pelo dono em 15/12/2026, com branch, PR, merge e deploy liberados sem pedir. #437 (sonda só de leitura da curva do dia na NEPViewer: comando `probe-day-curve` e workflow manual `nep-day-curve-probe`) mesclado como `608706a`, com CI verde. Sem DDL e sem mudança de tela. Leva também o #436 (marcadores de manutenção no gráfico), que era só de frontend e foi publicado pelo `Deploy Frontend`.
 - Deploy no Render `dep-dcglb8ss728c73ddg4qg` no ar às 14h59 UTC; "Application startup complete" às 14h59min31s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `12b3593` para `608706a`, incluindo o workflow novo da sonda.
+
+## Deploy após #439 (15/12/2026, 12h29)
+
+- Item 3 das melhorias aprovadas pelo dono em 15/12/2026, com branch, PR, merge e deploy liberados sem pedir. #439 (curva do dia de 5 minutos por inversor: tabela `device_day_curves`, coleta conferida contra a produção do dia e `GET /day-curve`) mesclado como `2a3c1a9`, com CI verde. Sem mudança de tela.
+- DDL: migração `20261215_0062` (tabela `device_day_curves`, RLS ligado e forçado, 1 política) aplicada pelo workflow `migrate` (execução 49576130988) antes do deploy. Conferido no Neon: `alembic_version` = `20261215_0062`, `relrowsecurity` e `relforcerowsecurity` verdadeiros.
+- Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.

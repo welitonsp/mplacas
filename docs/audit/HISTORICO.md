@@ -83,3 +83,5 @@
 15/12/2026 (11h25): diário de manutenção (item 2 das melhorias aprovadas pelo dono). #434 mesclado (`12b3593`), migração `20261215_0061` aplicada pelo workflow `migrate` e API publicada no Render (`dep-dcgkpfa9lscs73d5lnl0`), sem erros nos logs. Pins avançados para `12b3593`, então o resumo do ciclo diário passa a trazer o resultado de cada manutenção uma semana depois.
 
 15/12/2026 (12h05): sonda da curva do dia (item 3 das melhorias aprovadas pelo dono). #437 mesclado (`608706a`) e publicado no Render (`dep-dcglb8ss728c73ddg4qg`), sem erros nos logs. Sem DDL. Pins avançados para `608706a`, então o workflow `nep-day-curve-probe` pode conferir na conta real se a NEPViewer entrega a curva do dia em pontos curtos, antes de qualquer gravação.
+
+15/12/2026 (12h30): curva do dia por inversor (item 3 das melhorias aprovadas pelo dono). #439 mesclado (`2a3c1a9`), migração `20261215_0062` aplicada pelo workflow `migrate` e API publicada no Render (`dep-dcglp6om7kps7396ttp0`), sem erros nos logs. Pins avançados para `2a3c1a9`, então a coleta diária passa a gravar a curva de 5 minutos de cada inversor, só quando a energia da curva bate com a produção do dia.
