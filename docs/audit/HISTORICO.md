@@ -93,3 +93,5 @@
 15/12/2026 (14h55): sol do dia por satélite (item 4). Migração `20261215_0063` aplicada; #446 mesclado (`517505e`) e publicado no Render (`dep-dcgnsf0m7kps739ct1b0`), sem erros nos logs. Pins avançados para `517505e`, para o histórico do sol ser coletado de novo com o satélite.
 
 15/12/2026 (15h50): sujeira nas placas (item 5). #448 mesclado (`fba46cc`) e publicado no Render (`dep-dcgon7cipgvc738a7s1g`), sem erros nos logs. Sem DDL. Pins avançados para `fba46cc`.
+
+15/12/2026 (16h12): previsão de produção (item 6). #450 mesclado (`5299089`) e publicado no Render (`dep-dcgp1pgn74is73fh3mr0`), sem erros nos logs. Sem DDL. Pins avançados para `5299089`.
