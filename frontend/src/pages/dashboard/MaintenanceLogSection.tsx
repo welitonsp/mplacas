@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
 import { addMaintenanceEvent, deleteMaintenanceEvent } from '../../lib/dashboard/maintenance-api'
 import {
   MAINTENANCE_KIND_LABEL,
@@ -30,6 +30,9 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const NOTE_MAX_LENGTH = 280
 const KIND_OPTIONS: MaintenanceKind[] = ['CLEANING', 'TECHNICIAN_VISIT', 'OTHER']
 
+// Só sugere o dia de hoje no campo. Se o serviço está no futuro quem decide é
+// o backend, pelo fuso da usina (`plant_local_today`): o fuso do navegador
+// pode estar um dia atrás ou à frente.
 function todayIso(): string {
   const now = new Date()
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
@@ -50,6 +53,20 @@ async function saveErrorMessage(response: Response): Promise<string> {
     return 'Algum valor está fora do permitido. Revise os campos e tente de novo.'
   }
   return 'Não foi possível salvar agora. Tente novamente.'
+}
+
+// A página monta a seção com `key={plantId}`: trocar de usina desmonta o
+// formulário (o rascunho não passa para a outra usina) e uma resposta que
+// chegar depois disso é ignorada, sem aviso nem releitura na usina nova.
+function useAlive() {
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+  return alive
 }
 
 export function MaintenanceLogSection({
@@ -98,21 +115,17 @@ export function MaintenanceLogSection({
 }
 
 function MaintenanceForm({ plantId, onSaved }: { plantId: string; onSaved: () => void }) {
-  const today = todayIso()
-  const [occurredOn, setOccurredOn] = useState(today)
+  const [occurredOn, setOccurredOn] = useState(todayIso)
   const [kind, setKind] = useState<MaintenanceKind>('CLEANING')
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState<Feedback>(null)
+  const alive = useAlive()
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!ISO_DATE.test(occurredOn)) {
       setFeedback({ tone: 'error', message: 'Informe o dia do serviço.' })
-      return
-    }
-    if (occurredOn > todayIso()) {
-      setFeedback({ tone: 'error', message: 'O dia do serviço não pode estar no futuro.' })
       return
     }
     setSaving(true)
@@ -124,17 +137,19 @@ function MaintenanceForm({ plantId, onSaved }: { plantId: string; onSaved: () =>
         kind,
         note: trimmed === '' ? null : trimmed,
       })
+      if (!alive.current) return
       if (!response.ok) {
-        setFeedback({ tone: 'error', message: await saveErrorMessage(response) })
+        const message = await saveErrorMessage(response)
+        if (alive.current) setFeedback({ tone: 'error', message })
         return
       }
       setNote('')
       setFeedback({ tone: 'success', message: `${MAINTENANCE_KIND_LABEL[kind]} registrada.` })
       onSaved()
     } catch {
-      setFeedback({ tone: 'error', message: 'Não foi possível salvar agora. Tente novamente.' })
+      if (alive.current) setFeedback({ tone: 'error', message: 'Não foi possível salvar agora. Tente novamente.' })
     } finally {
-      setSaving(false)
+      if (alive.current) setSaving(false)
     }
   }
 
@@ -146,7 +161,6 @@ function MaintenanceForm({ plantId, onSaved }: { plantId: string; onSaved: () =>
             id="maintenance-day"
             type="date"
             value={occurredOn}
-            max={today}
             onChange={(e) => setOccurredOn(e.target.value)}
             disabled={saving}
             className={INPUT_CLASS}
@@ -247,12 +261,14 @@ function MaintenanceItem({
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const alive = useAlive()
 
   async function handleDelete() {
     setDeleting(true)
     setError(null)
     try {
       const response = await deleteMaintenanceEvent(plantId, event.id)
+      if (!alive.current) return
       if (response.ok || response.status === 404) {
         onDeleted()
         return
@@ -263,9 +279,9 @@ function MaintenanceItem({
           : 'Não foi possível remover agora. Tente novamente.',
       )
     } catch {
-      setError('Não foi possível remover agora. Tente novamente.')
+      if (alive.current) setError('Não foi possível remover agora. Tente novamente.')
     } finally {
-      setDeleting(false)
+      if (alive.current) setDeleting(false)
     }
   }
 
