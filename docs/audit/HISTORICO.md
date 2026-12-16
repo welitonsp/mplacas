@@ -99,3 +99,5 @@
 15/12/2026 (16h31): segunda opinião do PVGIS (item 7). #452 mesclado (`14696d9`) e publicado no Render (`dep-dcgpap0n74is73fhrikg`), sem erros nos logs. Sem DDL. Pins avançados para `14696d9`.
 
 15/12/2026 (17h47): resumo semanal e mensal com recordes (item 8). #454 mesclado (`2d82002`) e publicado no Render (`dep-dcgqealbedkc73c77od0`), sem erros nos logs. Sem DDL. Pins avançados para `2d82002`.
+
+16/12/2026 (10h47): diário de manutenção também pelo painel. #456 mesclado (`266606f`) e publicado no Render (`dep-dch9cbuq1p3s738imdd0`) e no frontend, sem erros nos logs. Sem DDL. Pins avançados para `266606f`.
