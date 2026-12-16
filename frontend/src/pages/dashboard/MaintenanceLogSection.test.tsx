@@ -106,18 +106,34 @@ describe('MaintenanceLogSection (ADR-112)', () => {
     expect(onChanged).not.toHaveBeenCalled()
   })
 
-  it('blocks an empty or future date before calling the API', async () => {
+  it('blocks an empty date and leaves the future check to the plant timezone on the server', async () => {
     const { api } = await renderSection({})
 
     await screen.findByRole('button', { name: 'Registrar manutenção' })
+    expect(screen.getByLabelText('Dia do serviço')).not.toHaveAttribute('max')
     fireEvent.change(screen.getByLabelText('Dia do serviço'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Registrar manutenção' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Informe o dia do serviço.')
-
-    fireEvent.change(screen.getByLabelText('Dia do serviço'), { target: { value: '2999-01-01' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar manutenção' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('O dia do serviço não pode estar no futuro.')
     expect(api.addMaintenanceEvent).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Dia do serviço'), { target: { value: '2026-12-17' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar manutenção' }))
+    await waitFor(() => expect(api.addMaintenanceEvent).toHaveBeenCalledTimes(1))
+  })
+
+  it('ignores a save that finishes after the section is gone', async () => {
+    let finish: (response: Response) => void = () => {}
+    const { onChanged } = await renderSection({
+      add: () => new Promise<Response>((resolve) => (finish = resolve)),
+    })
+
+    await screen.findByRole('button', { name: 'Registrar manutenção' })
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar manutenção' }))
+    cleanup()
+    finish(jsonResponse({ id: 'novo' }, 201))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(onChanged).not.toHaveBeenCalled()
   })
 
   it('removes an entry only after confirming', async () => {

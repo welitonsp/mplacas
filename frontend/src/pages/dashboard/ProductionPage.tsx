@@ -377,6 +377,7 @@ export function ProductionPage() {
         </SectionTitle>
         <Suspense fallback={<div className="h-40 animate-pulse rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)]" aria-hidden="true" />}>
           <MaintenanceLogSection
+            key={plantId}
             plantId={plantId}
             data={maintenance.data}
             loading={maintenance.status === 'loading'}
