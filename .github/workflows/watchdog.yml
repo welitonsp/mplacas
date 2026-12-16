@@ -97,13 +97,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ultimo=$(gh run list --workflow operational-jobs.yml --status success \
-                     --limit 1 --json createdAt --jq '.[0].createdAt // empty' \
-                     --repo "${{ github.repository }}")
-          if [ -z "$ultimo" ]; then
+          # Rodada que parou na trava (ciclo já feito, ou agenda do GitHub antes
+          # das 07:07) também termina "success"; só conta a que rodou o job
+          # daily-cycle. Na dúvida sobre uma rodada, conta ela (sem alarme falso).
+          rodadas=$(gh run list --workflow operational-jobs.yml --status success \
+                      --limit 30 --json databaseId,createdAt \
+                      --jq '.[] | "\(.databaseId) \(.createdAt)"' \
+                      --repo "${{ github.repository }}")
+          if [ -z "$rodadas" ]; then
             echo "Nenhuma execução bem-sucedida ainda; sem linha de base para comparar." >&2
             exit 0
           fi
+          ultimo=""
+          mais_antiga=""
+          while read -r id criado; do
+            [ -n "$id" ] || continue
+            mais_antiga="$criado"
+            rodou=$(gh api "repos/${{ github.repository }}/actions/runs/${id}/jobs" \
+                      --jq '[.jobs[] | select(.name == "daily-cycle" and .conclusion == "success")] | length' \
+                      < /dev/null || echo "1")
+            if [ "$rodou" != "0" ]; then
+              ultimo="$criado"
+              break
+            fi
+          done <<< "$rodadas"
+          # Nenhuma das últimas rodadas rodou o ciclo: ele é mais velho que a
+          # mais antiga delas, e essa idade já basta para o alarme.
+          ultimo="${ultimo:-$mais_antiga}"
           idade_h=$(( ( $(date -u +%s) - $(date -u -d "$ultimo" +%s) ) / 3600 ))
           echo "última execução bem-sucedida: ${ultimo} (${idade_h} h atrás)"
           echo "idade_h=${idade_h}" >> "$GITHUB_OUTPUT"
