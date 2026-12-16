@@ -101,3 +101,5 @@
 15/12/2026 (17h47): resumo semanal e mensal com recordes (item 8). #454 mesclado (`2d82002`) e publicado no Render (`dep-dcgqealbedkc73c77od0`), sem erros nos logs. Sem DDL. Pins avançados para `2d82002`.
 
 16/12/2026 (10h47): diário de manutenção também pelo painel. #456 mesclado (`266606f`) e publicado no Render (`dep-dch9cbuq1p3s738imdd0`) e no frontend, sem erros nos logs. Sem DDL. Pins avançados para `266606f`.
+
+16/12/2026 (11h05): o ciclo diário não roda mais antes das 07:07 pela agenda do GitHub (pedido do dono, depois de o ciclo de 16/12 sair 01:15 e bloquear o disparo das 06:07). A trava passou a contar só rodadas em que o job daily-cycle rodou de fato, e o vigia também. Só workflows; sem deploy do Render e sem pins.

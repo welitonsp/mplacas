@@ -4,9 +4,11 @@ A agenda do GitHub para o `operational-jobs.yml` (06:07 em Brasília) vem
 começando entre 14h e 23h. Este Worker, no plano gratuito da Cloudflare, pede a
 execução do ciclo às 06:07 todo dia. Plano aprovado pelo dono em 13/12/2026.
 
-- A agenda do GitHub continua como reserva.
+- A agenda do GitHub continua como reserva, mas só roda o ciclo depois das
+  07:07 locais. Antes disso ela para no job `guard`, e o resumo sai sempre no
+  horário do Worker (ajuste pedido pelo dono em 16/12/2026).
 - O job `guard` do `operational-jobs.yml` deixa passar só a primeira rodada
-  automática do dia; a segunda termina sem rodar o ciclo.
+  automática do dia que rodou o ciclo de fato; a segunda termina sem rodar.
 - Rodadas manuais com `target_date` nunca são bloqueadas.
 - O Worker não tem URL pública; só reage à agenda.
 - Custo zero: uma execução por dia, muito abaixo do limite gratuito.

@@ -29,6 +29,8 @@ on:
     # mesmo se as regras de horário de verão do Brasil mudarem no futuro.
     # Minuto 7 e não 0 de propósito: o GitHub avisa que agendas no topo da hora
     # sofrem atraso e podem ser descartadas em períodos de carga alta.
+    # Na prática esta agenda chega em hora imprevisível; o job guard só deixa
+    # ela rodar o ciclo depois das 07:07, como reserva do disparo das 06:07.
     - cron: "7 6 * * *"
       timezone: America/Sao_Paulo
   workflow_dispatch:
@@ -49,9 +51,9 @@ permissions:
 
 jobs:
   # O ciclo tem dois disparos: o gatilho externo pontual das 06:07 (Cloudflare,
-  # via workflow_dispatch) e esta agenda do GitHub, que fica de reserva e
-  # costuma atrasar horas. O resumo do Telegram não tem deduplicação, então a
-  # segunda rodada do mesmo dia local encerra aqui sem tocar no banco.
+  # via workflow_dispatch) e esta agenda do GitHub, que fica de reserva e chega
+  # em hora imprevisível (já começou 01:15, 02:30, 14h, 23h). O resumo do
+  # Telegram não tem deduplicação, então só uma rodada por dia local passa.
   guard:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -64,8 +66,13 @@ jobs:
       # Sem checkout de propósito: a trava não toca no banco nem no código.
       # Regras:
       #   - Data alvo manual (TARGET_DATE) nunca é bloqueada.
-      #   - Só conta rodada concluída com sucesso do ciclo automático (run-name
-      #     "ciclo diário"), criada desde a meia-noite local, e que não seja esta.
+      #   - A agenda do GitHub não roda antes das 07:07 locais: até lá quem roda
+      #     o ciclo é o disparo das 06:07, e o resumo sai sempre no mesmo
+      #     horário. Pedido do dono em 16/12/2026, depois de o ciclo sair 01:15.
+      #   - Só conta como "já rodou" a rodada automática (run-name "ciclo
+      #     diário") de hoje cujo job daily-cycle terminou com sucesso. Uma
+      #     rodada que parou aqui também termina "success" e não pode contar,
+      #     senão a agenda adiantada bloquearia o disparo das 06:07.
       #   - Na dúvida (API fora, resposta estranha) roda: um resumo repetido
       #     custa menos que perder a telemetria do dia.
       - name: O ciclo de hoje já rodou?
@@ -75,7 +82,10 @@ jobs:
           TARGET_DATE: ${{ inputs.target_date || '' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
           OPERATION_TZ: America/Sao_Paulo
+          # Uma hora depois do disparo das 06:07, que pode atrasar um pouco.
+          SCHEDULE_NOT_BEFORE: "0707"
         run: |
           set -euo pipefail
           : "${GITHUB_OUTPUT:?GITHUB_OUTPUT ausente}"
@@ -92,26 +102,47 @@ jobs:
           : "${REPO:?REPO ausente}"
           : "${RUN_ID:?RUN_ID ausente}"
           zona="${OPERATION_TZ:-America/Sao_Paulo}"
+          # NOW_EPOCH existe só para os testes; no Actions fica vazio.
+          agora="${NOW_EPOCH:-$(date +%s)}"
 
-          hoje=$(TZ="$zona" date +%F)
+          hoje=$(TZ="$zona" date -d "@${agora}" +%F)
+          hora=$(TZ="$zona" date -d "@${agora}" +%H%M)
+          limite="${SCHEDULE_NOT_BEFORE:-0707}"
+
+          if [[ "${EVENT_NAME:-}" == "schedule" ]] && (( 10#${hora} < 10#${limite} )); then
+            echo "A agenda do GitHub chegou às ${hora:0:2}:${hora:2:2}, antes das ${limite:0:2}:${limite:2:2}; o ciclo de ${hoje} fica com o disparo das 06:07. Esta rodada encerra sem fazer nada."
+            saida true
+          fi
+
           meia_noite=$(TZ="$zona" date -d "${hoje} 00:00" +%s)
           inicio=$(date -u -d "@${meia_noite}" +%Y-%m-%dT%H:%M:%SZ)
 
-          if ! anteriores=$(gh api "repos/${REPO}/actions/workflows/operational-jobs.yml/runs?status=success&created=>=${inicio}&per_page=50" \
-                --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and .display_title == \"ciclo diário\")] | length" 2>&1); then
-            echo "::warning::Não foi possível consultar as rodadas de hoje; o ciclo roda mesmo assim. ${anteriores}"
+          if ! candidatas=$(gh api "repos/${REPO}/actions/workflows/operational-jobs.yml/runs?status=success&created=>=${inicio}&per_page=50" \
+                --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and .display_title == \"ciclo diário\") | .id] | map(tostring) | join(\" \")" 2>&1); then
+            echo "::warning::Não foi possível consultar as rodadas de hoje; o ciclo roda mesmo assim. ${candidatas}"
             saida false
           fi
 
-          if [[ ! "$anteriores" =~ ^[0-9]+$ ]]; then
-            echo "::warning::Resposta inesperada ao consultar as rodadas de hoje (${anteriores}); o ciclo roda mesmo assim."
+          if [[ ! "$candidatas" =~ ^[0-9\ ]*$ ]]; then
+            echo "::warning::Resposta inesperada ao consultar as rodadas de hoje (${candidatas}); o ciclo roda mesmo assim."
             saida false
           fi
 
-          if (( anteriores > 0 )); then
-            echo "O ciclo de ${hoje} já rodou com sucesso; esta rodada encerra sem fazer nada."
-            saida true
-          fi
+          for id in $candidatas; do
+            if ! rodou=$(gh api "repos/${REPO}/actions/runs/${id}/jobs" \
+                  --jq '[.jobs[] | select(.name == "daily-cycle" and .conclusion == "success")] | length' 2>&1); then
+              echo "::warning::Não foi possível consultar a rodada ${id}; o ciclo roda mesmo assim. ${rodou}"
+              saida false
+            fi
+            if [[ ! "$rodou" =~ ^[0-9]+$ ]]; then
+              echo "::warning::Resposta inesperada para a rodada ${id} (${rodou}); o ciclo roda mesmo assim."
+              saida false
+            fi
+            if (( rodou > 0 )); then
+              echo "O ciclo de ${hoje} já rodou com sucesso; esta rodada encerra sem fazer nada."
+              saida true
+            fi
+          done
 
           echo "Nenhum ciclo bem-sucedido em ${hoje} desde ${inicio}; o ciclo roda."
           saida false
