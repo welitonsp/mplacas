@@ -265,6 +265,13 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
 
+## Deploy após #456 (16/12/2026, 10h47)
+
+- Diário de manutenção também pelo painel (ADR-112): `POST`/`DELETE /maintenance/events` para administradores da usina, com auditoria, e a seção "Diário de manutenção" na página Produção, com o resultado antes e depois de cada registro. Mesclado como `266606f`, com CI verde e o rótulo `visual-change-approved` aplicado pelo mantenedor.
+- Sem DDL: usa a tabela `maintenance_events` do ADR-107, com `source = "API"`.
+- Deploy no Render `dep-dch9cbuq1p3s738imdd0` no ar às 13h47 UTC; "Application startup complete" às 13h47min08s UTC, sem erros nos logs. Frontend publicado pelo workflow "Deploy Frontend" com sucesso.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `2d82002` para `266606f`.
+
 ## Deploy após #454 (15/12/2026, 17h47)
 
 - Item 8 das melhorias: resumo semanal e mensal com recordes no Telegram (ADR-111). Junto com o resumo das 6h07, sai o resumo da semana na segunda e o do mês no dia 1, com média por dia contra o período anterior e contra o mesmo mês do ano anterior, o esperado do PVGIS proporcional e os recordes de dia, semana e mês; comandos `/semana` e `/recordes`. Mesclado como `2d82002`, com CI verde.
