@@ -160,6 +160,26 @@ async def delete_latest_maintenance(
     return latest
 
 
+async def delete_maintenance(
+    session: AsyncSession, *, plant_id: uuid.UUID, event_id: uuid.UUID
+) -> MaintenanceEvent | None:
+    """Apaga uma manutenção da usina pelo id; ``None`` se não for dela."""
+    event = await session.scalar(
+        select(MaintenanceEvent).where(
+            MaintenanceEvent.id == event_id, MaintenanceEvent.plant_id == plant_id
+        )
+    )
+    if event is None:
+        return None
+    await session.execute(
+        delete(MaintenanceEvent).where(
+            MaintenanceEvent.id == event_id, MaintenanceEvent.plant_id == plant_id
+        )
+    )
+    await session.flush()
+    return event
+
+
 async def list_maintenance(
     session: AsyncSession,
     *,
