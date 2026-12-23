@@ -320,7 +320,7 @@ export function OverviewPage() {
               )}
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-[var(--color-text-primary)]">Diagnósticos</h3>
-                <DiagnosticsCard diagnostics={diagnostics} plantId={plantId} />
+                <DiagnosticsCard diagnostics={diagnostics} />
               </div>
               {data.trend && (
                 <div>
