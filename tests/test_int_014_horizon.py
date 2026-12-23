@@ -113,7 +113,7 @@ def test_horizon_chains_twelve_cycles_from_the_next_bill() -> None:
     months = [cycle.reference_month for cycle in horizon.cycles]
     assert months == [add_months("2026-12", i) for i in range(12)]
     for before, after in zip(horizon.cycles, horizon.cycles[1:], strict=False):
-        assert after.cycle_start == before.expected_reading_date + timedelta(days=1)
+        assert after.cycle_start == before.expected_reading_date
         assert after.cycle_days == 30
         assert not after.is_next_bill
         # Saldo de um ciclo vira o saldo inicial do seguinte.

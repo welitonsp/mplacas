@@ -23,8 +23,13 @@ Endpoint de leitura `GET /energy/forecast/latest?plant_id=…` (escopo `ReadPlan
 ### O ciclo previsto
 
 - Começa no dia seguinte à última leitura do medidor (fim do ciclo da última fatura
-  confirmada) e termina na leitura esperada: última leitura + mediana dos intervalos entre
-  as últimas 7 leituras.
+  confirmada) e termina na véspera da leitura esperada: última leitura + mediana dos
+  intervalos entre as últimas 7 leituras.
+- Corrigido em 23/12/2026: `expected_reading_date` trazia o último dia do ciclo, um dia antes
+  da leitura (a fatura fecha o ciclo na véspera). Só a data mudou; dias do ciclo e valores
+  previstos são os mesmos, por isso a versão do modelo não mudou. Nas linhas guardadas antes
+  do deploy desta correção a data está um dia adiantada; o fim do ciclo sai de `cycle_start` e
+  `cycle_days`, que sempre estiveram certos.
 - Uma fatura por mês: num refaturamento vale a que entrou por último (F-10).
 - Exige 3 faturas confirmadas e rateio de 100 % confirmado na última fatura, sem outro valor
   nos últimos 3 ciclos. Com rateio ou autoconsumo remoto, parte da injeção vira crédito de

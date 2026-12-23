@@ -41,7 +41,7 @@ from mplacas.intelligence.forecast import (
     ForecastInputs,
     PastCycle,
     climatology,
-    expected_reading_date,
+    expected_cycle_end,
     export_fraction,
     forecast_next_bill,
     grid_consumption_rates,
@@ -119,9 +119,36 @@ def test_quantile_interpolates_linearly() -> None:
         quantile([], D("0.5"))
 
 
-def test_expected_reading_uses_median_interval() -> None:
+def test_expected_cycle_end_uses_median_interval() -> None:
     cycles = _cycles(7)
-    assert expected_reading_date(cycles) == date(2026, 11, 20) + timedelta(days=30)
+    assert expected_cycle_end(cycles) == date(2026, 11, 20) + timedelta(days=30)
+
+
+def test_expected_reading_is_the_day_after_the_cycle_end() -> None:
+    # Leituras de 17/06 a 16/10; a fatura fecha cada ciclo na véspera da leitura.
+    readings = [
+        date(2026, 6, 17),
+        date(2026, 7, 17),
+        date(2026, 8, 17),
+        date(2026, 9, 15),
+        date(2026, 10, 16),
+    ]
+    template = _cycles(4)
+    cycles = tuple(
+        replace(
+            item,
+            reference_month=f"{end:%Y-%m}",
+            cycle_start=start,
+            cycle_end=end - timedelta(days=1),
+        )
+        for item, start, end in zip(template, readings, readings[1:], strict=False)
+    )
+    result = forecast_next_bill(_inputs(cycles=cycles, today=date(2026, 10, 20)))
+    # Ciclos de 31, 29 e 31 dias: 31 dias depois da leitura de 16/10.
+    assert result.available, result.unavailable_reasons
+    assert result.cycle_start == date(2026, 10, 16)
+    assert result.cycle_days == 31
+    assert result.expected_reading_date == date(2026, 11, 16)
 
 
 def test_export_fraction_from_recent_measured_cycles() -> None:
@@ -168,7 +195,7 @@ def test_forecast_happy_path_balances_credits() -> None:
     assert result.available
     assert result.reference_month == "2026-12"
     assert result.cycle_start == date(2026, 11, 21)
-    assert result.expected_reading_date == date(2026, 12, 20)
+    assert result.expected_reading_date == date(2026, 12, 21)
     assert result.cycle_days == 30
     assert result.yield_kwh_per_kwh_m2 == D("6.0000")
     assert result.export_fraction == D("0.6000")
@@ -267,6 +294,15 @@ def test_forecast_warns_when_reading_passed() -> None:
     result = forecast_next_bill(_inputs(today=date(2026, 12, 25)))
     assert result.available
     assert "EXPECTED_READING_PASSED" in result.warnings
+
+
+def test_forecast_does_not_warn_on_the_reading_day() -> None:
+    assert "EXPECTED_READING_PASSED" not in forecast_next_bill(
+        _inputs(today=date(2026, 12, 21))
+    ).warnings
+    assert "EXPECTED_READING_PASSED" in forecast_next_bill(
+        _inputs(today=date(2026, 12, 22))
+    ).warnings
 
 
 def test_forecast_unavailable_without_yield_reference() -> None:
@@ -486,7 +522,7 @@ async def test_forecast_from_database_is_read_only(session: AsyncSession) -> Non
     assert forecast.available, forecast.unavailable_reasons
     assert forecast.reference_month == "2026-07"
     assert forecast.cycle_start == date(2026, 7, 1)
-    assert forecast.expected_reading_date == date(2026, 7, 31)
+    assert forecast.expected_reading_date == date(2026, 8, 1)
     sources = dict(forecast.days_by_source)
     assert sources["MEASURED"] == 10
     assert sources["FORECAST_WEATHER"] == 16
@@ -727,7 +763,7 @@ async def test_snapshot_is_recorded_once_per_day(session: AsyncSession) -> None:
     assert row.forecast_date == TODAY
     assert row.available is True
     assert row.reference_month == "2026-07"
-    assert row.expected_reading_date == date(2026, 7, 31)
+    assert row.expected_reading_date == date(2026, 8, 1)
     assert row.likely_production_kwh == D("417.000")
     assert row.likely_bill_estimate_brl is not None
     assert row.payload["scenarios"]["likely"]["production_kwh"] == "417.000"

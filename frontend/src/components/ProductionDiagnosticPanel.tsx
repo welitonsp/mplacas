@@ -228,7 +228,9 @@ export function buildProductionDiagnosis({
   const totalLoss = totalLossKwh(data)
   const streak = data.current_streak_days
 
-  if (worstDay && worstDay.level !== 'NORMAL' && streak > 0) {
+  // Recorrente só a partir de dois dias seguidos: com um só, a frase "se repete
+  // em dias seguidos" seria falsa.
+  if (worstDay && worstDay.level !== 'NORMAL' && streak >= 2) {
     const tone = levelSeverity(worstDay.level)
     return {
       tone,
@@ -252,7 +254,10 @@ export function buildProductionDiagnosis({
       tone: levelSeverity(worstDay.level),
       title: 'Diagnóstico: desvio pontual de produção',
       confidence: 'Média',
-      cause: `Um dia ficou abaixo do esperado (${levelLabel(worstDay.level).toLowerCase()}), sem se repetir nos dias seguintes.`,
+      cause:
+        streak === 1
+          ? 'O último dia ficou abaixo do esperado. Com um dia só, ainda não dá para saber se vai se repetir.'
+          : `Um dia ficou abaixo do esperado (${levelLabel(worstDay.level).toLowerCase()}), sem se repetir nos dias seguintes.`,
       impact:
         loss !== null && loss > 0
           ? 'Por enquanto a perda se resume a esse dia (valor ao lado).'
