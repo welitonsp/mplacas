@@ -109,3 +109,5 @@
 23/12/2026: segundo PR do plano. O diagnóstico da aba Energia só fala em perda recorrente a partir de dois dias seguidos, e a data prevista da próxima leitura deixa de sair um dia antes (ADR-104). Valores previstos inalterados. A data depende de deploy do backend.
 
 23/12/2026: terceiro PR do plano. O vigia tenta 4 vezes (2 min de espera) antes de avisar queda, depois do alarme falso por HTTP 429 às 03:14. O texto falso do teste de convite entrou na lista de permitidos do gitleaks: a varredura semanal falhava desde 02/11/2026 só por ele.
+
+23/12/2026 (07h38): #461, #462 e #463 publicados no Render (`dep-dclq93a9lscs73cnes0g`), com autorização do dono e sem erros nos logs. Sem DDL. Pins avançados para `4689854`.
