@@ -164,21 +164,43 @@ def test_export_fraction_skips_estimated_cycles() -> None:
     assert export_fraction(cycles) == (None, 0)
 
 
-def test_consumption_seasonal_with_trend() -> None:
-    cycles = list(_cycles(15))
-    # Dezembro do ano anterior consumiu o dobro: sazonal deve puxar para cima.
-    year_ago = next(i for i, c in enumerate(cycles) if c.reference_month == "2025-12")
-    c = cycles[year_ago]
-    cycles[year_ago] = replace(c, imported_kwh=D("600"))
-    method, low, likely, high = grid_consumption_rates(tuple(cycles), target_month="2026-12")
-    assert method is ConsumptionMethod.SEASONAL_WITH_TREND
-    assert likely == D("20")
-    assert low == D("10")
-    assert high == D("20")
+def _real_cycles() -> tuple[PastCycle, ...]:
+    """Datas e consumo das faturas de set/2025 a nov/2026 da usina de referência."""
+    bills = (
+        ("2025-09", date(2025, 8, 15), date(2025, 9, 14), "99"),
+        ("2025-10", date(2025, 9, 15), date(2025, 10, 14), "296"),
+        ("2025-11", date(2025, 10, 15), date(2025, 11, 16), "334"),
+        ("2025-12", date(2025, 11, 17), date(2025, 12, 16), "279"),
+        ("2026-06", date(2026, 5, 18), date(2026, 6, 16), "278"),
+        ("2026-07", date(2026, 6, 17), date(2026, 7, 16), "265"),
+        ("2026-08", date(2026, 7, 17), date(2026, 8, 16), "241"),
+        ("2026-09", date(2026, 8, 17), date(2026, 9, 14), "221"),
+        ("2026-10", date(2026, 9, 15), date(2026, 10, 15), "338"),
+        ("2026-11", date(2026, 10, 16), date(2026, 11, 15), "221"),
+    )
+    return tuple(
+        PastCycle(month, start, end, D(kwh), None, None) for month, start, end, kwh in bills
+    )
 
 
-def test_consumption_without_year_ago_uses_recent_average() -> None:
-    method, low, likely, high = grid_consumption_rates(_cycles(4), target_month="2026-12")
+def test_consumption_is_the_average_of_the_last_six_bills() -> None:
+    method, low, likely, high = grid_consumption_rates(_real_cycles())
+    assert method is ConsumptionMethod.RECENT_AVERAGE
+    # 1.564 kWh em 182 dias. A regra V1 dava 10,28 kWh/dia (319 no ciclo) e a
+    # fatura de dez/2026 veio com 187.
+    assert likely == D("1564") / D("182")
+    assert low == D("221") / D("31")
+    assert high == D("338") / D("31")
+
+
+def test_consumption_ignores_bills_older_than_six_cycles() -> None:
+    cycles = _cycles(15)
+    noisy = tuple(replace(c, imported_kwh=D("9000")) for c in cycles[:-6]) + cycles[-6:]
+    assert grid_consumption_rates(noisy) == grid_consumption_rates(cycles)
+
+
+def test_consumption_with_few_bills_uses_what_exists() -> None:
+    method, low, likely, high = grid_consumption_rates(_cycles(4))
     assert method is ConsumptionMethod.RECENT_AVERAGE
     assert low == likely == high == D("10")
 
@@ -725,7 +747,7 @@ def test_forecast_route_is_tenant_scoped_and_not_cached(monkeypatch) -> None:
     assert own.status_code == 200
     assert own.headers["cache-control"] == "no-store"
     body = own.json()
-    assert body["model_version"] == "INT_014_FORECAST_V1"
+    assert body["model_version"] == "INT_014_FORECAST_V2"
     assert body["available"] is False
     assert body["unavailable_reasons"] == ["INSUFFICIENT_BILLS"]
     assert body["weather_attribution"]["license"] == "CC BY 4.0"
@@ -768,7 +790,7 @@ async def test_snapshot_is_recorded_once_per_day(session: AsyncSession) -> None:
     assert row.likely_bill_estimate_brl is not None
     assert row.payload["scenarios"]["likely"]["production_kwh"] == "417.000"
     assert row.payload["nature"] == "ESTIMATED"
-    assert row.payload["horizon"]["model_version"] == "INT_014_HORIZON_V1"
+    assert row.payload["horizon"]["model_version"] == "INT_014_HORIZON_V2"
 
     # Segunda gravação no mesmo dia não reescreve a primeira.
     async def other(latitude: float, longitude: float) -> dict[date, Decimal]:

@@ -111,3 +111,5 @@
 23/12/2026: terceiro PR do plano. O vigia tenta 4 vezes (2 min de espera) antes de avisar queda, depois do alarme falso por HTTP 429 às 03:14. O texto falso do teste de convite entrou na lista de permitidos do gitleaks: a varredura semanal falhava desde 02/11/2026 só por ele.
 
 23/12/2026 (07h38): #461, #462 e #463 publicados no Render (`dep-dclq93a9lscs73cnes0g`), com autorização do dono e sem erros nos logs. Sem DDL. Pins avançados para `4689854`.
+
+23/12/2026: fatura real de dez/2026 conferida com o gravado em produção (leitura, créditos e economia corretos). A previsão dela errou por superestimar o consumo da rede; a regra passa a ser a média das 6 últimas faturas (`INT_014_FORECAST_V2` e `INT_014_HORIZON_V2`, ADR-104).
