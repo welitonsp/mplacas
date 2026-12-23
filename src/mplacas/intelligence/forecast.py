@@ -255,8 +255,12 @@ _P50 = Decimal("0.5")
 _P75 = Decimal("0.75")
 
 
-def expected_reading_date(cycles: tuple[PastCycle, ...]) -> date:
-    """Última leitura + mediana dos intervalos entre leituras recentes."""
+def expected_cycle_end(cycles: tuple[PastCycle, ...]) -> date:
+    """Último dia do próximo ciclo: fim do último + mediana dos intervalos recentes.
+
+    Não é o dia da leitura: a fatura fecha o ciclo na véspera dela
+    (``billing/parser.py``). A leitura é ``reading_date_for`` deste dia.
+    """
     ends = [cycle.cycle_end for cycle in cycles[-(READING_INTERVAL_CYCLES + 1) :]]
     intervals = [(b - a).days for a, b in zip(ends, ends[1:], strict=False) if (b - a).days > 0]
     if intervals:
@@ -264,6 +268,11 @@ def expected_reading_date(cycles: tuple[PastCycle, ...]) -> date:
     else:
         interval = cycles[-1].days
     return cycles[-1].cycle_end + timedelta(days=interval)
+
+
+def reading_date_for(cycle_end: date) -> date:
+    """Dia em que o medidor é lido: o seguinte ao último dia do ciclo."""
+    return cycle_end + timedelta(days=1)
 
 
 def yield_ratios(
@@ -362,13 +371,15 @@ def export_fraction(cycles: tuple[PastCycle, ...]) -> tuple[Decimal | None, int]
     return fraction.quantize(_RATIO, rounding=ROUND_HALF_UP), len(usable)
 
 
-def _wire_b_for(billing: BillingContext, reading: date) -> tuple[Decimal | None, str | None, bool]:
+def _wire_b_for(
+    billing: BillingContext, cycle_end: date
+) -> tuple[Decimal | None, str | None, bool]:
     """Fio B a usar no ciclo previsto: (valor, motivo de indisponibilidade, ajustado)."""
     wire_b = billing.wire_b_tariff_brl_kwh
     if wire_b is None:
         return None, "WIRE_B_MISSING", False
     bill_year = int(billing.reference_month[:4])
-    target_year = reading.year
+    target_year = cycle_end.year
     if wire_b == 0 or target_year == bill_year:
         return wire_b, None, False
     bill_share = wire_b_share(bill_year)
@@ -425,7 +436,8 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
         return _unavailable("SHARE_NOT_CONFIRMED")
     last = cycles[-1]
     start = last.cycle_end + timedelta(days=1)
-    reading = expected_reading_date(cycles)
+    cycle_end = expected_cycle_end(cycles)
+    reading = reading_date_for(cycle_end)
     today = inputs.today
     warnings: list[str] = []
     if today > reading + timedelta(days=LATE_READING_TOLERANCE_DAYS):
@@ -452,7 +464,7 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
     # Produção por dia em três cenários.
     counts: dict[DaySource, int] = {source: 0 for source in DaySource}
     low = likely = high = Decimal("0")
-    cycle_days = (reading - start).days + 1
+    cycle_days = (cycle_end - start).days + 1
     unknown_days = 0
     if not reasons:
         y_low, y_mid, y_high = (quantile(ratios, q) for q in (_P25, _P50, _P75))
@@ -505,7 +517,7 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
     billing = inputs.billing
     balance = billing.credit_balance_kwh
     tariff = billing.savings_tariff_brl_kwh
-    wire_b, wire_b_reason, adjusted = _wire_b_for(billing, reading)
+    wire_b, wire_b_reason, adjusted = _wire_b_for(billing, cycle_end)
     bill_reason = "TARIFF_MISSING" if tariff is None else wire_b_reason
     if adjusted:
         warnings.append("WIRE_B_SHARE_ADJUSTED")
@@ -643,7 +655,10 @@ def forecast_horizon(
         or next_bill.optimistic is None
     ):
         return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
-    interval = (next_bill.expected_reading_date - history[-1].cycle_end).days
+    # A leitura cai no dia seguinte ao fim do ciclo, na fatura e na previsão.
+    interval = (
+        next_bill.expected_reading_date - reading_date_for(history[-1].cycle_end)
+    ).days
     if interval <= 0:
         return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
 
@@ -675,7 +690,7 @@ def forecast_horizon(
     warnings: list[str] = []
     reading = next_bill.expected_reading_date
     for step in range(1, HORIZON_CYCLES):
-        start = reading + timedelta(days=1)
+        start = reading
         reading = reading + timedelta(days=interval)
         month = add_months(next_bill.reference_month, step)
         low = likely = high = Decimal("0")
@@ -695,7 +710,9 @@ def forecast_horizon(
             warnings.append("EXPORT_FRACTION_NOT_SEASONAL")
         else:
             fraction, export_method = year_ago, ExportMethod.SAME_MONTH_LAST_YEAR
-        wire_b, wire_b_reason, adjusted = _wire_b_for(billing, reading)
+        wire_b, wire_b_reason, adjusted = _wire_b_for(
+            billing, reading - timedelta(days=1)
+        )
         if adjusted:
             warnings.append("WIRE_B_SHARE_ADJUSTED")
         if tariff is None or wire_b_reason is not None:
