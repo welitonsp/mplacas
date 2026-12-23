@@ -79,13 +79,18 @@ jobs:
         id: api
         if: steps.gate.outputs.ativo == 'true'
         run: |
-          # Timeout generoso e uma repetição: o plano free do Render leva de 30 a
-          # 60 s para acordar, e isso NÃO é indisponibilidade.
-          for tentativa in 1 2; do
+          # Timeout generoso e repetições: o plano free do Render leva de 30 a
+          # 60 s para acordar, e isso NÃO é indisponibilidade. Em 23/12/2026 ele
+          # respondeu 429 duas vezes em 20 s com o serviço dormindo, e saiu um
+          # "fora do ar" falso; por isso são 4 tentativas, com espera crescente
+          # (2 min no total). Falha nas 4 continua sendo problema, seja qual for
+          # o código. Pior caso: 4 x 90 s + 120 s = 8 min, dentro do limite do job.
+          espera=(20 40 60)
+          for tentativa in 1 2 3 4; do
             codigo=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 90 "${API_URL}/health" || echo "000")
             [ "$codigo" = "200" ] && break
             echo "tentativa ${tentativa}: HTTP ${codigo}" >&2
-            [ "$tentativa" = "1" ] && sleep 20
+            if [ "$tentativa" -lt 4 ]; then sleep "${espera[$((tentativa - 1))]}"; fi
           done
           echo "codigo=${codigo}" >> "$GITHUB_OUTPUT"
           if [ "$codigo" != "200" ]; then
