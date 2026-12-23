@@ -58,4 +58,6 @@ regexes = [
   '''^s3nh4-growatt$''',
   # Token falso dos testes da Growatt por token (ADR-094).
   '''^abc123teste\.da\.usina$''',
+  # Convite falso do teste da tela de convite (frontend, ADR-093).
+  '''^convite-secreto-123$''',
 ]

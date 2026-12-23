@@ -107,3 +107,5 @@
 23/12/2026: avaliação geral do sistema a pedido do dono (uso pessoal; venda adiada). Plano aprovado em quatro PRs. PR das dependências: pypdf 6.21.4 → 7.2.0 (CVE-2026-150312) e exceção temporária no `pip-audit` para a CVE-2026-137940 do pillow, sem correção publicada (`docs/SUPPLY_CHAIN_POLICY.md`).
 
 23/12/2026: segundo PR do plano. O diagnóstico da aba Energia só fala em perda recorrente a partir de dois dias seguidos, e a data prevista da próxima leitura deixa de sair um dia antes (ADR-104). Valores previstos inalterados. A data depende de deploy do backend.
+
+23/12/2026: terceiro PR do plano. O vigia tenta 4 vezes (2 min de espera) antes de avisar queda, depois do alarme falso por HTTP 429 às 03:14. O texto falso do teste de convite entrou na lista de permitidos do gitleaks: a varredura semanal falhava desde 02/11/2026 só por ele.
