@@ -77,3 +77,17 @@ automatizados teria detectado um erro nesta edição manual caso ele tivesse oco
 via `scripts/compile-locks.sh` (Docker) assim que disponível, substituindo esta edição manual por uma
 gerada pelo processo padrão — o mais tardar no próximo ciclo semanal do Dependabot para `pip`, que já
 vai tocar esses arquivos de qualquer forma. Remover esta seção quando a regeneração acontecer.
+
+### Exceção ativa: CVE-2026-137940 em `pillow` (2026-12-23)
+
+`pillow` 13.0.0 (dependência do `reportlab`) pode encerrar o processo com uma divisão inteira feita
+pelo `ImageMath` sobre uma imagem TIFF adulterada. Não há versão corrigida publicada.
+
+**Razão de não aplicabilidade**: nem `src/` nem o `reportlab` usam `ImageMath`, e o sistema não recebe
+imagens; o `pillow` só entra na geração dos PDFs do próprio Mplacas.
+
+**Alcance**: só este identificador, em `--ignore-vuln` no passo "Audit Python dependencies" do
+`ci.yml`. Qualquer outra vulnerabilidade, inclusive no `pillow`, continua bloqueando.
+
+**Owner e prazo**: dono do repositório (Weliton), que aprovou a exceção em 23/12/2026. Rever até
+31/01/2027; retirar o `--ignore-vuln` e esta seção assim que sair a versão corrigida.
