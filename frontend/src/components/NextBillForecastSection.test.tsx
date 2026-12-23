@@ -20,7 +20,7 @@ const attribution = { name: "Open-Meteo", url: "https://open-meteo.com/", licens
 
 const payload = {
   plant_id: "p",
-  model_version: "INT_014_FORECAST_V1",
+  model_version: "INT_014_FORECAST_V2",
   nature: "ESTIMATED",
   available: true,
   unavailable_reasons: [],
@@ -33,7 +33,7 @@ const payload = {
   yield_reference_days: 30,
   export_fraction: "0.6000",
   export_reference_cycles: 3,
-  consumption_method: "SEASONAL",
+  consumption_method: "RECENT_AVERAGE",
   grid_daily_kwh: "9.677",
   credit_balance_start_kwh: "1000.000",
   bill_estimate_unavailable_reason: null,

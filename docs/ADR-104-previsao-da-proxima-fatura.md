@@ -4,7 +4,7 @@
 
 Aceito (2026-12-12). Pedido do dono: "Planejar a previsão", "Tem que ser gratuitos",
 "Se for gratuito pode sim" e "Tome as decisões conforme as melhores práticas". Plano em
-`docs/PLANO_INT_014_PREVISAO.md`. Versão do modelo: `INT_014_FORECAST_V1`.
+`docs/PLANO_INT_014_PREVISAO.md`. Versão do modelo: `INT_014_FORECAST_V2` (V1 até 23/12/2026).
 
 ## Contexto
 
@@ -58,10 +58,9 @@ e P75 do rendimento. Dia medido é igual nos três.
 
 - Injeção = produção × fração enviada (Σ registro do medidor ÷ Σ produção dos últimos 3
   ciclos inteiramente medidos, até 1). Produção e injeção nunca se confundem.
-- Consumo puxado da rede, em kWh/dia × dias do ciclo: provável = mesmo mês do ano anterior
-  corrigido pela tendência (últimos 3 ciclos ÷ os mesmos 3 do ano anterior); sem os
-  ciclos do ano anterior, o mesmo mês sem correção; sem o mesmo mês, a média dos últimos 3
-  (`CONSUMPTION_NOT_SEASONAL`). Baixo e alto: menor e maior entre os candidatos.
+- Consumo puxado da rede, em kWh/dia × dias do ciclo: provável = média das últimas 6 faturas,
+  pesada pelos dias (as que houver, com o mínimo de 3 ciclos). Baixo e alto: a menor e a maior
+  média diária dessas faturas. Ver "Mudança da regra de consumo" no fim.
 - Créditos: disponível = saldo da última fatura + injeção; compensado = mín(consumo,
   disponível); saldo final = disponível − compensado; falta = consumo − compensado.
 - Pessimista = pouca produção com consumo alto; otimista = o contrário.
@@ -117,7 +116,7 @@ não há regra e o valor fica indisponível (`WIRE_B_TRANSITION_UNKNOWN`).
 
 Pedido do dono em 14/12/2026 ("Todos os 02", respondendo se fazia a previsão de 12 meses e o
 histórico da potência). Antes, o plano deixava esta etapa para depois de medir o acerto; o dono
-pediu agora. Versão: `INT_014_HORIZON_V1`; a próxima fatura continua `INT_014_FORECAST_V1` e
+pediu agora. Versão na época: `INT_014_HORIZON_V1` (hoje V2); a próxima fatura continuou `INT_014_FORECAST_V1` e
 sai igual.
 
 - Mesma rota, campo novo `horizon` (só acrescenta; o cartão atual ignora). Sem DDL, sem escrita
@@ -132,7 +131,7 @@ sai igual.
   (`SAME_MONTH_LAST_YEAR`); senão, a dos últimos 3 ciclos medidos (`RECENT_CYCLES`, aviso
   `EXPORT_FRACTION_NOT_SEASONAL`). Para isso o serviço analisa os 12 últimos ciclos; a próxima
   fatura continua vendo a produção medida só dos 6 mais recentes.
-- Consumo da rede: a mesma regra da próxima fatura, mês a mês.
+- Consumo da rede: a mesma regra da próxima fatura, igual nos 12 ciclos (V2).
 - Créditos: o saldo final de cada cenário vira o saldo inicial do ciclo seguinte. Totais por
   cenário: produção, injeção, consumo, falta, conta somada, saldo final, menor saldo (e mês) e o
   primeiro mês em que falta crédito.
@@ -147,3 +146,26 @@ sai igual.
   aprovação do dono e do rótulo `visual-change-approved`.
 - Custo: o serviço lê o dobro de ciclos (12 em vez de 6) por chamada; a conta do horizonte é só
   CPU, fora do laço de eventos.
+
+## Mudança da regra de consumo (23/12/2026, V2)
+
+A fatura de dez/2026 foi prevista em R$ 91,76 e veio em R$ 64,13. A produção bateu; o consumo da
+rede foi previsto em 319 kWh e veio 187. Só trocar esse número leva a previsão a R$ 63,96. A regra
+V1 multiplicava dez/2025 por uma tendência de +10,5 %, criada por dois ciclos fora do normal
+(set/2025, 99 kWh; out/2026, 338 kWh).
+
+As regras refeitas nas faturas da usina de referência, cada uma só com o que se sabia na época:
+
+| Regra | Próxima fatura: erro médio, 12 últimas | 12 meses: erro por ciclo |
+|---|---|---|
+| V1: ano anterior × tendência | 79 kWh (46 acima, em média) | 133 kWh |
+| Mesmo mês do ano anterior | 73 kWh | 76 kWh |
+| Média das 12 últimas | 38 kWh | 44 kWh |
+| **V2: média das 6 últimas** | **40 kWh** | **40 kWh** |
+
+- A faixa entre a menor e a maior das 6 conteve o consumo real em 9 das 12 últimas faturas.
+- Limites: uma só usina, amostra pequena e regra escolhida sobre os mesmos dados. O consumo varia
+  muito de um mês para outro e não mostrou repetição anual que ajude a prever. Rever se passar a
+  mostrar.
+- `SEASONAL_WITH_TREND`, `SEASONAL` e o aviso `CONSUMPTION_NOT_SEASONAL` deixam de existir; as
+  linhas já guardadas continuam com a versão V1 e não são refeitas.

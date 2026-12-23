@@ -129,7 +129,7 @@ def test_horizon_chains_twelve_cycles_from_the_next_bill() -> None:
     assert later.export_fraction == D("0.6000")
     assert later.likely.injected_kwh == D("540.000")
     assert later.likely.grid_consumption_kwh == D("300.000")
-    assert later.consumption_method == "SEASONAL_WITH_TREND"
+    assert later.consumption_method == "RECENT_AVERAGE"
     likely = horizon.likely
     assert likely is not None
     assert likely.production_kwh == D("10800.000")
@@ -264,11 +264,9 @@ def test_low_grid_consumption_warns_about_the_minimum_bill() -> None:
     assert "MINIMUM_BILLING_MAY_APPLY" in horizon.warnings
 
 
-def test_without_year_ago_bills_consumption_is_not_seasonal() -> None:
+def test_without_year_ago_bills_export_fraction_is_not_seasonal() -> None:
     _, horizon = _horizon(_inputs(cycles=_cycles(4)))
     assert horizon.available
-    assert horizon.cycles[1].consumption_method == "RECENT_AVERAGE"
-    assert "CONSUMPTION_NOT_SEASONAL" in horizon.warnings
     assert "EXPORT_FRACTION_NOT_SEASONAL" in horizon.warnings
 
 
