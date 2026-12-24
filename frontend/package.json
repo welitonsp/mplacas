@@ -15,30 +15,30 @@
     "lint": "eslint src edge functions"
   },
   "dependencies": {
-    "lucide-react": "^1.88.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.3"
+    "react-router": "^8.5.5"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.5",
-    "@babel/eslint-parser": "^8.1.5",
-    "@playwright/test": "^1.65.2",
+    "@babel/core": "^8.1.8",
+    "@babel/eslint-parser": "^8.1.8",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
-    "wrangler": "^4.173.0"
+    "wrangler": "^4.175.0"
   },
   "overrides": {
     "undici": "7.30.1",
