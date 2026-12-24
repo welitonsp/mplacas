@@ -2,7 +2,8 @@
 
 ## Status
 
-Aceito.
+Aceito. Em 23/12/2026 o botão "Pedir explicação por IA" saiu do painel (pedido do dono: nenhum
+provedor está configurado em produção). O endpoint do item 6 continua no servidor, sem tela.
 
 ## Contexto
 
