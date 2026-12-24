@@ -169,3 +169,18 @@ As regras refeitas nas faturas da usina de referência, cada uma só com o que s
   mostrar.
 - `SEASONAL_WITH_TREND`, `SEASONAL` e o aviso `CONSUMPTION_NOT_SEASONAL` deixam de existir; as
   linhas já guardadas continuam com a versão V1 e não são refeitas.
+
+## Atualização (2026-12-24): próxima leitura impressa na fatura
+
+A fatura traz a data da próxima leitura. O leitor passa a guardá-la em
+`utility_bills.next_reading_date` (migração `20261224_0064`, coluna opcional, sem backfill) e a
+próxima fatura usa essa data no lugar da mediana dos intervalos (`INT_014_FORECAST_V3`).
+
+- Sem data impressa vale a mediana, como antes. Fatura já confirmada recebe a data ao reenviar o
+  mesmo PDF (`billing/completion.py`); nada do que já foi conferido muda.
+- Data a menos de 15 ou a mais de 60 dias da leitura atual é tratada como mal lida: fica vazia e
+  a fatura não é recusada.
+- Os 11 ciclos seguintes do horizonte continuam pela mediana: a data impressa vale só para a
+  próxima leitura.
+- Conferido na fatura real de dez/2026: próxima leitura em 18/01/2027.
+- Ordem em produção: primeiro a migração, depois o deploy da API.

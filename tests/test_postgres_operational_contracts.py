@@ -164,7 +164,7 @@ async def test_migrated_schema_serves_real_readiness_contract(
             }
         )
 
-    assert revision == "20261215_0063"
+    assert revision == "20261224_0064"
     assert climate_columns["irradiation_source"]["nullable"] is True
     assert columns["active_from"]["nullable"] is True
     assert columns["retired_on"]["nullable"] is True

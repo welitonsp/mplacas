@@ -41,6 +41,7 @@ COMPLETABLE_FIELDS = (
     "flag_tariff_brl_kwh",
     "non_energy_credits_brl",
     "tariff_class",
+    "next_reading_date",
 )
 
 

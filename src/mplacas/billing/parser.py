@@ -75,7 +75,7 @@ _FIELD_PATTERNS: dict[str, tuple[str, ...]] = {
 
 # SCEE four-date reading line: anterior atual dias próxima
 _SCEE_READING_DATES_RE = re.compile(
-    r"(\d{2}/\d{2}/\d{4})\s+(\d{2}/\d{2}/\d{4})\s+(\d{1,3})\s+\d{2}/\d{2}/\d{4}"
+    r"(\d{2}/\d{2}/\d{4})\s+(\d{2}/\d{2}/\d{4})\s+(\d{1,3})\s+(\d{2}/\d{2}/\d{4})"
 )
 
 # --- Layout "segunda via" (Equatorial Goiás, a partir de set/2026) -----------
@@ -105,7 +105,7 @@ _GLUED_LAYOUT_MARKER_RE = re.compile(_GLUED_CONSUMPTION_LABEL + r" -?\d+,\d{6}\d
 _GLUED_DATES_RE = re.compile(
     r"(\d{2}/\d{2}/\d{4}) (\d{2}/\d{2}/\d{4}) ([a-z]{3}/\d{4})"
 )
-_GLUED_DAYS_RE = re.compile(r"\d{2}/\d{2}/\d{4}(\d{1,3}) fornecimento")
+_GLUED_DAYS_RE = re.compile(r"(\d{2}/\d{2}/\d{4})(\d{1,3}) fornecimento")
 
 
 def _glued_energy_line(label: str) -> re.Pattern[str]:
@@ -170,6 +170,11 @@ _GLUED_LAYOUT_FIELDS = frozenset(
         "wire_b_tariff_brl_kwh",
     }
 )
+
+# Dias entre a leitura atual e a próxima impressa que ainda são um ciclo mensal.
+# Fora disso a data foi mal lida: fica vazia, sem recusar a fatura.
+_NEXT_READING_MIN_DAYS = 15
+_NEXT_READING_MAX_DAYS = 60
 
 # "ADC BANDEIRA AMARELA kWh 0,01172182,02 …": o primeiro número com 6 casas
 # depois de "kwh" é o preço com tributos (no layout colado vem grudado na
@@ -303,6 +308,11 @@ def parse_equatorial_bill_text(text: str) -> UtilityBill:
         flag_tariff_brl_kwh=_sum_flag_tariffs(normalized),
         non_energy_credits_brl=_sum_non_energy_credits(normalized),
         tariff_class=_extract_tariff_class(normalized),
+        next_reading_date=_extract_next_reading_date(
+            normalized,
+            cycle_end=_parse_date(values["cycle_end"]),
+            glued=bool(layout_only),
+        ),
     )
     bill.validate()
     return bill
@@ -344,7 +354,7 @@ def _extract_glued_layout(normalized: str) -> dict[str, str]:
         reading_date = datetime.strptime(dates.group(2), "%d/%m/%Y").date()
     except ValueError as exc:
         raise BillParseError("second-copy layout has invalid reading dates") from exc
-    billed_days = int(days.group(1))
+    billed_days = int(days.group(2))
     if (reading_date - start).days != billed_days:
         # Única exceção: primeiro ciclo de um medidor novo (leitura anterior
         # zerada). A distribuidora conta os dias desde a instalação, que pode
@@ -455,6 +465,24 @@ def _extract_scee_reading_dates(normalized: str) -> tuple[date, date, int] | Non
     if (cycle_end - start).days + 1 != billed_days:
         return None
     return start, cycle_end, billed_days
+
+
+def _extract_next_reading_date(normalized: str, *, cycle_end: date, glued: bool) -> date | None:
+    """Próxima leitura impressa, da mesma linha que já deu as datas do ciclo."""
+    if glued:
+        match = _GLUED_DAYS_RE.search(normalized)
+        printed = match.group(1) if match else None
+    else:
+        match = _SCEE_READING_DATES_RE.search(normalized)
+        printed = match.group(4) if match else None
+    if printed is None:
+        return None
+    try:
+        next_reading = datetime.strptime(printed, "%d/%m/%Y").date()
+    except ValueError:
+        return None
+    days = (next_reading - (cycle_end + timedelta(days=1))).days
+    return next_reading if _NEXT_READING_MIN_DAYS <= days <= _NEXT_READING_MAX_DAYS else None
 
 
 def _extract_generation_cycle_kwh(normalized: str) -> Decimal | None:

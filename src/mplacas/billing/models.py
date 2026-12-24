@@ -55,6 +55,9 @@ class UtilityBill:
     # lida e a classe não foi reconhecida; `None` só em fatura gravada antes
     # da leitura existir.
     tariff_class: str | None = None
+    # Próxima leitura impressa na fatura (ADR-104). `None` quando a fatura não
+    # a traz, quando a data não é plausível ou em fatura gravada antes disso.
+    next_reading_date: date | None = None
 
     def validate(self) -> None:
         # DQ-002: NaN/Infinity is never a bill value. Checked first because a
@@ -81,6 +84,8 @@ class UtilityBill:
             raise ValueError("bill values cannot be negative")
         if self.generation_cycle_kwh is not None and self.generation_cycle_kwh < 0:
             raise ValueError("bill values cannot be negative")
+        if self.next_reading_date is not None and self.next_reading_date <= self.cycle_end:
+            raise ValueError("next reading cannot precede the end of the cycle")
         if self.credits_expiring_30d_kwh is not None and self.credits_expiring_30d_kwh < 0:
             raise ValueError("bill values cannot be negative")
         if self.non_energy_credits_brl is not None and self.non_energy_credits_brl < 0:

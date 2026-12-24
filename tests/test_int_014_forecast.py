@@ -43,6 +43,7 @@ from mplacas.intelligence.forecast import (
     climatology,
     expected_cycle_end,
     export_fraction,
+    forecast_horizon,
     forecast_next_bill,
     grid_consumption_rates,
     quantile,
@@ -149,6 +150,36 @@ def test_expected_reading_is_the_day_after_the_cycle_end() -> None:
     assert result.cycle_start == date(2026, 10, 16)
     assert result.cycle_days == 31
     assert result.expected_reading_date == date(2026, 11, 16)
+
+
+def test_printed_next_reading_wins_over_the_median() -> None:
+    cycles = _cycles(14)
+    median_reading = expected_cycle_end(cycles) + timedelta(days=1)
+    printed = median_reading + timedelta(days=2)
+    result = forecast_next_bill(
+        _inputs(cycles=(*cycles[:-1], replace(cycles[-1], next_reading_date=printed)))
+    )
+    assert result.available, result.unavailable_reasons
+    assert result.expected_reading_date == printed
+    assert result.cycle_days == (printed - cycles[-1].cycle_end).days - 1
+
+    # Só a última fatura conta, e uma data que não vem depois do ciclo é ignorada.
+    for ignored in (
+        (replace(cycles[0], next_reading_date=printed), *cycles[1:]),
+        (*cycles[:-1], replace(cycles[-1], next_reading_date=cycles[-1].cycle_end)),
+    ):
+        assert forecast_next_bill(_inputs(cycles=ignored)).expected_reading_date == median_reading
+
+
+def test_printed_next_reading_does_not_stretch_the_whole_horizon() -> None:
+    cycles = _cycles(14)
+    interval = (expected_cycle_end(cycles) - cycles[-1].cycle_end).days
+    printed = expected_cycle_end(cycles) + timedelta(days=4)
+    inputs = _inputs(cycles=(*cycles[:-1], replace(cycles[-1], next_reading_date=printed)))
+    horizon = forecast_horizon(inputs, forecast_next_bill(inputs))
+    assert horizon.available, horizon.unavailable_reasons
+    assert horizon.cycles[0].cycle_days == interval + 3
+    assert {cycle.cycle_days for cycle in horizon.cycles[1:]} == {interval}
 
 
 def test_export_fraction_from_recent_measured_cycles() -> None:
@@ -747,7 +778,7 @@ def test_forecast_route_is_tenant_scoped_and_not_cached(monkeypatch) -> None:
     assert own.status_code == 200
     assert own.headers["cache-control"] == "no-store"
     body = own.json()
-    assert body["model_version"] == "INT_014_FORECAST_V2"
+    assert body["model_version"] == "INT_014_FORECAST_V3"
     assert body["available"] is False
     assert body["unavailable_reasons"] == ["INSUFFICIENT_BILLS"]
     assert body["weather_attribution"]["license"] == "CC BY 4.0"
