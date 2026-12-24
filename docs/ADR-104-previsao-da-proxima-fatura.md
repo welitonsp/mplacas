@@ -4,7 +4,7 @@
 
 Aceito (2026-12-12). Pedido do dono: "Planejar a previsão", "Tem que ser gratuitos",
 "Se for gratuito pode sim" e "Tome as decisões conforme as melhores práticas". Plano em
-`docs/PLANO_INT_014_PREVISAO.md`. Versão do modelo: `INT_014_FORECAST_V2` (V1 até 23/12/2026).
+`docs/PLANO_INT_014_PREVISAO.md`. Versão do modelo: `INT_014_FORECAST_V3` (V1 até 23/12/2026, V2 em 24/12/2026).
 
 ## Contexto
 

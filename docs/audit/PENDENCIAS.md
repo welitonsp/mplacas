@@ -1,4 +1,4 @@
-# Pendências e próxima ação (atualizado em 24/12/2026, main `d850097`, em produção)
+# Pendências e próxima ação (atualizado em 24/12/2026, main `d682bab`, em produção)
 
 ## Exigem ação ou decisão do dono
 
