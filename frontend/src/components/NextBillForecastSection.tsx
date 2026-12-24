@@ -43,8 +43,6 @@ const WARNINGS: Record<string, string> = {
     'Sem histórico de sol desta época do ano; os dias sem previsão usam a média dos últimos 30 dias.',
   WEATHER_FORECAST_UNAVAILABLE:
     'A previsão do tempo não respondeu agora; os próximos dias usam a média de sol da época.',
-  CONSUMPTION_NOT_SEASONAL:
-    'Ainda não há fatura do mesmo mês do ano passado; o consumo previsto segue a média das últimas faturas.',
   CREDITS_EXPIRING: 'Parte dos seus créditos vence nos próximos 30 dias.',
 }
 

@@ -93,6 +93,38 @@ describe('ProductionDiagnosticPanel', () => {
     expect(within(playbook).getByText('Escalar se persistir')).toBeInTheDocument()
   })
 
+  it('não chama de recorrente a queda de um único dia, o mais recente', () => {
+    const day = (date: string, actual: number, level: string, deviation: number) => ({
+      date,
+      actual_production_kwh: actual,
+      expected_production_kwh: 44,
+      level,
+      deviation_percent: deviation,
+      irradiation_kwh_m2: null,
+      yield_kwh_per_kwh_m2: null,
+      yield_deviation_from_median_percent: null,
+    })
+    const diagnosis = buildProductionDiagnosis({
+      anomalyState: anomalyState({
+        plant_id: 'plant-1',
+        days_analyzed: 2,
+        current_streak_days: 1,
+        worst_level: 'ANOMALY',
+        expected_unavailable_reason: null,
+        period_yield_kwh_per_kwh_m2: null,
+        yield_atypical_threshold_percent: '20',
+        period_yield_sample_days: 0,
+        daily: [day('2026-07-29', 44, 'NORMAL', 0), day('2026-07-30', 30, 'ANOMALY', -31.8)],
+      }),
+      expectedProduction: EXPECTED_PRODUCTION,
+    })
+
+    expect(diagnosis.title).toBe('Diagnóstico: desvio pontual de produção')
+    expect(diagnosis.confidence).toBe('Média')
+    expect(diagnosis.cause).toMatch(/ainda não dá para saber se vai se repetir/)
+    expect(diagnosis.cause).not.toMatch(/dias seguidos|sem se repetir/)
+  })
+
   it('não repete o critério de alerta de 7 dias, que já está em "Leitura do período"', () => {
     const state = anomalyState({
       plant_id: 'plant-1',

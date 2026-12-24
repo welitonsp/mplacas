@@ -24,15 +24,6 @@ import {
 // Fotografias auto-hospedadas em `public/images/` e dimensionadas em WebP.
 // Os fundos ficam no stylesheet local para respeitar `style-src 'self'` da CSP.
 const logoImage = "/mplacas-mark.svg";
-const contactBody = [
-  "Olá, equipe MPlacas! Quero entender se a plataforma faz sentido para minha usina.",
-  "",
-  "Portal ou inversor: ",
-  "Cidade/UF: ",
-  "O que quero entender: ",
-].join("\n");
-const contactHref = `mailto:oi@mplacas.com.br?subject=${encodeURIComponent("Quero avaliar minha usina solar")}&body=${encodeURIComponent(contactBody)}`;
-
 const navItems = [
   { label: "Como funciona", href: "#como-funciona" },
   { label: "O que você acompanha", href: "#leituras" },
@@ -180,9 +171,9 @@ export default function Home() {
           </button>
           <nav ref={siteNavigationRef} id="site-navigation" className={`site-nav ${menuOpen ? "site-nav--open" : ""}`} aria-label="Navegação principal">
             {navItems.map((item) => <a key={item.href} href={item.href} onClick={closeMenu}>{item.label}</a>)}
-            <a className="site-nav__mobile-cta" href={contactHref} onClick={closeMenu}>Avaliar minha usina <ArrowUpRight size={15} /></a>
+            <a className="site-nav__mobile-cta" href="/login" onClick={closeMenu}>Entrar <ArrowUpRight size={15} /></a>
           </nav>
-          <a className="header-cta" href={contactHref}>Avaliar minha usina <ArrowUpRight size={15} /></a>
+          <a className="header-cta" href="/login">Entrar <ArrowUpRight size={15} /></a>
         </div>
       </header>
 
@@ -196,7 +187,7 @@ export default function Home() {
               <h1>O que sua usina gera<br /><em>aparece na conta?</em></h1>
               <p className="hero-copy__lead">A MPlacas reúne dados do NEPViewer, clima e fatura Equatorial para mostrar produção, consumo e créditos no contexto do ciclo — com a origem e a qualidade de cada leitura à vista.</p>
               <div className="hero-actions">
-                <a className="button button--primary" href={contactHref}>Quero avaliar minha usina <ArrowRight size={17} /></a>
+                <a className="button button--primary" href="/login">Entrar no painel <ArrowRight size={17} /></a>
                 <a className="text-link text-link--light" href="#como-funciona">Entender em 1 minuto <ChevronDown size={16} /></a>
               </div>
               <div className="hero-note"><span className="hero-note__line" /><span>Indicadores calculados por regras explícitas</span></div>
@@ -244,7 +235,7 @@ export default function Home() {
         </section>
 
         <section className="product-section site-container">
-          <div className="product-section__copy"><SectionLabel>Da pergunta à evidência</SectionLabel><h2>Veja sua usina além do <em>portal do inversor.</em></h2><p>Uma leitura executiva reúne produção, consumo, saúde da usina e fatura. Em cada métrica, ficam visíveis a unidade, a fonte, o período e a qualidade do dado.</p><div className="product-checks"><span><Check size={15} /> produção e consumo no mesmo ciclo</span><span><Check size={15} /> alertas com severidade e próxima ação</span><span><Check size={15} /> histórico e relatórios exportáveis</span></div><a className="text-link" href={contactHref}>Quero entender minha usina <ArrowRight size={16} /></a></div>
+          <div className="product-section__copy"><SectionLabel>Da pergunta à evidência</SectionLabel><h2>Veja sua usina além do <em>portal do inversor.</em></h2><p>Uma leitura executiva reúne produção, consumo, saúde da usina e fatura. Em cada métrica, ficam visíveis a unidade, a fonte, o período e a qualidade do dado.</p><div className="product-checks"><span><Check size={15} /> produção e consumo no mesmo ciclo</span><span><Check size={15} /> alertas com severidade e próxima ação</span><span><Check size={15} /> histórico e relatórios exportáveis</span></div></div>
           <div className="product-section__visual"><div className="visual-annotation visual-annotation--top"><span>Leitura executiva</span><span className="visual-annotation__rule" /></div><DashboardMockup /><div className="visual-annotation visual-annotation--bottom"><span className="visual-annotation__rule" /><span>Exemplo ilustrativo</span></div></div>
         </section>
 
@@ -254,7 +245,7 @@ export default function Home() {
         </section>
 
         <section className="split-story split-story--climate">
-          <div className="split-story__content"><SectionLabel>Explicação assistida</SectionLabel><h2>Clima, telemetria e fatura na mesma conversa.</h2><p>A MPlacas combina motores determinísticos com explicações assistidas por IA ancoradas em evidências normalizadas. A IA ajuda a explicar; os indicadores continuam sendo calculados por regras explícitas.</p><div className="quote-card"><CloudSun size={21} /><p>“A produção ficou abaixo do esperado no início do ciclo, mas recuperou após a janela de nebulosidade.”</p><span>exemplo de explicação com grounding</span></div></div>
+          <div className="split-story__content"><SectionLabel>Leitura com contexto</SectionLabel><h2>Clima, telemetria e fatura na mesma conversa.</h2><p>A MPlacas cruza o clima, a produção medida e a fatura do ciclo por regras explícitas. O mesmo dado leva sempre ao mesmo resultado, com a origem à vista.</p><div className="quote-card"><CloudSun size={21} /><p>“A produção ficou abaixo do esperado no início do ciclo, mas recuperou após a janela de nebulosidade.”</p><span>exemplo de leitura do ciclo</span></div></div>
           <div className="split-story__image split-story__image--climate"><span className="image-caption">03 — Interpretar / clima em perspectiva</span></div>
         </section>
 
@@ -272,22 +263,12 @@ export default function Home() {
               </details>
               <details className="faq-item">
                 <summary>Os indicadores de energia são calculados por IA?</summary>
-                <p>Não. Os indicadores são calculados por regras determinísticas. A IA pode ajudar a explicar resultados a partir de evidências organizadas, mas não inventa medições nem decide a severidade dos diagnósticos.</p>
+                <p>Não. Os indicadores e a severidade dos diagnósticos são calculados por regras determinísticas, a partir das leituras e das faturas.</p>
               </details>
               <details className="faq-item">
                 <summary>O que acontece quando faltam dados?</summary>
                 <p>A lacuna permanece visível como dado parcial, provisório ou indisponível. A MPlacas não preenche o que falta com suposições para fazer o painel parecer completo.</p>
               </details>
-            </div>
-            <div className="faq-cta">
-              <div>
-                <span>O próximo passo</span>
-                <strong>Conte o que você quer entender sobre a sua usina.</strong>
-                <small>O e-mail abre com algumas informações úteis para começar a conversa.</small>
-              </div>
-              <a className="button button--primary" href={contactHref}>
-                Avaliar minha usina <ArrowRight size={17} />
-              </a>
             </div>
           </div>
         </section>
@@ -300,12 +281,12 @@ export default function Home() {
               <div className="trust-grid__item"><span className="trust-grid__number">02</span><BarChart3 size={22} /><h3>Fonte em cada métrica</h3><p>Valor, unidade, natureza, período e versão permanecem rastreáveis.</p></div>
               <div className="trust-grid__item"><span className="trust-grid__number">03</span><SunMedium size={22} /><h3>Dados ausentes visíveis</h3><p>Sem preencher lacunas com suposições ou esconder a qualidade da leitura.</p></div>
             </div>
-            <div className="trust-section__footer"><span className="trust-section__footer-line" /><span>04 — Agir</span><strong>Da próxima pergunta à próxima ação.</strong><a className="button button--outline-light" href={contactHref}>Avaliar minha usina <ArrowUpRight size={16} /></a></div>
+            <div className="trust-section__footer"><span className="trust-section__footer-line" /><span>04 — Agir</span><strong>Da próxima pergunta à próxima ação.</strong></div>
           </div>
         </section>
       </main>
 
-      <footer className="site-footer"><div className="site-container site-footer__inner"><div><Brand compact /><p>Inteligência energética<br />com contexto e rastreabilidade.</p></div><div className="site-footer__links"><span>MPlacas / observatório solar</span><a href="mailto:oi@mplacas.com.br">oi@mplacas.com.br <ArrowUpRight size={14} /></a></div><div className="site-footer__bottom"><span>© 2026 MPlacas</span><span>Energia medida. Decisão explicada.</span><a href="#top">Voltar ao topo <ArrowUpRight size={14} /></a></div></div></footer>
+      <footer className="site-footer"><div className="site-container site-footer__inner"><div><Brand compact /><p>Inteligência energética<br />com contexto e rastreabilidade.</p></div><div className="site-footer__links"><span>MPlacas / observatório solar</span></div><div className="site-footer__bottom"><span>© 2026 MPlacas</span><span>Energia medida. Decisão explicada.</span><a href="#top">Voltar ao topo <ArrowUpRight size={14} /></a></div></div></footer>
     </div>
   );
 }
