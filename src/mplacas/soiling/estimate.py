@@ -18,6 +18,8 @@ mesma razão do diário de manutenção, ADR-107) e faz três coisas:
    quanto já se perdeu nesta seca e quanto uma limpeza agora recupera nos
    próximos ``HORIZON_DAYS`` dias. Esse último valor é o preço máximo que
    vale pagar por uma limpeza.
+4. Refaz o passo 3 com a menor e a maior taxa que os pontos sustentam, porque
+   poucas medidas ruidosas não dão um valor único: o que se mostra é a faixa.
 
 A queda nos dias secos não é medida direto (o aproveitamento muda com a
 estação e com o calor, mais do que a sujeira); por isso a taxa vem só dos
@@ -26,13 +28,14 @@ saltos depois das chuvas, que comparam semanas vizinhas.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
+from typing import NamedTuple
 
-SOILING_MODEL_VERSION = "MPLACAS_SOILING_RAIN_STEP_V1"
+SOILING_MODEL_VERSION = "MPLACAS_SOILING_RAIN_STEP_V2"
 
 #: Chuva do dia (mm) que conta como lavagem das placas.
 CLEANING_RAIN_MM = Decimal(5)
@@ -57,6 +60,23 @@ RECENT_PRODUCTION_DAYS = 7
 #: Variação comum de uma semana seca para a seguinte, sem limpeza nem chuva
 #: (p90 da usina de referência desde 07/2025, ADR-108).
 NORMAL_WEEKLY_VARIATION_PERCENT = Decimal(13)
+
+#: Confiança da faixa: em cerca de 8 de cada 10 casos ela contém o valor real,
+#: se os desvios dos pontos em torno da reta forem ao acaso.
+RANGE_CONFIDENCE_PERCENT = 80
+#: t de Student bilateral de 80% por graus de liberdade (medidas − 1). Acima de
+#: 10 vale o último, um pouco mais largo que o exato.
+_T_80 = {
+    2: Decimal("1.886"),
+    3: Decimal("1.638"),
+    4: Decimal("1.533"),
+    5: Decimal("1.476"),
+    6: Decimal("1.440"),
+    7: Decimal("1.415"),
+    8: Decimal("1.397"),
+    9: Decimal("1.383"),
+    10: Decimal("1.372"),
+}
 
 KIND_RAIN = "RAIN"
 KIND_MANUAL = "MANUAL"
@@ -85,6 +105,19 @@ class Cleaning:
 
 
 @dataclass(frozen=True, slots=True)
+class SoilingFigures:
+    """Os números da sujeira para uma taxa: uma das pontas da faixa."""
+
+    loss_percent: Decimal
+    lost_kwh_per_day: Decimal | None = None
+    lost_brl_per_day: Decimal | None = None
+    lost_since_cleaning_kwh: Decimal | None = None
+    lost_since_cleaning_brl: Decimal | None = None
+    cleaning_value_kwh: Decimal | None = None
+    cleaning_value_brl: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SoilingStatus:
     status: str
     last_cleaning: Cleaning | None
@@ -103,6 +136,9 @@ class SoilingStatus:
     cleaning_value_kwh: Decimal | None = None
     cleaning_value_brl: Decimal | None = None
     tariff_brl_kwh: Decimal | None = None
+    #: Pontas da faixa de ``RANGE_CONFIDENCE_PERCENT`` (só quando estimado).
+    low: SoilingFigures | None = None
+    high: SoilingFigures | None = None
 
 
 def find_cleanings(
@@ -223,6 +259,104 @@ def _money(kwh: Decimal, tariff: Decimal | None) -> Decimal | None:
     if tariff is None:
         return None
     return (kwh * tariff).quantize(_BRL_STEP, rounding=ROUND_HALF_UP)
+
+
+def _rate_margin(
+    gains: list[Decimal], measured: list[Cleaning], rate: Decimal, sum_squares: Decimal
+) -> Decimal:
+    """Meia largura da faixa da taxa: t × erro padrão da reta pela origem."""
+    freedom = len(gains) - 1
+    residuals = sum(
+        (
+            (_loss_percent_from_gain(gain) - rate * _soiling_days_compared(item)) ** 2
+            for gain, item in zip(gains, measured, strict=True)
+        ),
+        Decimal(0),
+    )
+    return _T_80[min(freedom, max(_T_80))] * (residuals / freedom / sum_squares).sqrt()
+
+
+class _RawFigures(NamedTuple):
+    """Perda (fração) e kWh ainda sem arredondar."""
+
+    loss: Decimal
+    per_day: Decimal | None
+    since_cleaning: Decimal | None
+    cleaning_value: Decimal | None
+
+
+def _raw_figures(
+    rate: Decimal,
+    *,
+    cleaned_on: date,
+    dry_days: int,
+    daily_production_kwh: Mapping[date, Decimal],
+    last_complete_day: date,
+) -> _RawFigures:
+    """Passo 3 da conta para uma taxa (fração por dia seco)."""
+    loss = _loss_fraction(rate, dry_days)
+
+    lost_since: Decimal | None = Decimal(0)
+    day = cleaned_on + timedelta(days=1)
+    while day <= last_complete_day and lost_since is not None:
+        production = daily_production_kwh.get(day)
+        if production is None or production < 0:
+            lost_since = None  # falta a produção de algum dia: a soma sairia menor
+            break
+        day_loss = _loss_fraction(rate, (day - cleaned_on).days)
+        lost_since += production * day_loss / (1 - day_loss)
+        day += timedelta(days=1)
+
+    recent = [
+        daily_production_kwh[day]
+        for offset in range(RECENT_PRODUCTION_DAYS)
+        if (day := last_complete_day - timedelta(days=offset)) in daily_production_kwh
+        and daily_production_kwh[day] >= 0
+    ]
+    if not recent:
+        return _RawFigures(loss, None, lost_since, None)
+    clean_production = Decimal(median(recent)) / (1 - loss)
+    value = clean_production * sum(
+        (
+            _loss_fraction(rate, dry_days + ahead) - _loss_fraction(rate, ahead)
+            for ahead in range(1, HORIZON_DAYS + 1)
+        ),
+        Decimal(0),
+    )
+    return _RawFigures(loss, clean_production * loss, lost_since, value)
+
+
+def _end(pick: Callable[[list[Decimal]], Decimal], *options: _RawFigures) -> _RawFigures:
+    """Uma ponta da faixa, número a número. Todas as opções têm os mesmos vazios."""
+
+    def choose(values: list[Decimal | None]) -> Decimal | None:
+        known = [value for value in values if value is not None]
+        return pick(known) if known else None
+
+    return _RawFigures(
+        loss=pick([option.loss for option in options]),
+        per_day=choose([option.per_day for option in options]),
+        since_cleaning=choose([option.since_cleaning for option in options]),
+        cleaning_value=choose([option.cleaning_value for option in options]),
+    )
+
+
+def _figures(raw: _RawFigures, tariff: Decimal | None) -> SoilingFigures:
+    def kwh(value: Decimal | None) -> Decimal | None:
+        return value.quantize(_KWH_STEP, rounding=ROUND_HALF_UP) if value is not None else None
+
+    def brl(value: Decimal | None) -> Decimal | None:
+        return _money(value, tariff) if value is not None else None
+
+    return SoilingFigures(
+        loss_percent=(raw.loss * 100).quantize(_PERCENT_STEP, rounding=ROUND_HALF_UP),
+        lost_kwh_per_day=kwh(raw.per_day),
+        lost_brl_per_day=brl(raw.per_day),
+        lost_since_cleaning_kwh=kwh(raw.since_cleaning),
+        lost_since_cleaning_brl=brl(raw.since_cleaning),
+        cleaning_value_kwh=kwh(raw.cleaning_value),
+        cleaning_value_brl=brl(raw.cleaning_value),
+    )
 
 
 def estimate_soiling(
@@ -357,64 +491,35 @@ def estimate_soiling(
             tariff_brl_kwh=tariff_brl_kwh,
         )
 
-    rate = rate_percent / 100
-    loss = _loss_fraction(rate, dry_days)
-
-    lost_since: Decimal | None = Decimal(0)
-    day = last_cleaning.day + timedelta(days=1)
-    while day <= last_complete_day and lost_since is not None:
-        production = daily_production_kwh.get(day)
-        if production is None or production < 0:
-            lost_since = None  # falta a produção de algum dia: a soma sairia menor
-            break
-        day_loss = _loss_fraction(rate, (day - last_cleaning.day).days)
-        lost_since += production * day_loss / (1 - day_loss)
-        day += timedelta(days=1)
-
-    recent = [
-        daily_production_kwh[day]
-        for offset in range(RECENT_PRODUCTION_DAYS)
-        if (day := last_complete_day - timedelta(days=offset)) in daily_production_kwh
-        and daily_production_kwh[day] >= 0
-    ]
-    lost_per_day: Decimal | None = None
-    value_kwh: Decimal | None = None
-    if recent:
-        current = Decimal(median(recent))
-        clean_production = current / (1 - loss)
-        lost_per_day = clean_production * loss
-        value_kwh = clean_production * sum(
-            (
-                _loss_fraction(rate, dry_days + ahead) - _loss_fraction(rate, ahead)
-                for ahead in range(1, HORIZON_DAYS + 1)
-            ),
-            Decimal(0),
+    margin = _rate_margin(raw_gains, measured, rate_percent, denominator)
+    central, first, second = (
+        _raw_figures(
+            max(rate, Decimal(0)) / 100,
+            cleaned_on=last_cleaning.day,
+            dry_days=dry_days,
+            daily_production_kwh=daily_production_kwh,
+            last_complete_day=last_complete_day,
         )
-
+        for rate in (rate_percent, rate_percent - margin, rate_percent + margin)
+    )
+    # Com a perda no teto, uma taxa maior dá uma limpeza que vale menos (as
+    # placas voltam ao teto mais cedo): cada ponta é a menor e a maior das três.
+    low, high = (_end(pick, central, first, second) for pick in (min, max))
+    figures = _figures(central, tariff_brl_kwh)
     return SoilingStatus(
         status=STATUS_ESTIMATED,
         last_cleaning=last_cleaning,
         dry_days=dry_days,
         events=events,
         rate_percent_per_day=rate_rounded,
-        loss_percent=(loss * 100).quantize(_PERCENT_STEP, rounding=ROUND_HALF_UP),
-        lost_kwh_per_day=(
-            lost_per_day.quantize(_KWH_STEP, rounding=ROUND_HALF_UP)
-            if lost_per_day is not None
-            else None
-        ),
-        lost_brl_per_day=_money(lost_per_day, tariff_brl_kwh) if lost_per_day is not None else None,
-        lost_since_cleaning_kwh=(
-            lost_since.quantize(_KWH_STEP, rounding=ROUND_HALF_UP)
-            if lost_since is not None
-            else None
-        ),
-        lost_since_cleaning_brl=(
-            _money(lost_since, tariff_brl_kwh) if lost_since is not None else None
-        ),
-        cleaning_value_kwh=(
-            value_kwh.quantize(_KWH_STEP, rounding=ROUND_HALF_UP) if value_kwh is not None else None
-        ),
-        cleaning_value_brl=_money(value_kwh, tariff_brl_kwh) if value_kwh is not None else None,
+        loss_percent=figures.loss_percent,
+        lost_kwh_per_day=figures.lost_kwh_per_day,
+        lost_brl_per_day=figures.lost_brl_per_day,
+        lost_since_cleaning_kwh=figures.lost_since_cleaning_kwh,
+        lost_since_cleaning_brl=figures.lost_since_cleaning_brl,
+        cleaning_value_kwh=figures.cleaning_value_kwh,
+        cleaning_value_brl=figures.cleaning_value_brl,
         tariff_brl_kwh=tariff_brl_kwh,
+        low=_figures(low, tariff_brl_kwh),
+        high=_figures(high, tariff_brl_kwh),
     )

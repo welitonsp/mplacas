@@ -80,3 +80,20 @@ seguintes, a R$ 0,95 o kWh. Hoje a chuva está lavando as placas (3 dias secos).
   pode sujar bem mais rápido.
 - Limpezas registradas no diário entram como lavagem, mas seu degrau só conta com 14 dias secos
   antes, como o da chuva.
+
+## Atualização (2026-12-24): faixa em vez de valor único
+
+Pedido do dono após a avaliação de 23/12/2026. Um valor único em reais parecia mais certo do que
+é: com seis degraus, dois deles (05/04 e 13/10/2025) ficam longe da reta.
+
+- `MPLACAS_SOILING_RAIN_STEP_V2`: a taxa central não muda. A faixa de 80% é a taxa mais ou menos
+  t × erro padrão da reta pela origem (graus de liberdade = degraus − 1), sem ficar negativa. A
+  perda, a perda acumulada e o valor da limpeza são refeitos com as duas pontas.
+- Com os seis degraus da tabela acima: taxa de 0,092% por dia seco, faixa de 0,020% a 0,164%.
+- `/sujeira` e o resumo diário mostram "entre X e Y" (ou "até Y", quando a ponta de baixo é zero),
+  em reais inteiros. A decisão fica explícita: abaixo da ponta de baixo a limpeza vale a pena,
+  acima da de cima não compensa pela produção, e no meio é dúvida.
+- `GET /soiling/status` ganha `low`, `high` e `range_confidence_percent`; os campos centrais
+  continuam iguais.
+- A faixa cobre só o ruído dos degraus. Não cobre erro da chuva do modelo, sujeira que não cresce
+  em linha reta nem a mudança da produção nos 30 dias seguintes.

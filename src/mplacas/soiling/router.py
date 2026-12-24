@@ -16,8 +16,10 @@ from mplacas.soiling.estimate import (
     CLEANING_RAIN_MM,
     HORIZON_DAYS,
     NORMAL_WEEKLY_VARIATION_PERCENT,
+    RANGE_CONFIDENCE_PERCENT,
     SOILING_MODEL_VERSION,
     Cleaning,
+    SoilingFigures,
     SoilingStatus,
 )
 from mplacas.soiling.service import assess_plant_soiling
@@ -35,6 +37,20 @@ def serialize_cleaning(cleaning: Cleaning) -> dict[str, object]:
         "kind": cleaning.kind,
         "dry_days_before": cleaning.dry_days_before,
         "gain_percent": _decimal(cleaning.gain_percent),
+    }
+
+
+def serialize_figures(figures: SoilingFigures | None) -> dict[str, str | None] | None:
+    if figures is None:
+        return None
+    return {
+        "loss_percent": str(figures.loss_percent),
+        "lost_kwh_per_day": _decimal(figures.lost_kwh_per_day),
+        "lost_brl_per_day": _decimal(figures.lost_brl_per_day),
+        "lost_since_cleaning_kwh": _decimal(figures.lost_since_cleaning_kwh),
+        "lost_since_cleaning_brl": _decimal(figures.lost_since_cleaning_brl),
+        "cleaning_value_kwh": _decimal(figures.cleaning_value_kwh),
+        "cleaning_value_brl": _decimal(figures.cleaning_value_brl),
     }
 
 
@@ -56,6 +72,9 @@ def serialize_status(status: SoilingStatus) -> dict[str, object]:
         "cleaning_value_kwh": _decimal(status.cleaning_value_kwh),
         "cleaning_value_brl": _decimal(status.cleaning_value_brl),
         "tariff_brl_kwh": _decimal(status.tariff_brl_kwh),
+        "low": serialize_figures(status.low),
+        "high": serialize_figures(status.high),
+        "range_confidence_percent": RANGE_CONFIDENCE_PERCENT,
         "horizon_days": HORIZON_DAYS,
         "cleaning_rain_mm": str(CLEANING_RAIN_MM),
         "normal_weekly_variation_percent": str(NORMAL_WEEKLY_VARIATION_PERCENT),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -37,6 +38,7 @@ from mplacas.soiling.estimate import (
     STATUS_RAIN_CLEANING,
     STATUS_RAIN_UNKNOWN,
     Cleaning,
+    SoilingFigures,
     SoilingStatus,
     estimate_soiling,
     find_cleanings,
@@ -177,6 +179,51 @@ def test_estimate_recovers_the_soiling_rate_from_the_rain_steps() -> None:
         Decimal(0),
     )
     assert _close(status.lost_since_cleaning_kwh, lost, tolerance=Decimal("0.5"))
+
+
+def test_range_widens_with_the_noise_of_the_steps() -> None:
+    """Pontos do ADR-108: taxa central 0,092 e faixa de 80% de 0,020 a 0,164 %/dia."""
+    steps = [("10.8", 15), ("12.2", 57), ("7.1", 87), ("8.4", 19), ("4.2", 65), ("1.2", 75)]
+    yields: dict[date, Decimal] = {}
+    rain = {START + timedelta(days=index): Decimal(0) for index in range(400)}
+    rain[START] = Decimal(12)
+    index = 0
+    for gain, dry in steps:
+        index += dry
+        wash = START + timedelta(days=index)
+        rain[wash] = Decimal(12)
+        for offset in range(1, 8):
+            yields[wash - timedelta(days=offset)] = Decimal(1)
+            yields[wash + timedelta(days=offset)] = 1 + Decimal(gain) / 100
+    last = START + timedelta(days=index + 60)
+    production = {START + timedelta(days=day): Decimal(20) for day in range(index + 61)}
+
+    status = estimate_soiling(
+        day_yields=yields,
+        daily_production_kwh=production,
+        rain_mm=rain,
+        manual_cleanings=[],
+        last_complete_day=last,
+        tariff_brl_kwh=Decimal(1),
+    )
+
+    assert len(status.events) == 6
+    assert status.rate_percent_per_day == Decimal("0.092")
+    assert status.low is not None and status.high is not None
+    assert (status.low.loss_percent, status.loss_percent, status.high.loss_percent) == (
+        Decimal("1.2"),
+        Decimal("5.5"),
+        Decimal("9.8"),
+    )
+    assert status.low.cleaning_value_brl is not None
+    assert status.cleaning_value_brl is not None
+    assert status.high.cleaning_value_brl is not None
+    assert (
+        0
+        < status.low.cleaning_value_brl
+        < status.cleaning_value_brl
+        < status.high.cleaning_value_brl
+    )
 
 
 def test_estimate_without_tariff_gives_only_kwh() -> None:
@@ -398,6 +445,17 @@ def test_loss_is_capped() -> None:
         tariff_brl_kwh=None,
     )
     assert status.loss_percent == Decimal("30.0")
+    assert status.low is not None and status.high is not None
+    assert status.low.loss_percent == status.high.loss_percent == Decimal("30.0")
+    # No teto, taxa maior dá limpeza que vale menos: as pontas continuam em ordem.
+    assert status.low.cleaning_value_kwh is not None
+    assert status.cleaning_value_kwh is not None
+    assert status.high.cleaning_value_kwh is not None
+    assert (
+        status.low.cleaning_value_kwh
+        <= status.cleaning_value_kwh
+        <= status.high.cleaning_value_kwh
+    )
 
 
 # --- mensagens ---------------------------------------------------------------------
@@ -422,6 +480,24 @@ def _estimated(dry_days: int = 60, brl: bool = True) -> SoilingStatus:
         cleaning_value_kwh=Decimal("38.30"),
         cleaning_value_brl=Decimal("47.56") if brl else None,
         tariff_brl_kwh=Decimal("1.24") if brl else None,
+        low=SoilingFigures(
+            loss_percent=Decimal("1.8"),
+            lost_kwh_per_day=Decimal("0.37"),
+            lost_brl_per_day=Decimal("0.46") if brl else None,
+            lost_since_cleaning_kwh=Decimal("11.7"),
+            lost_since_cleaning_brl=Decimal("14.51") if brl else None,
+            cleaning_value_kwh=Decimal("11.0"),
+            cleaning_value_brl=Decimal("13.64") if brl else None,
+        ),
+        high=SoilingFigures(
+            loss_percent=Decimal("10.2"),
+            lost_kwh_per_day=Decimal("2.27"),
+            lost_brl_per_day=Decimal("2.81") if brl else None,
+            lost_since_cleaning_kwh=Decimal("71.0"),
+            lost_since_cleaning_brl=Decimal("88.04") if brl else None,
+            cleaning_value_kwh=Decimal("68.2"),
+            cleaning_value_brl=Decimal("84.57") if brl else None,
+        ),
     )
 
 
@@ -429,21 +505,34 @@ def test_status_message_when_estimated() -> None:
     assert status_message(_estimated()) == (
         "Sujeira nas placas\n\n"
         "Última lavagem das placas: chuva forte em 01/08, há 60 dias.\n"
-        "Perda estimada hoje: 6% da produção, cerca de 1,3 kWh por dia (R$ 1,59).\n"
-        "Desde a última lavagem, a sujeira já tirou cerca de 40 kWh (R$ 50,04).\n"
-        "Uma limpeza hoje recupera cerca de R$ 47,56 nos próximos 30 dias "
-        "(menos, se chover forte antes). Vale a pena se custar menos que isso.\n\n"
+        "Perda estimada hoje: entre 2% e 10% da produção, entre R$ 0,46 e R$ 2,81 por dia.\n"
+        "Desde a última lavagem, a sujeira já tirou entre R$ 15 e R$ 88.\n"
+        "Uma limpeza hoje recupera entre R$ 14 e R$ 85 nos próximos 30 dias "
+        "(menos, se chover forte antes). Abaixo de R$ 14 vale a pena; acima de R$ 85 não "
+        "compensa pela produção; entre os dois, é dúvida.\n\n"
         "Como medi: em 3 lavagens depois de secas longas, a produção subiu em média "
         "0,10% por dia seco antes delas (cerca de 3% a cada mês sem chuva). É uma "
         "estimativa aproximada: de uma semana para outra a produção já varia até 13% "
-        "sem ninguém mexer na usina."
+        "sem ninguém mexer na usina. Por isso mostro uma faixa: ela deve conter o valor "
+        "real em cerca de 8 de cada 10 casos."
     )
+
+
+def test_status_message_when_the_range_starts_at_zero() -> None:
+    zero = SoilingFigures(*[Decimal(0)] * 7)
+    text = status_message(dataclasses.replace(_estimated(), low=zero))
+    assert "Perda estimada hoje: até 10% da produção, até R$ 2,81 por dia." in text
+    assert "a sujeira já tirou até R$ 88." in text
+    assert (
+        "Uma limpeza hoje recupera até R$ 85 nos próximos 30 dias (menos, se chover forte "
+        "antes). Acima de R$ 85 não compensa pela produção; abaixo disso, ainda é dúvida."
+    ) in text
 
 
 def test_status_message_without_tariff_uses_kwh() -> None:
     text = status_message(_estimated(brl=False))
-    assert "cerca de 1,3 kWh por dia." in text
-    assert "recupera cerca de 38,3 kWh nos próximos 30 dias" in text
+    assert "entre 0,4 kWh e 2,3 kWh por dia." in text
+    assert "recupera entre 11 kWh e 68 kWh nos próximos 30 dias" in text
     assert "R$" not in text
 
 
@@ -476,8 +565,8 @@ def test_status_message_other_states() -> None:
 
 def test_digest_line_only_on_milestones() -> None:
     assert digest_line(_estimated(dry_days=60)) == (
-        "Sujeira: 60 dias sem chuva forte, perda estimada de 6%. Uma limpeza agora "
-        "recupera cerca de R$ 47,56 em 30 dias. Detalhes: /sujeira"
+        "Sujeira: 60 dias sem chuva forte. Perda estimada: entre 2% e 10%. Uma limpeza agora "
+        "recupera entre R$ 14 e R$ 85 em 30 dias. Detalhes: /sujeira"
     )
     assert digest_line(_estimated(dry_days=61)) is None
     rain = SoilingStatus(
@@ -628,7 +717,7 @@ async def test_digest_gathers_the_soiling_estimate(session) -> None:
     )
     assert metrics.soiling is not None
     assert metrics.soiling.dry_days == 60
-    assert "Sujeira: 60 dias sem chuva forte, perda estimada de 6%." in (
+    assert "Sujeira: 60 dias sem chuva forte. Perda estimada: 6%." in (
         render_daily_digest(metrics).text
     )
 
@@ -716,6 +805,13 @@ def test_api_returns_the_estimate(api_setup) -> None:
         "gain_percent": "4.4",
     }
     assert [event["day"] for event in body["events"]] == ["2025-05-31", "2025-04-11", "2025-02-10"]
+    assert body["range_confidence_percent"] == 80
+    assert (
+        Decimal(body["low"]["loss_percent"])
+        <= Decimal(body["loss_percent"])
+        <= Decimal(body["high"]["loss_percent"])
+    )
+    assert body["low"].keys() == body["high"].keys() <= body.keys()
     assert (body["horizon_days"], body["cleaning_rain_mm"], body["tariff_brl_kwh"]) == (
         30,
         "5",
