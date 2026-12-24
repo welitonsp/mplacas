@@ -239,7 +239,7 @@ def _assemble(
         for bill in bills
     )
     # A próxima fatura vê a produção medida só dos 6 ciclos recentes, como antes
-    # do horizonte (mesma previsão guardada sob INT_014_FORECAST_V1).
+    # do horizonte.
     cycles = tuple(
         cycle if bill.id in recent_ids else dataclasses.replace(cycle, production_kwh=None)
         for bill, cycle in zip(bills, history, strict=True)

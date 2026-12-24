@@ -103,3 +103,15 @@
 16/12/2026 (10h47): diário de manutenção também pelo painel. #456 mesclado (`266606f`) e publicado no Render (`dep-dch9cbuq1p3s738imdd0`) e no frontend, sem erros nos logs. Sem DDL. Pins avançados para `266606f`.
 
 16/12/2026 (11h05): o ciclo diário não roda mais antes das 07:07 pela agenda do GitHub (pedido do dono, depois de o ciclo de 16/12 sair 01:15 e bloquear o disparo das 06:07). A trava passou a contar só rodadas em que o job daily-cycle rodou de fato, e o vigia também. Só workflows; sem deploy do Render e sem pins.
+
+23/12/2026: avaliação geral do sistema a pedido do dono (uso pessoal; venda adiada). Plano aprovado em quatro PRs. PR das dependências: pypdf 6.21.4 → 7.2.0 (CVE-2026-150312) e exceção temporária no `pip-audit` para a CVE-2026-137940 do pillow, sem correção publicada (`docs/SUPPLY_CHAIN_POLICY.md`).
+
+23/12/2026: segundo PR do plano. O diagnóstico da aba Energia só fala em perda recorrente a partir de dois dias seguidos, e a data prevista da próxima leitura deixa de sair um dia antes (ADR-104). Valores previstos inalterados. A data depende de deploy do backend.
+
+23/12/2026: terceiro PR do plano. O vigia tenta 4 vezes (2 min de espera) antes de avisar queda, depois do alarme falso por HTTP 429 às 03:14. O texto falso do teste de convite entrou na lista de permitidos do gitleaks: a varredura semanal falhava desde 02/11/2026 só por ele.
+
+23/12/2026 (07h38): #461, #462 e #463 publicados no Render (`dep-dclq93a9lscs73cnes0g`), com autorização do dono e sem erros nos logs. Sem DDL. Pins avançados para `4689854`.
+
+23/12/2026: fatura real de dez/2026 conferida com o gravado em produção (leitura, créditos e economia corretos). A previsão dela errou por superestimar o consumo da rede; a regra passa a ser a média das 6 últimas faturas (`INT_014_FORECAST_V2` e `INT_014_HORIZON_V2`, ADR-104).
+
+23/12/2026: quarto PR do plano. Com o uso só pessoal, a página pública deixa de oferecer contato por e-mail (o domínio do endereço é de terceiro) e passa a levar ao login; saem a promessa e o botão de explicação por IA, desligada em produção.

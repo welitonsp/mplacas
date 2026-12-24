@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import Home from './PublicHomePage'
 
-describe('PublicHomePage — clareza comercial e conversão', () => {
+describe('PublicHomePage — clareza e entrada no painel', () => {
   it('explica a proposta em uma pergunta concreta sobre geração e fatura', () => {
     render(<Home />)
 
@@ -12,17 +12,15 @@ describe('PublicHomePage — clareza comercial e conversão', () => {
     expect(screen.getByText(/NEPViewer, clima e fatura Equatorial/i)).toBeInTheDocument()
   })
 
-  it('prepara o contato com a equipe sem inventar um formulário ou canal de envio', () => {
-    render(<Home />)
+  it('leva ao painel e não oferece contato por e-mail nem explicação por IA', () => {
+    const { container } = render(<Home />)
 
-    const contact = screen.getAllByRole('link', { name: /avaliar minha usina/i })
-      .find((link) => link.classList.contains('header-cta'))
-    expect(contact).toBeDefined()
-    const href = contact?.getAttribute('href') ?? ''
-    expect(href.startsWith('mailto:oi@mplacas.com.br?')).toBe(true)
-    expect(href).toContain('Quero%20avaliar%20minha%20usina')
-    expect(href).toContain('Portal%20ou%20inversor')
-    expect(href).toContain('Cidade%2FUF')
+    const enter = screen.getAllByRole('link', { name: /entrar/i })
+    expect(enter.length).toBeGreaterThan(0)
+    for (const link of enter) expect(link).toHaveAttribute('href', '/login')
+    // Uso pessoal (decisão do dono, 23/12/2026); o domínio do e-mail antigo é de terceiro.
+    expect(container.querySelector('a[href^="mailto:"]')).toBeNull()
+    expect(container.textContent).not.toMatch(/mplacas\.com\.br|assistida/i)
   })
 
   it('responde às dúvidas principais e mantém conteúdo progressivo em elementos nativos', () => {

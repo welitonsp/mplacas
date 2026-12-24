@@ -37,8 +37,8 @@ from mplacas.intelligence.investor_metrics import (
 )
 from mplacas.intelligence.production_estimate import MINIMUM_REFERENCE_DAYS
 
-FORECAST_MODEL_VERSION = "INT_014_FORECAST_V1"
-HORIZON_MODEL_VERSION = "INT_014_HORIZON_V1"
+FORECAST_MODEL_VERSION = "INT_014_FORECAST_V2"
+HORIZON_MODEL_VERSION = "INT_014_HORIZON_V2"
 # Ciclos do horizonte, contando o da próxima fatura.
 HORIZON_CYCLES = 12
 # Premissas fixas do horizonte, para a tela mostrar (ADR-104, adendo).
@@ -53,6 +53,8 @@ HORIZON_ASSUMPTIONS = (
 MINIMUM_CYCLES = 3
 # Ciclos recentes usados no consumo e na fração enviada.
 RECENT_CYCLES = 3
+# Ciclos da média do consumo puxado da rede.
+CONSUMPTION_CYCLES = 6
 # Intervalos entre leituras usados para estimar a data da próxima.
 READING_INTERVAL_CYCLES = 6
 # Dias consolidados mais recentes usados no rendimento (mesmo do ADR-082).
@@ -82,11 +84,7 @@ class DaySource(StrEnum):
 
 
 class ConsumptionMethod(StrEnum):
-    # Mesmo mês do ano anterior × (últimos 3 ciclos ÷ os mesmos 3 um ano antes).
-    SEASONAL_WITH_TREND = "SEASONAL_WITH_TREND"
-    # Mesmo mês do ano anterior, sem os 3 ciclos de um ano antes para a tendência.
-    SEASONAL = "SEASONAL"
-    # Sem o mesmo mês do ano anterior: média dos últimos 3 ciclos.
+    # Média das últimas faturas (``CONSUMPTION_CYCLES``), pesada pelos dias.
     RECENT_AVERAGE = "RECENT_AVERAGE"
 
 
@@ -255,8 +253,12 @@ _P50 = Decimal("0.5")
 _P75 = Decimal("0.75")
 
 
-def expected_reading_date(cycles: tuple[PastCycle, ...]) -> date:
-    """Última leitura + mediana dos intervalos entre leituras recentes."""
+def expected_cycle_end(cycles: tuple[PastCycle, ...]) -> date:
+    """Último dia do próximo ciclo: fim do último + mediana dos intervalos recentes.
+
+    Não é o dia da leitura: a fatura fecha o ciclo na véspera dela
+    (``billing/parser.py``). A leitura é ``reading_date_for`` deste dia.
+    """
     ends = [cycle.cycle_end for cycle in cycles[-(READING_INTERVAL_CYCLES + 1) :]]
     intervals = [(b - a).days for a, b in zip(ends, ends[1:], strict=False) if (b - a).days > 0]
     if intervals:
@@ -264,6 +266,11 @@ def expected_reading_date(cycles: tuple[PastCycle, ...]) -> date:
     else:
         interval = cycles[-1].days
     return cycles[-1].cycle_end + timedelta(days=interval)
+
+
+def reading_date_for(cycle_end: date) -> date:
+    """Dia em que o medidor é lido: o seguinte ao último dia do ciclo."""
+    return cycle_end + timedelta(days=1)
 
 
 def yield_ratios(
@@ -316,31 +323,17 @@ def _pooled_rate(cycles: list[PastCycle]) -> Decimal:
 
 
 def grid_consumption_rates(
-    cycles: tuple[PastCycle, ...], *, target_month: str
+    cycles: tuple[PastCycle, ...],
 ) -> tuple[ConsumptionMethod, Decimal, Decimal, Decimal]:
-    """Método e kWh/dia puxados da rede: (método, baixo, provável, alto)."""
-    by_month = {cycle.reference_month: cycle for cycle in cycles}
-    recent = list(cycles[-RECENT_CYCLES:])
-    recent_rate = _pooled_rate(recent)
-    candidates = [recent_rate, _daily_rate(cycles[-1])]
-    year_ago = by_month.get(add_months(target_month, -12))
-    if year_ago is None:
-        method = ConsumptionMethod.RECENT_AVERAGE
-        likely = recent_rate
-    else:
-        counterparts = [by_month.get(add_months(c.reference_month, -12)) for c in recent]
-        if all(item is not None for item in counterparts):
-            past = [item for item in counterparts if item is not None]
-            past_rate = _pooled_rate(past)
-            factor = recent_rate / past_rate if past_rate > 0 else Decimal("1")
-            method = ConsumptionMethod.SEASONAL_WITH_TREND
-            likely = _daily_rate(year_ago) * factor
-            candidates.append(_daily_rate(year_ago))
-        else:
-            method = ConsumptionMethod.SEASONAL
-            likely = _daily_rate(year_ago)
-        candidates.append(likely)
-    return method, min(candidates), likely, max(candidates)
+    """Método e kWh/dia puxados da rede: (método, baixo, provável, alto).
+
+    Provável: média das últimas faturas; baixo e alto: a menor e a maior delas.
+    O mesmo mês do ano anterior corrigido pela tendência (V1) errava o dobro:
+    um único ciclo fora do normal contaminava a previsão (ADR-104).
+    """
+    recent = list(cycles[-CONSUMPTION_CYCLES:])
+    rates = [_daily_rate(cycle) for cycle in recent]
+    return ConsumptionMethod.RECENT_AVERAGE, min(rates), _pooled_rate(recent), max(rates)
 
 
 def export_fraction(cycles: tuple[PastCycle, ...]) -> tuple[Decimal | None, int]:
@@ -362,13 +355,15 @@ def export_fraction(cycles: tuple[PastCycle, ...]) -> tuple[Decimal | None, int]
     return fraction.quantize(_RATIO, rounding=ROUND_HALF_UP), len(usable)
 
 
-def _wire_b_for(billing: BillingContext, reading: date) -> tuple[Decimal | None, str | None, bool]:
+def _wire_b_for(
+    billing: BillingContext, cycle_end: date
+) -> tuple[Decimal | None, str | None, bool]:
     """Fio B a usar no ciclo previsto: (valor, motivo de indisponibilidade, ajustado)."""
     wire_b = billing.wire_b_tariff_brl_kwh
     if wire_b is None:
         return None, "WIRE_B_MISSING", False
     bill_year = int(billing.reference_month[:4])
-    target_year = reading.year
+    target_year = cycle_end.year
     if wire_b == 0 or target_year == bill_year:
         return wire_b, None, False
     bill_share = wire_b_share(bill_year)
@@ -425,7 +420,8 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
         return _unavailable("SHARE_NOT_CONFIRMED")
     last = cycles[-1]
     start = last.cycle_end + timedelta(days=1)
-    reading = expected_reading_date(cycles)
+    cycle_end = expected_cycle_end(cycles)
+    reading = reading_date_for(cycle_end)
     today = inputs.today
     warnings: list[str] = []
     if today > reading + timedelta(days=LATE_READING_TOLERANCE_DAYS):
@@ -452,7 +448,7 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
     # Produção por dia em três cenários.
     counts: dict[DaySource, int] = {source: 0 for source in DaySource}
     low = likely = high = Decimal("0")
-    cycle_days = (reading - start).days + 1
+    cycle_days = (cycle_end - start).days + 1
     unknown_days = 0
     if not reasons:
         y_low, y_mid, y_high = (quantile(ratios, q) for q in (_P25, _P50, _P75))
@@ -498,14 +494,12 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
     assert fraction is not None
 
     target_month = add_months(last.reference_month, 1)
-    method, rate_low, rate_mid, rate_high = grid_consumption_rates(
-        cycles, target_month=target_month
-    )
+    method, rate_low, rate_mid, rate_high = grid_consumption_rates(cycles)
     days = Decimal(cycle_days)
     billing = inputs.billing
     balance = billing.credit_balance_kwh
     tariff = billing.savings_tariff_brl_kwh
-    wire_b, wire_b_reason, adjusted = _wire_b_for(billing, reading)
+    wire_b, wire_b_reason, adjusted = _wire_b_for(billing, cycle_end)
     bill_reason = "TARIFF_MISSING" if tariff is None else wire_b_reason
     if adjusted:
         warnings.append("WIRE_B_SHARE_ADJUSTED")
@@ -515,8 +509,6 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
         warnings.append("CLIMATOLOGY_UNAVAILABLE_RECENT_WEATHER_USED")
     if inputs.forecast_unavailable_reason is not None:
         warnings.append("WEATHER_FORECAST_UNAVAILABLE")
-    if method is ConsumptionMethod.RECENT_AVERAGE:
-        warnings.append("CONSUMPTION_NOT_SEASONAL")
     if billing.credits_expiring_30d_kwh and billing.credits_expiring_30d_kwh > 0:
         warnings.append("CREDITS_EXPIRING")
 
@@ -643,7 +635,10 @@ def forecast_horizon(
         or next_bill.optimistic is None
     ):
         return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
-    interval = (next_bill.expected_reading_date - history[-1].cycle_end).days
+    # A leitura cai no dia seguinte ao fim do ciclo, na fatura e na previsão.
+    interval = (
+        next_bill.expected_reading_date - reading_date_for(history[-1].cycle_end)
+    ).days
     if interval <= 0:
         return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
 
@@ -673,9 +668,10 @@ def forecast_horizon(
         )
     ]
     warnings: list[str] = []
+    method, rate_low, rate_mid, rate_high = grid_consumption_rates(history)
     reading = next_bill.expected_reading_date
     for step in range(1, HORIZON_CYCLES):
-        start = reading + timedelta(days=1)
+        start = reading
         reading = reading + timedelta(days=interval)
         month = add_months(next_bill.reference_month, step)
         low = likely = high = Decimal("0")
@@ -686,16 +682,15 @@ def forecast_horizon(
             low += normal[0] * y_low
             likely += normal[1] * y_mid
             high += normal[2] * y_high
-        method, rate_low, rate_mid, rate_high = grid_consumption_rates(history, target_month=month)
-        if method is ConsumptionMethod.RECENT_AVERAGE:
-            warnings.append("CONSUMPTION_NOT_SEASONAL")
         year_ago = by_month.get(add_months(month, -12))
         if year_ago is None:
             fraction, export_method = recent_fraction, ExportMethod.RECENT_CYCLES
             warnings.append("EXPORT_FRACTION_NOT_SEASONAL")
         else:
             fraction, export_method = year_ago, ExportMethod.SAME_MONTH_LAST_YEAR
-        wire_b, wire_b_reason, adjusted = _wire_b_for(billing, reading)
+        wire_b, wire_b_reason, adjusted = _wire_b_for(
+            billing, reading - timedelta(days=1)
+        )
         if adjusted:
             warnings.append("WIRE_B_SHARE_ADJUSTED")
         if tariff is None or wire_b_reason is not None:

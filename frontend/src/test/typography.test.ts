@@ -50,8 +50,8 @@ describe('tipografia da interface', () => {
   })
 
   it('permite sintetizar itálico, mas nunca peso', () => {
-    // Não há arquivo itálico de Manrope. Com `font-synthesis: none` o
-    // disclaimer em AiExplanationPanel.tsx perderia o itálico em silêncio.
+    // Não há arquivo itálico de Manrope. Com `font-synthesis: none` qualquer
+    // texto em itálico perderia o estilo em silêncio.
     // Peso segue proibido de síntese: os quatro são reais e sintetizar
     // produziria bold falso e mais pesado que o desenhado.
     expect(globalCss).toMatch(/font-synthesis:\s*style;/)

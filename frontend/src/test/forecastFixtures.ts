@@ -16,7 +16,7 @@ function scenario(production: string, injected: string, balance: string, bill: s
 
 export const forecastAvailablePayload = {
   plant_id: 'plant-1',
-  model_version: 'INT_014_FORECAST_V1',
+  model_version: 'INT_014_FORECAST_V2',
   nature: 'ESTIMATED',
   available: true,
   unavailable_reasons: [],
@@ -29,7 +29,7 @@ export const forecastAvailablePayload = {
   yield_reference_days: 30,
   export_fraction: '0.6200',
   export_reference_cycles: 3,
-  consumption_method: 'SEASONAL_WITH_TREND',
+  consumption_method: 'RECENT_AVERAGE',
   grid_daily_kwh: '10.000',
   credit_balance_start_kwh: '1240.000',
   bill_estimate_unavailable_reason: null,

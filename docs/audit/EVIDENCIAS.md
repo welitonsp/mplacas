@@ -265,6 +265,12 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
 
+## Deploy após #463 (23/12/2026, 07h38)
+
+- Publica #461 (pypdf 7.2.0) e #462 (data da próxima leitura, ADR-104); #463 só mexe em workflow, configuração e teste. CI da main verde. Sem DDL.
+- Deploy no Render `dep-dclq93a9lscs73cnes0g` no ar às 10h38 UTC; "Application startup complete" às 10h38min53s UTC, sem erros nos logs. `/ready` com `database_ready: true` e `/api/health` 200 pelo proxy.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `266606f` para `4689854`.
+
 ## Deploy após #456 (16/12/2026, 10h47)
 
 - Diário de manutenção também pelo painel (ADR-112): `POST`/`DELETE /maintenance/events` para administradores da usina, com auditoria, e a seção "Diário de manutenção" na página Produção, com o resultado antes e depois de cada registro. Mesclado como `266606f`, com CI verde e o rótulo `visual-change-approved` aplicado pelo mantenedor.

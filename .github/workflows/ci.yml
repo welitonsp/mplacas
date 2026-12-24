@@ -48,8 +48,13 @@ jobs:
           path: mypy-report.txt
           if-no-files-found: error
           retention-days: 7
+      # Exceção temporária CVE-2026-137940 (pillow, ainda sem versão corrigida):
+      # razão, dono e prazo em docs/SUPPLY_CHAIN_POLICY.md. Retirar assim que
+      # sair a versão corrigida.
       - name: Audit Python dependencies
-        run: pip-audit --format=json --output=pip-audit-report.json
+        run: >-
+          pip-audit --format=json --output=pip-audit-report.json
+          --ignore-vuln CVE-2026-137940
       - name: Upload Python dependency audit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
