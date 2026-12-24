@@ -265,6 +265,13 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
 
+## Deploy após #469 (24/12/2026, 09h55)
+
+- Publica #468 (faixa de 80% na estimativa de sujeira, `MPLACAS_SOILING_RAIN_STEP_V2`, ADR-108) e #469 (próxima leitura impressa na fatura, `INT_014_FORECAST_V3`, ADR-104). CI da main verde.
+- Migração `20261224_0064` (coluna opcional `utility_bills.next_reading_date`) autorizada pelo dono e aplicada pelo workflow `migrate` (execução 51589239366) antes do deploy; `alembic_version` conferida no banco.
+- Deploy no Render `dep-dcmhcaf40ujc73avaigg` no ar às 12h56 UTC, sem erros nos logs. `/ready` com `database_ready: true`.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `d850097` para `d682bab`.
+
 ## Deploy após #460 (24/12/2026, 09h12)
 
 - Publica #466 (consumo previsto pela média das 6 últimas faturas, `INT_014_FORECAST_V2`, ADR-104). #464, #409 e #460 só mexem em site, workflow e bibliotecas do frontend. CI da main verde. Sem DDL.
