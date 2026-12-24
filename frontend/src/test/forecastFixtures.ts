@@ -16,7 +16,7 @@ function scenario(production: string, injected: string, balance: string, bill: s
 
 export const forecastAvailablePayload = {
   plant_id: 'plant-1',
-  model_version: 'INT_014_FORECAST_V2',
+  model_version: 'INT_014_FORECAST_V3',
   nature: 'ESTIMATED',
   available: true,
   unavailable_reasons: [],

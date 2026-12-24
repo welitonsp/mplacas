@@ -20,7 +20,7 @@ const attribution = { name: "Open-Meteo", url: "https://open-meteo.com/", licens
 
 const payload = {
   plant_id: "p",
-  model_version: "INT_014_FORECAST_V2",
+  model_version: "INT_014_FORECAST_V3",
   nature: "ESTIMATED",
   available: true,
   unavailable_reasons: [],

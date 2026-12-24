@@ -117,6 +117,7 @@ def test_pdf_completion_replaces_unidentified_class_but_never_erases_it() -> Non
             "credits_expiring_30d_kwh",
             "flag_tariff_brl_kwh",
             "non_energy_credits_brl",
+            "next_reading_date",
         )
     )
     for stored in (None, UNIDENTIFIED_TARIFF_CLASS):

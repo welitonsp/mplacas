@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -691,3 +692,18 @@ def test_share_with_two_rateio_lines_is_none_and_two_decimals_are_read() -> None
     assert parse_equatorial_bill_text(decimals).generation_share_percent == Decimal("100.00")
     rounding = SECOND_COPY_BILL_TEXT.replace("= 100%", "= 99,999%")
     assert parse_equatorial_bill_text(rounding).generation_share_percent is None
+
+
+def test_next_reading_date_is_read_in_both_layouts() -> None:
+    assert parse_equatorial_bill_text(SECOND_COPY_BILL_TEXT).next_reading_date == date(2026, 10, 16)
+    assert parse_equatorial_bill_text(REAL_SCEE_BILL_TEXT).next_reading_date is not None
+    # Layout genérico, sem a linha de datas: fica vazia.
+    assert parse_equatorial_bill_text(SYNTHETIC_BILL_TEXT).next_reading_date is None
+
+
+@pytest.mark.parametrize("printed", ["16/09/2026", "16/10/2027", "31/02/2027"])
+def test_implausible_next_reading_is_left_empty_without_refusing_the_bill(printed: str) -> None:
+    text = SECOND_COPY_BILL_TEXT.replace("16/10/202629", f"{printed}29")
+    bill = parse_equatorial_bill_text(text)
+    assert bill.next_reading_date is None
+    assert bill.billed_days == 29

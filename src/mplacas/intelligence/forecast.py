@@ -37,7 +37,7 @@ from mplacas.intelligence.investor_metrics import (
 )
 from mplacas.intelligence.production_estimate import MINIMUM_REFERENCE_DAYS
 
-FORECAST_MODEL_VERSION = "INT_014_FORECAST_V2"
+FORECAST_MODEL_VERSION = "INT_014_FORECAST_V3"
 HORIZON_MODEL_VERSION = "INT_014_HORIZON_V2"
 # Ciclos do horizonte, contando o da próxima fatura.
 HORIZON_CYCLES = 12
@@ -101,6 +101,8 @@ class PastCycle:
     production_kwh: Decimal | None
     # Parcela da geração que fica nesta unidade (rateio, ADR-089).
     generation_share_percent: Decimal | None = None
+    # Próxima leitura impressa na fatura; ``None`` se ela não a traz.
+    next_reading_date: date | None = None
 
     @property
     def days(self) -> int:
@@ -268,6 +270,20 @@ def expected_cycle_end(cycles: tuple[PastCycle, ...]) -> date:
     return cycles[-1].cycle_end + timedelta(days=interval)
 
 
+def next_cycle_end(cycles: tuple[PastCycle, ...]) -> date:
+    """Fim do próximo ciclo: véspera da leitura impressa na última fatura.
+
+    Sem data impressa (ou se ela não vem depois do ciclo), vale a mediana dos
+    intervalos de ``expected_cycle_end``.
+    """
+    last = cycles[-1]
+    if last.next_reading_date is not None and last.next_reading_date > reading_date_for(
+        last.cycle_end
+    ):
+        return last.next_reading_date - timedelta(days=1)
+    return expected_cycle_end(cycles)
+
+
 def reading_date_for(cycle_end: date) -> date:
     """Dia em que o medidor é lido: o seguinte ao último dia do ciclo."""
     return cycle_end + timedelta(days=1)
@@ -420,7 +436,7 @@ def forecast_next_bill(inputs: ForecastInputs) -> NextBillForecast:
         return _unavailable("SHARE_NOT_CONFIRMED")
     last = cycles[-1]
     start = last.cycle_end + timedelta(days=1)
-    cycle_end = expected_cycle_end(cycles)
+    cycle_end = next_cycle_end(cycles)
     reading = reading_date_for(cycle_end)
     today = inputs.today
     warnings: list[str] = []
@@ -635,10 +651,9 @@ def forecast_horizon(
         or next_bill.optimistic is None
     ):
         return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
-    # A leitura cai no dia seguinte ao fim do ciclo, na fatura e na previsão.
-    interval = (
-        next_bill.expected_reading_date - reading_date_for(history[-1].cycle_end)
-    ).days
+    # Os 11 ciclos depois da próxima fatura seguem a mediana: a data impressa
+    # vale só para a próxima leitura, e um mês mais longo não se repete no ano.
+    interval = (expected_cycle_end(history) - history[-1].cycle_end).days
     if interval <= 0:
         return _horizon_unavailable("NEXT_BILL_UNAVAILABLE")
 

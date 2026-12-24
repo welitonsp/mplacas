@@ -235,6 +235,7 @@ def _assemble(
             meter_export_kwh=bill.bill.generation_cycle_kwh,
             production_kwh=measured_by_bill.get(bill.id),
             generation_share_percent=bill.bill.generation_share_percent,
+            next_reading_date=bill.bill.next_reading_date,
         )
         for bill in bills
     )
