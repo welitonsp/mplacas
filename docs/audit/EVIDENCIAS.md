@@ -265,6 +265,12 @@ Escopo original recuperado no histórico do Git: commit `295f5a5` / PR #335 ("MP
 - Deploy no Render `dep-dcglp6om7kps7396ttp0` no ar às 15h29 UTC; "Application startup complete" às 15h29min23s UTC, sem erros nos logs.
 - Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `608706a` para `2a3c1a9`.
 
+## Deploy após #460 (24/12/2026, 09h12)
+
+- Publica #466 (consumo previsto pela média das 6 últimas faturas, `INT_014_FORECAST_V2`, ADR-104). #464, #409 e #460 só mexem em site, workflow e bibliotecas do frontend. CI da main verde. Sem DDL.
+- Deploy no Render `dep-dcmgobqvcj2c739eujgg` no ar às 12h13 UTC, sem erros nos logs. `/ready` com `database_ready: true`.
+- Pins dos jobs de produção e `_STABLE_PRODUCTION_REF` avançados de `4689854` para `d850097`.
+
 ## Deploy após #463 (23/12/2026, 07h38)
 
 - Publica #461 (pypdf 7.2.0) e #462 (data da próxima leitura, ADR-104); #463 só mexe em workflow, configuração e teste. CI da main verde. Sem DDL.

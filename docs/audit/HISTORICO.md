@@ -115,3 +115,5 @@
 23/12/2026: fatura real de dez/2026 conferida com o gravado em produção (leitura, créditos e economia corretos). A previsão dela errou por superestimar o consumo da rede; a regra passa a ser a média das 6 últimas faturas (`INT_014_FORECAST_V2` e `INT_014_HORIZON_V2`, ADR-104).
 
 23/12/2026: quarto PR do plano. Com o uso só pessoal, a página pública deixa de oferecer contato por e-mail (o domínio do endereço é de terceiro) e passa a levar ao login; saem a promessa e o botão de explicação por IA, desligada em produção.
+
+24/12/2026 (09h12): #466 publicado no Render (`dep-dcmgobqvcj2c739eujgg`), com autorização do dono e sem erros nos logs. #464 (rótulo visual aplicado pelo dono), #409 e #460 entraram na main no mesmo dia. Sem DDL. Pins avançados para `d850097`.
