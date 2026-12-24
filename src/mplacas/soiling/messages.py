@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from decimal import Decimal
 
 from mplacas.messaging.format import (
@@ -17,11 +18,13 @@ from mplacas.soiling.estimate import (
     MIN_DRY_DAYS_FOR_EVENT,
     MIN_EVENTS,
     NORMAL_WEEKLY_VARIATION_PERCENT,
+    RANGE_CONFIDENCE_PERCENT,
     STATUS_ESTIMATED,
     STATUS_NOT_DETECTED,
     STATUS_RAIN_CLEANING,
     STATUS_RAIN_UNKNOWN,
     Cleaning,
+    SoilingFigures,
     SoilingStatus,
 )
 
@@ -35,8 +38,62 @@ def _days(count: int) -> str:
     return "1 dia" if count == 1 else f"{count} dias"
 
 
-def _value(kwh: Decimal, brl: Decimal | None) -> str:
-    return format_brl(brl) if brl is not None else format_kwh(kwh)
+def _reais(value: Decimal) -> str:
+    """Reais inteiros: centavos dariam uma precisão que a faixa não tem."""
+    return f"R$ {format_number(value, 0)}"
+
+
+def _whole_kwh(value: Decimal) -> str:
+    return format_kwh(value, 0)
+
+
+def _range(low: Decimal, high: Decimal, show: Callable[[Decimal], str]) -> str:
+    """``entre X e Y``; ``até Y`` se a ponta de baixo é zero; ``X`` se dão igual."""
+    first, last = show(low), show(high)
+    if first == last:
+        return last
+    if first == show(Decimal(0)):
+        return f"até {last}"
+    return f"entre {first} e {last}"
+
+
+def _pair(
+    low_kwh: Decimal | None,
+    high_kwh: Decimal | None,
+    low_brl: Decimal | None,
+    high_brl: Decimal | None,
+) -> tuple[Decimal, Decimal, bool] | None:
+    """Pontas em reais quando há tarifa, senão em kWh; o último diz se são reais."""
+    if low_brl is not None and high_brl is not None:
+        return low_brl, high_brl, True
+    if low_kwh is not None and high_kwh is not None:
+        return low_kwh, high_kwh, False
+    return None
+
+
+def _cleaning_value(low: SoilingFigures, high: SoilingFigures) -> tuple[str, str, str] | None:
+    """Faixa do que uma limpeza recupera e as duas pontas já escritas."""
+    pair = _pair(
+        low.cleaning_value_kwh,
+        high.cleaning_value_kwh,
+        low.cleaning_value_brl,
+        high.cleaning_value_brl,
+    )
+    if pair is None:
+        return None
+    show = _reais if pair[2] else _whole_kwh
+    return _range(pair[0], pair[1], show), show(pair[0]), show(pair[1])
+
+
+def _worth_it(first: str, last: str) -> str:
+    if first == last:
+        return f"Vale a pena se custar menos que {last}."
+    if first in ("R$ 0", "0 kWh"):
+        return f"Acima de {last} não compensa pela produção; abaixo disso, ainda é dúvida."
+    return (
+        f"Abaixo de {first} vale a pena; acima de {last} não compensa pela produção; "
+        "entre os dois, é dúvida."
+    )
 
 
 def _last_cleaning(cleaning: Cleaning, dry_days: int) -> str:
@@ -51,41 +108,59 @@ def _method(status: SoilingStatus) -> str:
     assert status.rate_percent_per_day is not None
     rate = format_number(status.rate_percent_per_day, 2)
     month = format_number(status.rate_percent_per_day * 30, 0)
-    return (
+    text = (
         f"Como medi: em {len(status.events)} lavagens depois de secas longas, a produção "
         f"subiu em média {rate}% por dia seco antes delas (cerca de {month}% a cada mês sem "
         "chuva). É uma estimativa aproximada: de uma semana para outra a produção já varia "
         f"até {format_percent(NORMAL_WEEKLY_VARIATION_PERCENT)} sem ninguém mexer na usina."
     )
+    if status.status == STATUS_ESTIMATED:
+        text += (
+            " Por isso mostro uma faixa: ela deve conter o valor real em cerca de "
+            f"{RANGE_CONFIDENCE_PERCENT // 10} de cada 10 casos."
+        )
+    return text
 
 
 def status_message(status: SoilingStatus) -> str:
     """Resposta do /sujeira."""
     if status.status == STATUS_ESTIMATED:
         assert status.last_cleaning is not None and status.dry_days is not None
-        assert status.loss_percent is not None
+        low, high = status.low, status.high
+        assert low is not None and high is not None
         lines = ["Sujeira nas placas", "", _last_cleaning(status.last_cleaning, status.dry_days)]
-        loss = f"Perda estimada hoje: {format_percent(status.loss_percent)} da produção"
-        if status.lost_kwh_per_day is not None:
-            loss += f", cerca de {format_kwh(status.lost_kwh_per_day)} por dia"
-            if status.lost_brl_per_day is not None:
-                loss += f" ({format_brl(status.lost_brl_per_day)})"
+        loss = (
+            "Perda estimada hoje: "
+            f"{_range(low.loss_percent, high.loss_percent, format_percent)} da produção"
+        )
+        per_day = _pair(
+            low.lost_kwh_per_day,
+            high.lost_kwh_per_day,
+            low.lost_brl_per_day,
+            high.lost_brl_per_day,
+        )
+        if per_day is not None:
+            show = format_brl if per_day[2] else format_kwh
+            loss += f", {_range(per_day[0], per_day[1], show)} por dia"
         lines.append(loss + ".")
-        if status.lost_since_cleaning_kwh is not None and status.lost_since_cleaning_kwh > 0:
+        since = _pair(
+            low.lost_since_cleaning_kwh,
+            high.lost_since_cleaning_kwh,
+            low.lost_since_cleaning_brl,
+            high.lost_since_cleaning_brl,
+        )
+        if since is not None and since[1] > 0:
             lines.append(
-                "Desde a última lavagem, a sujeira já tirou cerca de "
-                f"{format_kwh(status.lost_since_cleaning_kwh, 0)}"
-                + (
-                    f" ({format_brl(status.lost_since_cleaning_brl)})."
-                    if status.lost_since_cleaning_brl is not None
-                    else "."
-                )
+                "Desde a última lavagem, a sujeira já tirou "
+                f"{_range(since[0], since[1], _reais if since[2] else _whole_kwh)}."
             )
-        if status.cleaning_value_kwh is not None:
-            value = _value(status.cleaning_value_kwh, status.cleaning_value_brl)
+        cleaning = _cleaning_value(low, high)
+        if cleaning is not None:
+            value, first, last = cleaning
             lines.append(
-                f"Uma limpeza hoje recupera cerca de {value} nos próximos {HORIZON_DAYS} dias "
-                "(menos, se chover forte antes). Vale a pena se custar menos que isso."
+                f"Uma limpeza hoje recupera {value} nos próximos {HORIZON_DAYS} dias "
+                "(menos, se chover forte antes)."
+                + (f" {_worth_it(first, last)}" if status.tariff_brl_kwh is not None else "")
             )
         lines.extend(("", _method(status)))
         return "\n".join(lines)
@@ -137,15 +212,16 @@ def digest_line(status: SoilingStatus) -> str | None:
     """Linha do resumo diário, só nos marcos de dias sem chuva forte."""
     if status.status != STATUS_ESTIMATED or status.dry_days not in DIGEST_MILESTONE_DAYS:
         return None
-    assert status.loss_percent is not None
+    low, high = status.low, status.high
+    assert low is not None and high is not None
     line = (
-        f"Sujeira: {_days(status.dry_days)} sem chuva forte, perda estimada de "
-        f"{format_percent(status.loss_percent)}."
+        f"Sujeira: {_days(status.dry_days)} sem chuva forte. Perda estimada: "
+        f"{_range(low.loss_percent, high.loss_percent, format_percent)}."
     )
-    if status.cleaning_value_kwh is not None:
-        value = _value(status.cleaning_value_kwh, status.cleaning_value_brl)
+    cleaning = _cleaning_value(low, high)
+    if cleaning is not None:
         line += (
-            f" Uma limpeza agora recupera cerca de {value} em {HORIZON_DAYS} dias. "
+            f" Uma limpeza agora recupera {cleaning[0]} em {HORIZON_DAYS} dias. "
             "Detalhes: /sujeira"
         )
     return line
